@@ -88,14 +88,18 @@
             <header class="page-head">
                 <p class="eyebrow">Outil de minage</p>
                 <h1>Scanner de signature</h1>
-                <p class="lead">En jeu, appuyez sur <kbd data-role="read-key">F9</kbd> quand une signature s’affiche au-dessus de la boussole : le minerai et le nombre de rochers apparaissent par-dessus le jeu.</p>
+                <p class="lead">En jeu, appuyez sur <kbd data-role="read-key">F9</kbd> quand une signature s’affiche : le minerai et le nombre de rochers apparaissent par-dessus le jeu.</p>
             </header>
 
             <div class="status-grid">
                 <article class="status-card" data-role="status-zone">
                     <span class="status-label">Zone du nombre</span>
                     <strong class="status-value" data-role="zone-value">—</strong>
-                    <button class="btn btn-ghost btn-small" type="button" data-action="target-zone">Cibler la zone</button>
+                    <span class="status-sub" data-role="zone-ships"></span>
+                    <span class="row-actions">
+                        <button class="btn btn-ghost btn-small" type="button" data-action="target-zone">Cibler la zone</button>
+                        <button class="link-btn" type="button" data-action="clear-zones" data-role="clear-zones" hidden>Tout effacer</button>
+                    </span>
                 </article>
                 <article class="status-card">
                     <span class="status-label">Touches en jeu</span>

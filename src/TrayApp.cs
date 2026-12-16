@@ -211,7 +211,9 @@ public sealed class TrayApp : ApplicationContext
                 handle = _settings.Handle
             },
             systems = Systems().ToList(),
-            zoneSet = _settings.Zone != null,
+            zoneSet = _settings.Zones.Count > 0,
+            zones = _settings.Zones.OrderByDescending(z => z.LastUsed).Select(z => z.Ship == "" ? "Vaisseau non identifié" : z.Ship).ToArray(),
+            currentShip = _log.CurrentShip,
             ocr = Reader.Available,
             data = new
             {
@@ -298,6 +300,12 @@ public sealed class TrayApp : ApplicationContext
                 break;
             case "saveSettings":
                 ApplySettings(m);
+                break;
+            case "clearZones":
+                _settings.Zones.Clear();
+                _settings.Save();
+                PushState();
+                Toast("Zones effacées : ciblez à nouveau la signature dans chaque vaisseau.", "success");
                 break;
             case "hotkeyCapture":
                 if (m.TryGetProperty("on", out var on) && on.GetBoolean())
@@ -399,7 +407,7 @@ public sealed class TrayApp : ApplicationContext
     private async Task ReadAsync(int countdown)
     {
         if (_busy || !RequireAuth()) return;
-        if (_settings.Zone == null)
+        if (_settings.Zones.Count == 0)
         {
             _overlay.ShowMessage("Zone non ciblée",
                 new[] { $"Appuyez d’abord sur {Settings.KeyLabel(_settings.ZoneKey, _settings.ZoneModifiers)} en jeu pour indiquer où se trouve le nombre." },
@@ -412,8 +420,38 @@ public sealed class TrayApp : ApplicationContext
         {
             await CountdownAsync(countdown, "Lecture");
             var screen = Screen.PrimaryScreen?.Bounds ?? Rectangle.Empty;
-            var result = await Reader.ReadScreenAsync(_settings.Zone.ToScreen(screen), _settings.Diagnostic, Plausible);
-            Publish(result, null);
+            // Chaque cockpit affiche la signature à un endroit différent : on essaie d'abord la zone
+            // du vaisseau actuel (d'après le journal du jeu), puis les autres zones enregistrées.
+            var ship = _log.CurrentShip;
+            var order = _settings.Zones
+                .OrderByDescending(z => ship != null && z.Ship == ship)
+                .ThenByDescending(z => z.LastUsed)
+                .ToList();
+            ReadResult? fallback = null;
+            ShipZone? fallbackZone = null;
+            ReadResult? found = null;
+            foreach (var z in order)
+            {
+                var r = await Reader.ReadScreenAsync(z.Zone.ToScreen(screen), _settings.Diagnostic, Plausible);
+                if (r.Value is int v && Plausible(v))
+                {
+                    found = r;
+                    z.LastUsed = DateTime.UtcNow;
+                    if (z.Ship == "" && ship != null && !_settings.Zones.Any(x => x.Ship == ship)) z.Ship = ship;
+                    _settings.Save();
+                    break;
+                }
+                if (r.Value != null && fallback == null) { fallback = r; fallbackZone = z; }
+                else r.Preview?.Dispose();
+            }
+            if (found != null) { fallback?.Preview?.Dispose(); Publish(found, null); }
+            else if (fallback != null) Publish(fallback, null);
+            else
+            {
+                Publish(new ReadResult(null, 0, 0, null), null);
+                if (ship != null && !_settings.Zones.Any(z => z.Ship == ship))
+                    Toast($"Pas de zone pour le {ship} : appuyez sur {Settings.KeyLabel(_settings.ZoneKey, _settings.ZoneModifiers)} avec la signature affichée.", "error");
+            }
         }
         catch (Exception ex)
         {
@@ -423,6 +461,15 @@ public sealed class TrayApp : ApplicationContext
         {
             _busy = false;
         }
+    }
+
+    /// <summary>Part commune de deux rectangles (0 à 1, par rapport au plus petit).</summary>
+    private static double Overlap(Rectangle a, Rectangle b)
+    {
+        var i = Rectangle.Intersect(a, b);
+        if (i.IsEmpty) return 0;
+        var small = Math.Min(a.Width * a.Height, b.Width * b.Height);
+        return small <= 0 ? 0 : i.Width * i.Height / (double)small;
     }
 
     /// <summary>Le nombre correspond-il à un minerai connu (vaisseau, véhicule ou à pied) ?</summary>
@@ -461,7 +508,13 @@ public sealed class TrayApp : ApplicationContext
                 selected = selector.Selected;
             }
             if (selected is not { } r) return;
-            _settings.Zone = new ZoneRect { X = r.X, Y = r.Y, Width = r.Width, Height = r.Height, ScreenWidth = screen.Width, ScreenHeight = screen.Height };
+            var zone = new ZoneRect { X = r.X, Y = r.Y, Width = r.Width, Height = r.Height, ScreenWidth = screen.Width, ScreenHeight = screen.Height };
+            var ship = _log.CurrentShip ?? "";
+            // Remplace la zone du même vaisseau, et toute zone presque au même endroit
+            _settings.Zones.RemoveAll(z => (ship != "" && z.Ship == ship) || Overlap(z.Zone.ToScreen(screen), r) > 0.4);
+            _settings.Zones.Add(new ShipZone { Ship = ship, Zone = zone, LastUsed = DateTime.UtcNow });
+            while (_settings.Zones.Count > Settings.MaxZones)
+                _settings.Zones.Remove(_settings.Zones.OrderBy(z => z.LastUsed).First());
             _settings.Save();
 
             using var crop = frame.Clone(r, frame.PixelFormat);

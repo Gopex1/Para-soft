@@ -28,6 +28,8 @@ public sealed partial class LogWatcher : IDisposable
     private long? _playerEntityId;
 
     public string? Handle { get; private set; }
+    /// <summary>Dernier vaisseau piloté par le joueur (d'après ses actions de navigation), ex. « DRAK Golem ».</summary>
+    public string? CurrentShip { get; private set; }
 
     /// <summary>« 3 Refinery Work Orders have been Completed at CRU-L1 Ambitious Dream Station », heure du jeu.</summary>
     public event Action<string, int, string, DateTime>? RefineryCompleted;
@@ -221,6 +223,7 @@ public sealed partial class LogWatcher : IDisposable
             if (NavShipRe().Match(line) is { Success: true } sm)
             {
                 var ship = sm.Groups["ship"].Value.Replace('_', ' ');
+                CurrentShip = Clip(ship, 60);
                 if (_shipsThisSession.Add(ship)) Emit(day, "ship:" + Clip(ship, 60), 1);
             }
             if (line.Contains("Quantum Drive Arrived", StringComparison.Ordinal)) Emit(day, "quantum_jumps", 1);

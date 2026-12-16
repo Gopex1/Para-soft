@@ -23,6 +23,14 @@ public sealed class ZoneRect
     }
 }
 
+/// <summary>Zone ciblée pour un vaisseau : la signature n'est pas au même endroit selon le cockpit.</summary>
+public sealed class ShipZone
+{
+    public string Ship { get; set; } = "";     // "" = vaisseau inconnu
+    public ZoneRect Zone { get; set; } = new();
+    public DateTime LastUsed { get; set; } = DateTime.UtcNow;
+}
+
 /// <summary>Réglages, enregistrés dans %AppData%\ParallaxSignature\settings.json.</summary>
 public sealed class Settings
 {
@@ -32,7 +40,9 @@ public sealed class Settings
     public int ZoneModifiers { get; set; } = HotkeyWindow.MOD_CONTROL;
     public int RefineryKey { get; set; } = (int)Keys.F10;
     public int RefineryModifiers { get; set; } = HotkeyWindow.MOD_CONTROL;
-    public ZoneRect? Zone { get; set; }
+    public ZoneRect? Zone { get; set; }                    // ancienne zone unique (reprise dans Zones)
+    public List<ShipZone> Zones { get; set; } = new();
+    public const int MaxZones = 8;
     public string StarSystem { get; set; } = "";          // "" = tous les systèmes
     public string OverlayPosition { get; set; } = "top";  // top | middle | bottom
     public int OverlaySeconds { get; set; } = 7;
@@ -53,7 +63,13 @@ public sealed class Settings
         try
         {
             if (File.Exists(FilePath))
-                return JsonSerializer.Deserialize<Settings>(File.ReadAllText(FilePath)) ?? new Settings();
+            {
+                var s = JsonSerializer.Deserialize<Settings>(File.ReadAllText(FilePath)) ?? new Settings();
+                s.Zones ??= new();
+                if (s.Zone != null && s.Zones.Count == 0) s.Zones.Add(new ShipZone { Zone = s.Zone });
+                s.Zone = null;
+                return s;
+            }
         }
         catch { /* fichier abîmé : réglages par défaut */ }
         return new Settings();

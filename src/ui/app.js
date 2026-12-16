@@ -50,8 +50,14 @@
         const zone = $('[data-role="status-zone"]');
         zone.classList.toggle('is-ok', state.zoneSet);
         zone.classList.toggle('is-warn', !state.zoneSet);
-        $('[data-role="zone-value"]').textContent = state.zoneSet ? 'Ciblée' : 'Pas encore ciblée';
-        zone.querySelector('.btn').textContent = state.zoneSet ? 'Cibler à nouveau' : 'Cibler la zone';
+        const zones = state.zones || [];
+        $('[data-role="zone-value"]').textContent = zones.length
+            ? `${zones.length} zone${zones.length > 1 ? 's' : ''} ciblée${zones.length > 1 ? 's' : ''}` : 'Pas encore ciblée';
+        $('[data-role="zone-ships"]').textContent = zones.length
+            ? `${zones.join(', ')}. Chaque cockpit affiche la signature ailleurs : ciblez une fois par vaisseau.`
+            : 'Ciblez la signature une fois dans chaque vaisseau.';
+        $('[data-role="clear-zones"]').hidden = !zones.length;
+        zone.querySelector('.btn').textContent = state.currentShip ? `Cibler pour le ${state.currentShip}` : zones.length ? 'Ajouter une zone' : 'Cibler la zone';
 
         const version = (state.data.version || '').split('-')[0];
         $('[data-role="data-version"]').textContent = version ? `Version ${version}` : 'Copie intégrée';
@@ -292,6 +298,7 @@
     const ACTIONS = {
         read: () => send('read'),
         'target-zone': () => send('targetZone'),
+        'clear-zones': () => send('clearZones'),
         'clear-history': () => send('clearHistory'),
         'browse-log': () => send('browseLog'),
         'open-diagnostic': () => send('openDiagnostic'),
