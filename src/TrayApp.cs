@@ -1,11 +1,13 @@
+using System.Drawing.Imaging;
 using System.Globalization;
+using System.Text.Json;
 
 namespace ParallaxSignature;
 
-/// <summary>Programme principal : icône près de l'horloge, touches, lecture, bandeau.</summary>
+/// <summary>Chef d'orchestre : icône près de l'horloge, touches, lecture, bandeau en jeu et fenêtre principale.</summary>
 public sealed class TrayApp : ApplicationContext
 {
-    private const string SiteUrl = "https://parallax-solutions.org/espace/minage.html";
+    public const string SiteUrl = "https://parallax-solutions.org/espace/minage.html";
     private static readonly CultureInfo Fr = CultureInfo.GetCultureInfo("fr-FR");
 
     private readonly Settings _settings = Settings.Load();
@@ -13,68 +15,73 @@ public sealed class TrayApp : ApplicationContext
     private readonly HotkeyWindow _hotkeys = new();
     private readonly OverlayForm _overlay = new();
     private readonly LogWatcher _log = new();
+    private readonly MainWindow _window;
     private readonly System.Windows.Forms.Timer _refresh = new() { Interval = 6 * 60 * 60 * 1000 };
+    private readonly List<RefineryEntry> _refinery = new();
     private ToolStripMenuItem _systemMenu = new("Système où vous êtes");
     private ToolStripMenuItem _readItem = new();
     private ToolStripMenuItem _zoneItem = new();
     private bool _busy;
+    private bool _hiddenHintShown;
 
     public TrayApp()
     {
-        _ = _overlay.Handle; // crée la fenêtre du bandeau tout de suite (affichage instantané ensuite)
+        _ = _overlay.Handle; // fenêtre du bandeau créée tout de suite : affichage instantané ensuite
 
         SignatureData.LoadLocal();
-        _ = RefreshDataAsync(false);
-        _refresh.Tick += (_, _) => _ = RefreshDataAsync(false);
-        _refresh.Start();
+        History.Load();
 
         _tray.Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath) ?? SystemIcons.Application;
         _tray.Text = "Parallax Signature";
         _tray.Visible = true;
-        _tray.DoubleClick += (_, _) => OpenSettings();
+        _tray.DoubleClick += (_, _) => _window!.ShowAndFocus();
         BuildMenu();
+
+        _window = new MainWindow(this);
+        _window.Message += OnUiMessage;
 
         _hotkeys.Pressed += id =>
         {
-            if (id == HotkeyWindow.ReadId) _ = ReadNowAsync();
-            else if (id == HotkeyWindow.ZoneId) _ = TargetZoneAsync();
+            if (id == HotkeyWindow.ReadId) _ = ReadAsync(0);
+            else if (id == HotkeyWindow.ZoneId) _ = TargetZoneAsync(0);
         };
         RegisterHotkeys();
 
         _log.RefineryCompleted += msg =>
+        {
+            _refinery.Insert(0, new RefineryEntry(msg, DateTime.Now));
             _tray.ShowBalloonTip(8000, "Raffinage terminé", msg, ToolTipIcon.Info);
+            _overlay.ShowMessage("Raffinage terminé", new[] { msg }, null, ResultKind.Info, _settings);
+            PushState();
+        };
         StartLogWatcher();
 
-        if (!Reader.Available)
-            _tray.ShowBalloonTip(10000, "Lecteur de texte Windows indisponible",
-                "Ajoutez la langue « English (United States) » dans Paramètres Windows > Heure et langue, puis relancez.", ToolTipIcon.Warning);
+        _ = RefreshDataAsync(false);
+        _refresh.Tick += (_, _) => _ = RefreshDataAsync(false);
+        _refresh.Start();
+
+        if (!_settings.StartMinimized) _window.Show();
         else if (_settings.Zone == null)
-            _tray.ShowBalloonTip(10000, "Parallax Signature est prêt",
-                $"En jeu, appuyez sur {Settings.KeyLabel(_settings.ZoneKey, _settings.ZoneModifiers)} pour cibler la zone du nombre, puis sur {Settings.KeyLabel(_settings.ReadKey, _settings.ReadModifiers)} pour lire une signature.", ToolTipIcon.Info);
+            _tray.ShowBalloonTip(8000, "Parallax Signature est prêt", "Double-cliquez sur l’icône pour ouvrir la fenêtre.", ToolTipIcon.Info);
     }
 
-    /* ------------------------------------------------------------------ menu */
+    /* ================================================================ menu */
     private void BuildMenu()
     {
         var menu = new ContextMenuStrip();
-        _readItem = new ToolStripMenuItem("", null, (_, _) => _ = ReadNowAsync());
-        _zoneItem = new ToolStripMenuItem("", null, (_, _) => _ = TargetZoneAsync());
+        _readItem = new ToolStripMenuItem("", null, (_, _) => _ = ReadAsync(3));
+        _zoneItem = new ToolStripMenuItem("", null, (_, _) => _ = TargetZoneAsync(3));
         _systemMenu = new ToolStripMenuItem("Système où vous êtes");
-        menu.Items.Add(new ToolStripMenuItem("Parallax Signature") { Enabled = false });
+        menu.Items.Add(new ToolStripMenuItem("Ouvrir Parallax Signature", null, (_, _) => _window.ShowAndFocus()) { Font = new Font(menu.Font, FontStyle.Bold) });
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(_readItem);
         menu.Items.Add(_zoneItem);
         menu.Items.Add(_systemMenu);
         menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add(new ToolStripMenuItem("Paramètres…", null, (_, _) => OpenSettings()));
-        menu.Items.Add(new ToolStripMenuItem("Mettre à jour les signatures", null, (_, _) => _ = RefreshDataAsync(true)));
-        menu.Items.Add(new ToolStripMenuItem("Ouvrir la page minage du site", null, (_, _) => OpenUrl(SiteUrl)));
-        menu.Items.Add(new ToolStripMenuItem("À propos", null, (_, _) => About()));
-        menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add(new ToolStripMenuItem("Quitter", null, (_, _) => ExitThread()));
+        menu.Items.Add(new ToolStripMenuItem("Réglages", null, (_, _) => _window.ShowAndFocus("reglages")));
+        menu.Items.Add(new ToolStripMenuItem("Quitter", null, (_, _) => Quit()));
         menu.Opening += (_, _) => RefreshMenu();
         _tray.ContextMenuStrip = menu;
-        RefreshMenu();
     }
 
     private void RefreshMenu()
@@ -85,7 +92,7 @@ public sealed class TrayApp : ApplicationContext
         foreach (var sys in new[] { "" }.Concat(Systems()))
         {
             var item = new ToolStripMenuItem(sys == "" ? "Tous les systèmes" : sys) { Checked = _settings.StarSystem == sys };
-            item.Click += (_, _) => { _settings.StarSystem = sys; _settings.Save(); };
+            item.Click += (_, _) => { _settings.StarSystem = sys; _settings.Save(); PushState(); };
             _systemMenu.DropDownItems.Add(item);
         }
     }
@@ -93,7 +100,7 @@ public sealed class TrayApp : ApplicationContext
     private static IEnumerable<string> Systems() =>
         SignatureData.Current.SelectMany(o => o.Systems ?? Array.Empty<string>()).Distinct().OrderBy(s => s);
 
-    private void RegisterHotkeys()
+    private List<string> RegisterHotkeys()
     {
         var problems = new List<string>();
         if (!_hotkeys.Register(HotkeyWindow.ReadId, _settings.ReadModifiers, _settings.ReadKey))
@@ -102,7 +109,8 @@ public sealed class TrayApp : ApplicationContext
             problems.Add(Settings.KeyLabel(_settings.ZoneKey, _settings.ZoneModifiers));
         if (problems.Count > 0)
             _tray.ShowBalloonTip(8000, "Touche déjà utilisée",
-                $"{string.Join(", ", problems)} est déjà pris par un autre programme. Choisissez une autre touche dans Paramètres.", ToolTipIcon.Warning);
+                $"{string.Join(", ", problems)} est déjà pris par un autre programme. Choisissez une autre touche dans les réglages.", ToolTipIcon.Warning);
+        return problems;
     }
 
     private void StartLogWatcher()
@@ -111,35 +119,189 @@ public sealed class TrayApp : ApplicationContext
         _log.Start(LogWatcher.FindGameLog(_settings.GameLogPath));
     }
 
-    private void OpenSettings()
+    public void NotifyHidden()
     {
-        using var form = new SettingsForm(_settings, Systems());
-        if (form.ShowDialog() != DialogResult.OK) return;
-        RegisterHotkeys();
-        StartLogWatcher();
-        RefreshMenu();
+        if (_hiddenHintShown) return;
+        _hiddenHintShown = true;
+        _tray.ShowBalloonTip(5000, "Parallax Signature reste actif",
+            $"{Settings.KeyLabel(_settings.ReadKey, _settings.ReadModifiers)} fonctionne toujours en jeu. Double-cliquez sur l’icône pour rouvrir la fenêtre.", ToolTipIcon.Info);
     }
 
-    /* --------------------------------------------------------------- lecture */
-    private async Task ReadNowAsync()
+    /* ============================================================ interface */
+    private void PushState()
+    {
+        var logPath = LogWatcher.FindGameLog(_settings.GameLogPath);
+        _window.Post("state", new
+        {
+            appVersion = typeof(TrayApp).Assembly.GetName().Version?.ToString(3) ?? "",
+            settings = new
+            {
+                readKey = _settings.ReadKey, readModifiers = _settings.ReadModifiers,
+                readLabel = Settings.KeyLabel(_settings.ReadKey, _settings.ReadModifiers),
+                zoneKey = _settings.ZoneKey, zoneModifiers = _settings.ZoneModifiers,
+                zoneLabel = Settings.KeyLabel(_settings.ZoneKey, _settings.ZoneModifiers),
+                starSystem = _settings.StarSystem,
+                overlayPosition = _settings.OverlayPosition,
+                overlaySeconds = _settings.OverlaySeconds,
+                refineryAlerts = _settings.RefineryAlerts,
+                diagnostic = _settings.Diagnostic,
+                startMinimized = _settings.StartMinimized
+            },
+            systems = Systems().ToList(),
+            zoneSet = _settings.Zone != null,
+            ocr = Reader.Available,
+            data = new
+            {
+                version = SignatureData.GameVersion,
+                count = SignatureData.Current.Count,
+                updatedAt = SignatureData.UpdatedAt?.ToString("g", Fr),
+                ores = SignatureData.Current.Where(o => o.Type == "ship").OrderBy(o => o.Name)
+                    .Select(o => new { name = o.Name, signature = o.Signature, systems = o.Systems ?? Array.Empty<string>() })
+            },
+            log = new { path = logPath ?? _settings.GameLogPath, found = logPath != null },
+            history = History.Items.Take(40),
+            refinery = _refinery.Take(30)
+        });
+    }
+
+    private void OnUiMessage(string type, JsonElement m)
+    {
+        switch (type)
+        {
+            case "ready":
+                PushState();
+                break;
+            case "read":
+                _ = ReadAsync(3);
+                break;
+            case "targetZone":
+                _ = TargetZoneAsync(3);
+                break;
+            case "decode":
+                var raw = new string((m.TryGetProperty("value", out var v) ? v.GetString() ?? "" : "").Where(char.IsDigit).ToArray());
+                if (int.TryParse(raw, out var n) && n >= 100)
+                {
+                    var view = Presenter.Describe(n, 0, 0, _settings.StarSystem, "manuel");
+                    _window.Post("result", new { view, preview = (string?)null, store = m.TryGetProperty("store", out var st) && st.GetBoolean() });
+                    if (m.TryGetProperty("store", out var st2) && st2.GetBoolean()) { History.Add(view); PushState(); }
+                }
+                else _window.Post("result", new { view = (ResultView?)null, preview = (string?)null, store = false });
+                break;
+            case "setSystem":
+                _settings.StarSystem = m.TryGetProperty("system", out var s) ? s.GetString() ?? "" : "";
+                _settings.Save();
+                PushState();
+                break;
+            case "saveSettings":
+                ApplySettings(m);
+                break;
+            case "hotkeyCapture":
+                if (m.TryGetProperty("on", out var on) && on.GetBoolean())
+                {
+                    _hotkeys.Register(HotkeyWindow.ReadId, 0, 0);   // touches libérées pendant la saisie
+                    _hotkeys.Register(HotkeyWindow.ZoneId, 0, 0);
+                }
+                else RegisterHotkeys();
+                break;
+            case "browseLog":
+                using (var dlg = new OpenFileDialog { Filter = "Game.log|Game.log|Fichiers journal|*.log", Title = "Choisir le fichier Game.log (dossier StarCitizen\\LIVE)" })
+                {
+                    if (dlg.ShowDialog(_window) == DialogResult.OK)
+                    {
+                        _settings.GameLogPath = dlg.FileName;
+                        _settings.Save();
+                        StartLogWatcher();
+                    }
+                }
+                PushState();
+                break;
+            case "openDiagnostic":
+                Directory.CreateDirectory(Diagnostic.Folder);
+                System.Diagnostics.Process.Start("explorer.exe", Diagnostic.Folder);
+                break;
+            case "clearDiagnostic":
+                Diagnostic.Clear();
+                Toast("Images de diagnostic effacées.", "success");
+                break;
+            case "clearHistory":
+                History.Clear();
+                PushState();
+                break;
+            case "refreshData":
+                _ = RefreshDataAsync(true);
+                break;
+            case "openUrl":
+                if (m.TryGetProperty("url", out var u) && u.GetString() is { } url && url.StartsWith("https://")) OpenUrl(url);
+                break;
+            case "quit":
+                Quit();
+                break;
+        }
+    }
+
+    private void ApplySettings(JsonElement m)
+    {
+        int Int(string name, int fallback) => m.TryGetProperty(name, out var p) && p.ValueKind == JsonValueKind.Number ? p.GetInt32() : fallback;
+        bool Bool(string name, bool fallback) => m.TryGetProperty(name, out var p) && (p.ValueKind == JsonValueKind.True || p.ValueKind == JsonValueKind.False) ? p.GetBoolean() : fallback;
+        string Str(string name, string fallback) => m.TryGetProperty(name, out var p) && p.ValueKind == JsonValueKind.String ? p.GetString() ?? fallback : fallback;
+
+        _settings.ReadKey = Int("readKey", _settings.ReadKey);
+        _settings.ReadModifiers = Int("readModifiers", _settings.ReadModifiers);
+        _settings.ZoneKey = Int("zoneKey", _settings.ZoneKey);
+        _settings.ZoneModifiers = Int("zoneModifiers", _settings.ZoneModifiers);
+        _settings.OverlayPosition = Str("overlayPosition", _settings.OverlayPosition);
+        _settings.OverlaySeconds = Math.Clamp(Int("overlaySeconds", _settings.OverlaySeconds), 2, 30);
+        _settings.RefineryAlerts = Bool("refineryAlerts", _settings.RefineryAlerts);
+        _settings.Diagnostic = Bool("diagnostic", _settings.Diagnostic);
+        _settings.StartMinimized = Bool("startMinimized", _settings.StartMinimized);
+        _settings.Save();
+        var problems = RegisterHotkeys();
+        StartLogWatcher();
+        PushState();
+        if (problems.Count > 0) Toast($"{string.Join(", ", problems)} est déjà utilisé par un autre programme : choisissez une autre touche.", "error");
+        else Toast("Réglages enregistrés.", "success");
+    }
+
+    private void Toast(string text, string kind) => _window.Post("toast", new { text, kind });
+
+    /* =============================================================== lecture */
+    /// <summary>Compte à rebours (depuis la fenêtre) pour laisser le temps de revenir sur le jeu.</summary>
+    private async Task<bool> CountdownAsync(int seconds, string what)
+    {
+        if (seconds <= 0) return true;
+        _window.Hide();
+        for (var i = seconds; i > 0; i--)
+        {
+            _overlay.ShowMessage($"{what} dans {i}…", new[] { "Affichez le jeu avec la signature visible." }, null, ResultKind.Info, _settings);
+            await Task.Delay(1000);
+        }
+        _overlay.Hide();
+        await Task.Delay(150);
+        return true;
+    }
+
+    private async Task ReadAsync(int countdown)
     {
         if (_busy) return;
         if (_settings.Zone == null)
         {
-            Show("Zone non ciblée", $"Appuyez d’abord sur {Settings.KeyLabel(_settings.ZoneKey, _settings.ZoneModifiers)} pour indiquer où se trouve le nombre.", null, OverlayForm.Kind.Warn);
+            _overlay.ShowMessage("Zone non ciblée",
+                new[] { $"Appuyez d’abord sur {Settings.KeyLabel(_settings.ZoneKey, _settings.ZoneModifiers)} en jeu pour indiquer où se trouve le nombre." },
+                null, ResultKind.Warn, _settings);
+            Toast("Ciblez d’abord la zone du nombre.", "error");
             return;
         }
         _busy = true;
         try
         {
+            await CountdownAsync(countdown, "Lecture");
             var screen = Screen.PrimaryScreen?.Bounds ?? Rectangle.Empty;
             var result = await Reader.ReadScreenAsync(_settings.Zone.ToScreen(screen), _settings.Diagnostic);
-            result.Preview?.Dispose();
-            ShowResult(result, null);
+            Publish(result, null);
         }
         catch (Exception ex)
         {
-            Show("Lecture impossible", ex.Message, null, OverlayForm.Kind.Warn);
+            _overlay.ShowMessage("Lecture impossible", new[] { ex.Message }, null, ResultKind.Warn, _settings);
         }
         finally
         {
@@ -147,62 +309,32 @@ public sealed class TrayApp : ApplicationContext
         }
     }
 
-    private void ShowResult(ReadResult result, string? prefix)
+    private void Publish(ReadResult result, string? prefix)
     {
-        if (result.Value is not { } value)
+        var view = Presenter.Describe(result.Value, result.Votes, result.Tries, _settings.StarSystem, "jeu", prefix);
+        string? preview = null;
+        if (result.Preview != null)
         {
-            Show(prefix ?? "Aucun nombre lu",
-                "Vérifiez que la signature est affichée au-dessus de la boussole,\net que la zone ciblée l’entoure bien.", null, OverlayForm.Kind.Warn);
-            return;
+            using var ms = new MemoryStream();
+            result.Preview.Save(ms, ImageFormat.Png);
+            preview = "data:image/png;base64," + Convert.ToBase64String(ms.ToArray());
+            result.Preview.Dispose();
         }
-        var unsure = result.Votes < 3 ? $"Lecture incertaine ({result.Votes}/{result.Tries} lectures d’accord) : vérifiez le nombre." : null;
-        var d = Decoder.Decode(value, SignatureData.Current, _settings.StarSystem);
-        var read = $"lu : {N(value)}";
-
-        if (d.Exact.Count > 0)
-        {
-            var main = d.Exact[0];
-            var lines = new List<string> { $"{N(main.Ore.Signature)} par rocher · {Sys(main.Ore)} · {read}" };
-            foreach (var other in d.Exact.Skip(1).Take(2))
-                lines.Add($"ou {other.Rocks} × {other.Ore.Name} ({Sys(other.Ore)}){(other.InSystem ? "" : " · pas dans votre système")}");
-            var note = !main.InSystem ? "Ce minerai n’est pas dans le système choisi." : unsure;
-            Show(Prefixed(prefix, $"{main.Rocks} × {main.Ore.Name}"), string.Join("\n", lines), note,
-                main.InSystem && unsure == null ? OverlayForm.Kind.Good : OverlayForm.Kind.Warn);
-            return;
-        }
-        if (d.Shared.Count > 0)
-        {
-            var s = d.Shared[0];
-            Show(Prefixed(prefix, $"{(s.Type == "hand" ? "À pied" : "En véhicule")} : {s.Rocks} rocher{(s.Rocks > 1 ? "s" : "")}"),
-                $"{string.Join(", ", s.Ores)}\nmême signature ({N(s.Signature)}) : minerai non identifiable · {read}", unsure, OverlayForm.Kind.Info);
-            return;
-        }
-        if (d.Near.Count > 0)
-        {
-            var n = d.Near[0];
-            Show(Prefixed(prefix, $"≈ {n.Rocks} × {n.Ore.Name} ?"), $"{read}, attendu {N(n.Expected ?? 0)} · {Sys(n.Ore)}",
-                "Le nombre lu est proche mais pas exact : vérifiez-le.", OverlayForm.Kind.Warn);
-            return;
-        }
-        Show(Prefixed(prefix, $"Lu : {N(value)}"), "Aucun minerai ne correspond à ce nombre.\nPlusieurs signaux mélangés, ou nombre mal lu ?", unsure, OverlayForm.Kind.Warn);
+        _overlay.ShowResult(view, _settings);
+        if (view.Value != null) History.Add(view);
+        _window.Post("result", new { view, preview, store = true });
+        PushState();
     }
 
-    private static string Prefixed(string? prefix, string title) => prefix == null ? title : $"{prefix} · {title}";
-    private static string N(int v) => v.ToString("N0", Fr);
-    private static string Sys(OreSignature o) => o.Systems is { Length: > 0 } s ? string.Join(", ", s) : "—";
-
-    private void Show(string title, string? body, string? note, OverlayForm.Kind kind) =>
-        _overlay.ShowMessage(title, body, note, kind, _settings);
-
-    /* ------------------------------------------------------- ciblage de zone */
-    private async Task TargetZoneAsync()
+    private async Task TargetZoneAsync(int countdown)
     {
         if (_busy) return;
         _busy = true;
         try
         {
+            await CountdownAsync(countdown, "Capture de l’écran");
             var screen = Screen.PrimaryScreen?.Bounds ?? Rectangle.Empty;
-            using var frame = Reader.Capture(screen);   // image figée, en mémoire
+            using var frame = Reader.Capture(screen);   // image figée, en mémoire seulement
             Rectangle? selected;
             using (var selector = new ZoneSelectorForm(frame, screen))
             {
@@ -210,25 +342,25 @@ public sealed class TrayApp : ApplicationContext
                 selected = selector.Selected;
             }
             if (selected is not { } r) return;
-            _settings.Zone = new ZoneRect
-            {
-                X = r.X, Y = r.Y, Width = r.Width, Height = r.Height,
-                ScreenWidth = screen.Width, ScreenHeight = screen.Height
-            };
+            _settings.Zone = new ZoneRect { X = r.X, Y = r.Y, Width = r.Width, Height = r.Height, ScreenWidth = screen.Width, ScreenHeight = screen.Height };
             _settings.Save();
 
-            // Essai immédiat sur l'image figée
             using var crop = frame.Clone(r, frame.PixelFormat);
             var result = await Reader.ReadImagesAsync(new[] { crop });
-            result.Preview?.Dispose();
             if (result.Value == null)
-                Show("Zone enregistrée", "Aucun nombre lu sur cette image : si la signature n’était pas affichée, c’est normal.\nSinon, ciblez à nouveau avec un rectangle plus serré.", null, OverlayForm.Kind.Info);
-            else
-                ShowResult(result, "Zone enregistrée");
+            {
+                result.Preview?.Dispose();
+                _overlay.ShowMessage("Zone enregistrée",
+                    new[] { "Aucun nombre lu sur cette image : normal si la signature n’était pas affichée.", "Sinon, ciblez à nouveau avec un rectangle plus serré." },
+                    null, ResultKind.Info, _settings);
+                Toast("Zone enregistrée.", "success");
+                PushState();
+            }
+            else Publish(result, "Zone enregistrée");
         }
         catch (Exception ex)
         {
-            Show("Ciblage impossible", ex.Message, null, OverlayForm.Kind.Warn);
+            _overlay.ShowMessage("Ciblage impossible", new[] { ex.Message }, null, ResultKind.Warn, _settings);
         }
         finally
         {
@@ -236,45 +368,38 @@ public sealed class TrayApp : ApplicationContext
         }
     }
 
-    /* ---------------------------------------------------------------- divers */
+    /* ================================================================ divers */
     private async Task RefreshDataAsync(bool verbose)
     {
         var ok = await SignatureData.RefreshAsync();
+        PushState();
         if (verbose)
-            _tray.ShowBalloonTip(5000, ok ? "Signatures à jour" : "Mise à jour impossible",
-                ok ? $"Données du jeu {SignatureData.GameVersion ?? ""} · {SignatureData.Current.Count} minerais."
-                   : "Le site est injoignable. Les dernières signatures connues restent utilisées.",
-                ok ? ToolTipIcon.Info : ToolTipIcon.Warning);
+            Toast(ok ? $"Signatures à jour : données du jeu {SignatureData.GameVersion ?? ""}, {SignatureData.Current.Count} minerais."
+                     : "Le site est injoignable : les dernières signatures connues restent utilisées.", ok ? "success" : "error");
     }
 
-    private static void OpenUrl(string url)
+    public static void OpenUrl(string url)
     {
         try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true }); }
         catch { /* pas de navigateur */ }
     }
 
-    private void About()
+    private void Quit()
     {
-        var version = typeof(TrayApp).Assembly.GetName().Version?.ToString(3) ?? "";
-        MessageBox.Show(
-            $"Parallax Signature {version}\n\n" +
-            "Outil de fan non officiel, sans lien avec Cloud Imperium Games ni Roberts Space Industries.\n\n" +
-            "Il lit uniquement l’image affichée dans la zone que vous avez ciblée, quand vous appuyez sur la touche. " +
-            "Aucune capture n’est enregistrée (sauf mode diagnostic). Il ne lit ni la mémoire du jeu ni le réseau.\n\n" +
-            $"Signatures : données du jeu {SignatureData.GameVersion ?? "?"} (Star Citizen Wiki), " +
-            $"mises à jour {(SignatureData.UpdatedAt is { } u ? "le " + u.ToString("g", Fr) : "depuis la copie intégrée")}.\n\n" +
-            "Parallax Solutions",
-            "À propos", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        _window.Quitting = true;
+        ExitThread();
     }
 
     protected override void ExitThreadCore()
     {
+        _window.Quitting = true;
         _tray.Visible = false;
         _tray.Dispose();
         _hotkeys.Dispose();
         _log.Dispose();
         _refresh.Dispose();
         _overlay.Dispose();
+        _window.Dispose();
         base.ExitThreadCore();
     }
 }

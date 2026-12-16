@@ -1,0 +1,157 @@
+using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Text.Json;
+using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.WinForms;
+
+namespace ParallaxSignature;
+
+/// <summary>
+/// Fenêtre principale : l'interface (HTML/CSS, dans le style du site) est intégrée
+/// au programme et affichée par WebView2, le moteur d'Edge présent dans Windows.
+/// Fermer la fenêtre la range près de l'horloge : le programme continue d'écouter les touches.
+/// </summary>
+public sealed class MainWindow : Form
+{
+    private const string Host = "https://app.parallax.local/";
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
+
+    private readonly WebView2 _web = new() { Dock = DockStyle.Fill, DefaultBackgroundColor = Color.FromArgb(5, 6, 7) };
+    private readonly TrayApp _app;
+    private bool _ready;
+    public bool Quitting { get; set; }
+
+    public event Action<string, JsonElement>? Message;
+
+    public MainWindow(TrayApp app)
+    {
+        _app = app;
+        Text = "Parallax Signature";
+        Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+        StartPosition = FormStartPosition.CenterScreen;
+        Size = new Size(1180, 760);
+        MinimumSize = new Size(920, 620);
+        BackColor = Color.FromArgb(5, 6, 7);
+        Controls.Add(_web);
+        _ = InitAsync();
+    }
+
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        // Barre de titre sombre (Windows 10 20H1+ / Windows 11)
+        var on = 1;
+        if (DwmSetWindowAttribute(Handle, 20, ref on, sizeof(int)) != 0) DwmSetWindowAttribute(Handle, 19, ref on, sizeof(int));
+    }
+
+    protected override void OnFormClosing(FormClosingEventArgs e)
+    {
+        if (!Quitting && e.CloseReason == CloseReason.UserClosing)
+        {
+            e.Cancel = true;
+            Hide();
+            _app.NotifyHidden();
+            return;
+        }
+        base.OnFormClosing(e);
+    }
+
+    private async Task InitAsync()
+    {
+        try
+        {
+            var env = await CoreWebView2Environment.CreateAsync(null, Path.Combine(Settings.Folder, "WebView2"));
+            await _web.EnsureCoreWebView2Async(env);
+            var core = _web.CoreWebView2;
+            core.Settings.AreDevToolsEnabled = false;
+            core.Settings.AreDefaultContextMenusEnabled = false;
+            core.Settings.IsStatusBarEnabled = false;
+            core.Settings.IsZoomControlEnabled = false;
+            core.AddWebResourceRequestedFilter(Host + "*", CoreWebView2WebResourceContext.All);
+            core.WebResourceRequested += (_, e) => Serve(env, e);
+            core.WebMessageReceived += (_, e) => OnMessage(e.WebMessageAsJson);
+            core.NewWindowRequested += (_, e) => { e.Handled = true; TrayApp.OpenUrl(e.Uri); };
+            core.NavigationStarting += (_, e) =>
+            {
+                if (!e.Uri.StartsWith(Host, StringComparison.OrdinalIgnoreCase)) { e.Cancel = true; TrayApp.OpenUrl(e.Uri); }
+            };
+            core.Navigate(Host + "index.html");
+        }
+        catch (WebView2RuntimeNotFoundException)
+        {
+            ShowFallback("Le composant Microsoft Edge WebView2 est absent de ce PC.\n\n" +
+                         "Installez « WebView2 Runtime » depuis le site de Microsoft (gratuit), puis relancez Parallax Signature.\n\n" +
+                         "En attendant, le programme fonctionne depuis son icône près de l’horloge : F9 et Ctrl + F9 restent actifs.");
+        }
+        catch (Exception ex)
+        {
+            ShowFallback("Impossible d’afficher l’interface : " + ex.Message);
+        }
+    }
+
+    private void ShowFallback(string text)
+    {
+        Controls.Clear();
+        Controls.Add(new Label
+        {
+            Text = text, Dock = DockStyle.Fill, ForeColor = Color.Gainsboro, Font = new Font("Segoe UI", 11f),
+            Padding = new Padding(40), TextAlign = ContentAlignment.MiddleCenter
+        });
+    }
+
+    /// <summary>Sert les fichiers de l'interface intégrés au programme.</summary>
+    private static void Serve(CoreWebView2Environment env, CoreWebView2WebResourceRequestedEventArgs e)
+    {
+        var path = new Uri(e.Request.Uri).AbsolutePath.TrimStart('/');
+        if (string.IsNullOrEmpty(path)) path = "index.html";
+        var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("ui/" + path);
+        if (stream == null)
+        {
+            e.Response = env.CreateWebResourceResponse(null, 404, "Not Found", "");
+            return;
+        }
+        var type = Path.GetExtension(path).ToLowerInvariant() switch
+        {
+            ".html" => "text/html; charset=utf-8",
+            ".css" => "text/css; charset=utf-8",
+            ".js" => "text/javascript; charset=utf-8",
+            ".png" => "image/png",
+            ".svg" => "image/svg+xml",
+            ".webp" => "image/webp",
+            _ => "application/octet-stream"
+        };
+        e.Response = env.CreateWebResourceResponse(stream, 200, "OK", $"Content-Type: {type}\nCache-Control: no-store");
+    }
+
+    private void OnMessage(string json)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            var root = doc.RootElement;
+            var type = root.TryGetProperty("type", out var t) ? t.GetString() ?? "" : "";
+            if (type == "ready") _ready = true;
+            Message?.Invoke(type, root.Clone());
+        }
+        catch { /* message illisible : ignoré */ }
+    }
+
+    /// <summary>Envoie des données à l'interface.</summary>
+    public void Post(string type, object payload)
+    {
+        if (!_ready || _web.CoreWebView2 == null) return;
+        var json = JsonSerializer.Serialize(new { type, payload }, Json);
+        try { _web.CoreWebView2.PostWebMessageAsJson(json); } catch { /* fenêtre en cours de fermeture */ }
+    }
+
+    public void ShowAndFocus(string? page = null)
+    {
+        if (!Visible) Show();
+        if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
+        Activate();
+        if (page != null) Post("navigate", new { page });
+    }
+}

@@ -12,7 +12,7 @@
     <ApplicationIcon>app.ico</ApplicationIcon>
     <AssemblyName>ParallaxSignature</AssemblyName>
     <RootNamespace>ParallaxSignature</RootNamespace>
-    <Version>0.1.0</Version>
+    <Version>0.2.0</Version>
     <Product>Parallax Signature</Product>
     <Company>Parallax Solutions</Company>
     <Description>Outil de fan non officiel pour Star Citizen : identifie le minerai à partir de la signature affichée par le scanner.</Description>
@@ -22,6 +22,13 @@
 
   <ItemGroup>
     <EmbeddedResource Include="signatures.json" LogicalName="signatures.json" />
+    <!-- Interface (HTML/CSS/JS) intégrée au programme -->
+    <EmbeddedResource Include="ui\*.*" LogicalName="ui/%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Moteur d'affichage d'Edge (WebView2), déjà présent sur Windows 10/11 à jour -->
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.*" />
   </ItemGroup>
 
 </Project>

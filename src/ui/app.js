@@ -1,0 +1,284 @@
+/* ==========================================================================
+   PARALLAX SIGNATURE — interface
+   Échange avec le programme par messages (WebView2) :
+   - reçoit « state », « result », « toast », « navigate »
+   - envoie « ready », « read », « targetZone », « decode », « setSystem »,
+     « saveSettings », « hotkeyCapture », « browseLog », etc.
+   ========================================================================== */
+(() => {
+    'use strict';
+
+    const host = window.chrome && window.chrome.webview;
+    const send = (type, data = {}) => { if (host) host.postMessage({ type, ...data }); };
+    const $ = (s, r = document) => r.querySelector(s);
+    const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+    const nf = new Intl.NumberFormat('fr-FR');
+    const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const KINDS = ['good', 'warn', 'info'];
+    const kindOf = (k) => (typeof k === 'number' ? KINDS[k] : String(k || 'info').toLowerCase());
+    const timeOf = (iso) => { const d = new Date(iso); return isNaN(d) ? '' : d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }); };
+
+    let state = null;
+    let settingsDirty = false;
+    let oreSystem = '';
+    let seenRefinery = 0;
+    const pending = { read: null, zone: null };
+
+    /* ---------------- navigation ---------------- */
+    function go(page) {
+        $$('.side-link[data-page]').forEach((b) => b.classList.toggle('is-active', b.dataset.page === page));
+        $$('.page').forEach((p) => p.classList.toggle('is-active', p.dataset.page === page));
+        $('.main').scrollTop = 0;
+        if (page === 'raffinage' && state) { seenRefinery = state.refinery.length; renderBadge(); }
+    }
+    $$('.side-link[data-page]').forEach((b) => b.addEventListener('click', () => go(b.dataset.page)));
+
+    /* ---------------- rendu général ---------------- */
+    function render() {
+        if (!state) return;
+        const s = state.settings;
+        $$('[data-role="read-key"]').forEach((k) => { k.textContent = s.readLabel; });
+        $$('[data-role="zone-key"]').forEach((k) => { k.textContent = s.zoneLabel; });
+        $('[data-role="side-keys"]').innerHTML = `<kbd>${esc(s.readLabel)}</kbd> lire · <kbd>${esc(s.zoneLabel)}</kbd> cibler`;
+
+        const zone = $('[data-role="status-zone"]');
+        zone.classList.toggle('is-ok', state.zoneSet);
+        zone.classList.toggle('is-warn', !state.zoneSet);
+        $('[data-role="zone-value"]').textContent = state.zoneSet ? 'Ciblée' : 'Pas encore ciblée';
+        zone.querySelector('.btn').textContent = state.zoneSet ? 'Cibler à nouveau' : 'Cibler la zone';
+
+        const version = (state.data.version || '').split('-')[0];
+        $('[data-role="data-version"]').textContent = version ? `Version ${version}` : 'Copie intégrée';
+        $('[data-role="data-count"]').textContent = `${state.data.count} minerais${state.data.updatedAt ? ` · mis à jour le ${state.data.updatedAt}` : ''}`;
+
+        const ocr = $('[data-role="status-ocr"]');
+        ocr.classList.toggle('is-ok', state.ocr);
+        ocr.classList.toggle('is-warn', !state.ocr);
+        $('[data-role="ocr-value"]').textContent = state.ocr ? 'Prêt' : 'Indisponible';
+        $('[data-role="ocr-sub"]').textContent = state.ocr ? 'Lecture faite sur votre PC' : 'Ajoutez la langue « English (United States) » à Windows';
+
+        renderSystems();
+        renderHistory();
+        renderOres();
+        renderRefinery();
+        if (!settingsDirty) renderSettings();
+        $('[data-role="app-version"]').textContent = state.appVersion;
+        $('[data-role="data-line"]').textContent = `Signatures : données du jeu ${state.data.version || '?'} (Star Citizen Wiki), ${state.data.count} minerais${state.data.updatedAt ? `, mises à jour le ${state.data.updatedAt}` : ', copie intégrée au programme'}.`;
+    }
+
+    function renderSystems() {
+        const current = state.settings.starSystem || '';
+        $('[data-role="systems"]').innerHTML = ['', ...state.systems].map((x) =>
+            `<button class="chip${current === x ? ' is-on' : ''}" type="button" data-system="${esc(x)}">${esc(x || 'Tous')}</button>`).join('');
+    }
+    $('[data-role="systems"]').addEventListener('click', (e) => {
+        const chip = e.target.closest('[data-system]');
+        if (!chip) return;
+        send('setSystem', { system: chip.dataset.system });
+        decodeManual(false);
+    });
+
+    /* ---------------- résultat ---------------- */
+    function resultHtml(v, big) {
+        if (!v) return '';
+        return `<p class="result-title">${esc(v.title)}</p>
+            <ul class="result-lines">${(v.lines || []).map((l) => `<li>${esc(l)}</li>`).join('')}</ul>
+            ${v.note ? `<p class="result-note">${esc(v.note)}</p>` : ''}
+            ${big ? `<p class="result-meta">${esc(timeOf(v.at))} · ${v.source === 'manuel' ? 'saisie à la main' : 'lecture en jeu'}</p>` : ''}`;
+    }
+
+    function showResult(view, preview) {
+        const panel = $('[data-role="result"]');
+        panel.dataset.kind = kindOf(view.kind);
+        $('[data-role="result-body"]').innerHTML = resultHtml(view, true);
+        const fig = $('[data-role="preview"]');
+        fig.hidden = !preview;
+        if (preview) $('[data-role="preview-img"]').src = preview;
+    }
+
+    function renderHistory() {
+        const list = state.history || [];
+        $('[data-role="history-count"]').textContent = list.length ? `(${list.length})` : '';
+        $('[data-role="history"]').innerHTML = list.length
+            ? list.map((h) => `<li>
+                    <time>${esc(timeOf(h.at))}</time>
+                    <span><strong>${esc(h.title)}</strong><span class="sub">${esc((h.lines || [])[0] || '')}</span></span>
+                    <span class="tag ${kindOf(h.kind)}">${h.source === 'manuel' ? 'à la main' : 'en jeu'}</span>
+                </li>`).join('')
+            : '<li class="empty-row"><span class="empty">Les lectures apparaîtront ici.</span></li>';
+    }
+
+    /* ---------------- saisie à la main ---------------- */
+    const manual = $('[data-role="manual"]');
+    let manualTimer = null;
+    function decodeManual(store) {
+        const value = manual.value.replace(/\D/g, '');
+        if (!value) { $('[data-role="manual-result"]').innerHTML = ''; return; }
+        send('decode', { value, store });
+    }
+    manual.addEventListener('input', () => { clearTimeout(manualTimer); manualTimer = setTimeout(() => decodeManual(false), 120); });
+    manual.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') { decodeManual(true); }
+        if (e.key === 'Escape') { manual.value = ''; decodeManual(false); }
+    });
+
+    /* ---------------- minerais ---------------- */
+    function renderOres() {
+        const systems = ['', ...state.systems];
+        $('[data-role="ore-systems"]').innerHTML = systems.map((x) =>
+            `<button class="chip${oreSystem === x ? ' is-on' : ''}" type="button" data-ore-system="${esc(x)}">${esc(x || 'Tous')}</button>`).join('');
+        const q = $('[data-role="ore-search"]').value.trim().toLowerCase();
+        const ores = state.data.ores.filter((o) =>
+            (!q || o.name.toLowerCase().includes(q)) && (!oreSystem || (o.systems || []).includes(oreSystem)));
+        $('[data-role="ores"]').innerHTML = ores.length
+            ? ores.map((o) => `<tr>
+                    <td class="name">${esc(o.name)}</td>
+                    <td class="sys">${esc((o.systems || []).join(', '))}</td>
+                    ${[1, 2, 3, 4, 5, 6].map((n) => `<td class="num${n > 1 ? ' multi' : ''}">${nf.format(o.signature * n)}</td>`).join('')}
+                </tr>`).join('')
+            : '<tr><td colspan="8" class="sys">Aucun minerai.</td></tr>';
+    }
+    $('[data-role="ore-search"]').addEventListener('input', renderOres);
+    $('[data-role="ore-systems"]').addEventListener('click', (e) => {
+        const chip = e.target.closest('[data-ore-system]');
+        if (!chip) return;
+        oreSystem = chip.dataset.oreSystem;
+        renderOres();
+    });
+
+    /* ---------------- raffinage ---------------- */
+    function renderBadge() {
+        const n = Math.max(0, (state?.refinery.length || 0) - seenRefinery);
+        const badge = $('[data-role="refinery-badge"]');
+        badge.hidden = n === 0;
+        badge.textContent = String(n);
+    }
+    function renderRefinery() {
+        $('[data-role="refinery-toggle"]').checked = state.settings.refineryAlerts;
+        $('[data-role="log-path"]').textContent = state.log.path || 'Non trouvé';
+        const st = $('[data-role="log-state"]');
+        st.className = `log-state ${state.log.found ? 'ok' : 'bad'}`;
+        st.textContent = state.log.found
+            ? 'Fichier trouvé : les alertes fonctionnent.'
+            : 'Fichier introuvable : indiquez le Game.log du dossier StarCitizen\\LIVE.';
+        $('[data-role="refinery"]').innerHTML = state.refinery.length
+            ? state.refinery.map((r) => `<li><time>${esc(timeOf(r.at))}</time><span><strong>${esc(r.message)}</strong></span><span class="tag good">terminé</span></li>`).join('')
+            : '<li class="empty-row"><span class="empty">Aucune alerte depuis le lancement du programme.</span></li>';
+        if ($('.page.is-active')?.dataset.page === 'raffinage') seenRefinery = state.refinery.length;
+        renderBadge();
+    }
+    $('[data-role="refinery-toggle"]').addEventListener('change', (e) => send('saveSettings', { refineryAlerts: e.target.checked }));
+
+    /* ---------------- réglages ---------------- */
+    const keyName = (e) => {
+        if (/^F\d{1,2}$/.test(e.key)) return e.key;
+        const names = { ' ': 'Espace', ArrowUp: 'Haut', ArrowDown: 'Bas', ArrowLeft: 'Gauche', ArrowRight: 'Droite', Insert: 'Inser', Delete: 'Suppr', Home: 'Début', End: 'Fin', PageUp: 'Pg préc', PageDown: 'Pg suiv', Pause: 'Pause', ScrollLock: 'Arrêt défil' };
+        if (names[e.key]) return names[e.key];
+        if (e.code && e.code.startsWith('Numpad')) return `Pavé ${e.code.slice(6)}`;
+        return e.key.length === 1 ? e.key.toUpperCase() : e.key;
+    };
+    const labelOf = (key, mods, name) => [mods & 2 ? 'Ctrl' : '', mods & 1 ? 'Alt' : '', mods & 4 ? 'Maj' : '', name].filter(Boolean).join(' + ');
+
+    function renderSettings() {
+        const s = state.settings;
+        pending.read = { key: s.readKey, mods: s.readModifiers, label: s.readLabel };
+        pending.zone = { key: s.zoneKey, mods: s.zoneModifiers, label: s.zoneLabel };
+        $('[data-key="read"]').value = s.readLabel;
+        $('[data-key="zone"]').value = s.zoneLabel;
+        $$('[data-role="position"] button').forEach((b) => b.classList.toggle('is-on', b.dataset.value === s.overlayPosition));
+        $('[data-role="seconds"]').value = s.overlaySeconds;
+        $('[data-role="seconds-label"]').textContent = `${s.overlaySeconds} s`;
+        $('[data-role="start-minimized"]').checked = s.startMinimized;
+        $('[data-role="diagnostic"]').checked = s.diagnostic;
+    }
+
+    $$('.key-input').forEach((input) => {
+        const which = input.dataset.key;
+        input.addEventListener('focus', () => { input.classList.add('is-capturing'); input.value = 'Appuyez sur une touche…'; send('hotkeyCapture', { on: true }); });
+        input.addEventListener('blur', () => { input.classList.remove('is-capturing'); input.value = pending[which]?.label || ''; send('hotkeyCapture', { on: false }); });
+        input.addEventListener('keydown', (e) => {
+            e.preventDefault();
+            if (['Control', 'Shift', 'Alt', 'Meta'].includes(e.key)) return;
+            if (e.key === 'Escape') { input.blur(); return; }
+            const mods = (e.ctrlKey ? 2 : 0) | (e.altKey ? 1 : 0) | (e.shiftKey ? 4 : 0);
+            pending[which] = { key: e.keyCode, mods, label: labelOf(e.keyCode, mods, keyName(e)) };
+            settingsDirty = true;
+            input.blur();
+        });
+    });
+    $('[data-role="position"]').addEventListener('click', (e) => {
+        const b = e.target.closest('button[data-value]');
+        if (!b) return;
+        $$('[data-role="position"] button').forEach((x) => x.classList.toggle('is-on', x === b));
+        settingsDirty = true;
+    });
+    $('[data-role="seconds"]').addEventListener('input', (e) => { $('[data-role="seconds-label"]').textContent = `${e.target.value} s`; settingsDirty = true; });
+    $$('[data-role="start-minimized"], [data-role="diagnostic"]').forEach((c) => c.addEventListener('change', () => { settingsDirty = true; }));
+
+    $('[data-role="settings"]').addEventListener('submit', (e) => {
+        e.preventDefault();
+        if (pending.read.key === pending.zone.key && pending.read.mods === pending.zone.mods) {
+            toast('Les deux touches doivent être différentes.', 'error');
+            return;
+        }
+        settingsDirty = false;
+        send('saveSettings', {
+            readKey: pending.read.key, readModifiers: pending.read.mods,
+            zoneKey: pending.zone.key, zoneModifiers: pending.zone.mods,
+            overlayPosition: $('[data-role="position"] .is-on')?.dataset.value || 'top',
+            overlaySeconds: Number($('[data-role="seconds"]').value),
+            startMinimized: $('[data-role="start-minimized"]').checked,
+            diagnostic: $('[data-role="diagnostic"]').checked
+        });
+    });
+
+    /* ---------------- actions ---------------- */
+    const ACTIONS = {
+        read: () => send('read'),
+        'target-zone': () => send('targetZone'),
+        'clear-history': () => send('clearHistory'),
+        'browse-log': () => send('browseLog'),
+        'open-diagnostic': () => send('openDiagnostic'),
+        'clear-diagnostic': () => send('clearDiagnostic'),
+        'refresh-data': () => send('refreshData'),
+        'open-site': () => send('openUrl', { url: 'https://parallax-solutions.org/espace/minage.html' }),
+        quit: () => send('quit')
+    };
+    document.addEventListener('click', (e) => {
+        const el = e.target.closest('[data-action]');
+        if (el && ACTIONS[el.dataset.action]) ACTIONS[el.dataset.action]();
+    });
+
+    /* ---------------- notification ---------------- */
+    let toastTimer = null;
+    function toast(text, kind = 'info') {
+        const t = $('[data-role="toast"]');
+        t.className = `toast ${kind}`;
+        t.textContent = text;
+        t.hidden = false;
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => { t.hidden = true; }, 3800);
+    }
+
+    /* ---------------- messages du programme ---------------- */
+    function receive(msg) {
+        if (!msg || !msg.type) return;
+        const p = msg.payload || {};
+        if (msg.type === 'state') { state = p; render(); }
+        else if (msg.type === 'result') {
+            if (p.store && p.view && p.view.source !== 'manuel') showResult(p.view, p.preview);
+            if (!p.view) { $('[data-role="manual-result"]').innerHTML = ''; }
+            else if (p.view.source === 'manuel') {
+                $('[data-role="manual-result"]').innerHTML = resultHtml(p.view, false);
+                if (p.store) { manual.value = ''; toast('Ajouté à l’historique.', 'success'); }
+            }
+        }
+        else if (msg.type === 'toast') toast(p.text, p.kind);
+        else if (msg.type === 'navigate') go(p.page);
+    }
+    if (host) host.addEventListener('message', (e) => receive(e.data));
+    window.__parallaxReceive = receive; // utilisé pour les tests de rendu
+
+    document.addEventListener('contextmenu', (e) => { if (!e.target.closest('input')) e.preventDefault(); });
+    send('ready');
+})();

@@ -52,14 +52,16 @@ public sealed class OverlayForm : Form
         }
     }
 
-    public void ShowMessage(string title, string? body, string? note, Kind kind, Settings settings)
+    public void ShowResult(ResultView r, Settings settings) => ShowMessage(r.Title, r.Lines, r.Note, r.Kind, settings);
+
+    public void ShowMessage(string title, IEnumerable<string>? lines, string? note, ResultKind kind, Settings settings)
     {
         _lines.Clear();
-        _bar = kind switch { Kind.Good => Good, Kind.Warn => Warn, _ => Accent };
+        _bar = kind switch { ResultKind.Good => Good, ResultKind.Warn => Warn, _ => Accent };
         _lines.Add((title, _title, Color.White));
-        if (!string.IsNullOrWhiteSpace(body))
-            foreach (var l in body.Split('\n')) _lines.Add((l, _body, Color.FromArgb(225, 227, 231)));
-        if (!string.IsNullOrWhiteSpace(note)) _lines.Add((note, _small, kind == Kind.Warn ? Warn : Muted));
+        foreach (var l in lines ?? Enumerable.Empty<string>())
+            if (!string.IsNullOrWhiteSpace(l)) _lines.Add((l, _body, Color.FromArgb(225, 227, 231)));
+        if (!string.IsNullOrWhiteSpace(note)) _lines.Add((note, _small, kind == ResultKind.Warn ? Warn : Muted));
 
         // Taille selon le texte
         using var g = CreateGraphics();
@@ -117,6 +119,4 @@ public sealed class OverlayForm : Form
         }
         base.Dispose(disposing);
     }
-
-    public enum Kind { Good, Warn, Info }
 }

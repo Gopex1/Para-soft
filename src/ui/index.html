@@ -1,0 +1,279 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Parallax Signature</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&family=Michroma&family=Space+Grotesk:wght@300;400;500&display=swap">
+    <link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div class="app">
+    <!-- ================= Menu latéral ================= -->
+    <aside class="sidebar">
+        <div class="brand">
+            <img src="logo.png" alt="" class="brand-logo">
+            <div class="brand-text">
+                <span class="brand-name">Parallax</span>
+                <span class="brand-sub">Signature</span>
+            </div>
+        </div>
+
+        <p class="side-section">Opérations</p>
+        <nav class="side-nav" data-role="nav">
+            <button class="side-link is-active" type="button" data-page="scanner">
+                <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>
+                Scanner
+            </button>
+            <button class="side-link" type="button" data-page="minerais">
+                <svg viewBox="0 0 24 24"><path d="M6 3h12l4 6-10 12L2 9z"/><path d="M2 9h20M12 21 8 9l4-6 4 6z"/></svg>
+                Minerais
+            </button>
+            <button class="side-link" type="button" data-page="raffinage">
+                <svg viewBox="0 0 24 24"><path d="M9 3h6M10 3v6L4 19a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2L14 9V3"/><path d="M7 15h10"/></svg>
+                Raffinage
+                <span class="side-badge" data-role="refinery-badge" hidden></span>
+            </button>
+        </nav>
+
+        <p class="side-section">Programme</p>
+        <nav class="side-nav">
+            <button class="side-link" type="button" data-page="reglages">
+                <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+                Réglages
+            </button>
+            <button class="side-link" type="button" data-page="apropos">
+                <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></svg>
+                À propos
+            </button>
+        </nav>
+
+        <div class="side-foot">
+            <p class="side-keys" data-role="side-keys"></p>
+            <button class="link-btn" type="button" data-action="quit">Quitter le programme</button>
+        </div>
+    </aside>
+
+    <!-- ================= Contenu ================= -->
+    <main class="main">
+
+        <!-- ---------- Scanner ---------- -->
+        <section class="page is-active" data-page="scanner">
+            <header class="page-head">
+                <p class="eyebrow">Outil de minage</p>
+                <h1>Scanner de signature</h1>
+                <p class="lead">En jeu, appuyez sur <kbd data-role="read-key">F9</kbd> quand une signature s’affiche au-dessus de la boussole : le minerai et le nombre de rochers apparaissent par-dessus le jeu.</p>
+            </header>
+
+            <div class="status-grid">
+                <article class="status-card" data-role="status-zone">
+                    <span class="status-label">Zone du nombre</span>
+                    <strong class="status-value" data-role="zone-value">—</strong>
+                    <button class="btn btn-ghost btn-small" type="button" data-action="target-zone">Cibler la zone</button>
+                </article>
+                <article class="status-card">
+                    <span class="status-label">Touches en jeu</span>
+                    <strong class="status-value"><kbd data-role="read-key">F9</kbd> lire</strong>
+                    <span class="status-sub"><kbd data-role="zone-key">Ctrl + F9</kbd> cibler la zone</span>
+                </article>
+                <article class="status-card">
+                    <span class="status-label">Données du jeu</span>
+                    <strong class="status-value" data-role="data-version">—</strong>
+                    <span class="status-sub" data-role="data-count"></span>
+                </article>
+                <article class="status-card" data-role="status-ocr">
+                    <span class="status-label">Lecteur de texte Windows</span>
+                    <strong class="status-value" data-role="ocr-value">—</strong>
+                    <span class="status-sub" data-role="ocr-sub"></span>
+                </article>
+            </div>
+
+            <div class="scan-layout">
+                <article class="panel result-panel" data-role="result" data-kind="info">
+                    <div class="panel-head">
+                        <h2 class="panel-title">Dernière lecture</h2>
+                        <button class="btn btn-primary" type="button" data-action="read">Lire maintenant</button>
+                    </div>
+                    <div class="result-body" data-role="result-body">
+                        <p class="empty">Aucune lecture pour l’instant. Appuyez sur <kbd data-role="read-key">F9</kbd> en jeu, ou sur « Lire maintenant » (compte à rebours de 3 secondes pour revenir sur le jeu).</p>
+                    </div>
+                    <figure class="preview" data-role="preview" hidden>
+                        <figcaption>Ce que voit le lecteur</figcaption>
+                        <img alt="" data-role="preview-img">
+                    </figure>
+                </article>
+
+                <article class="panel">
+                    <div class="panel-head">
+                        <h2 class="panel-title">Identifier à la main</h2>
+                    </div>
+                    <p class="hint">Tapez la valeur du scanner. <kbd>Entrée</kbd> l’ajoute à l’historique.</p>
+                    <input class="input sig-input" type="text" inputmode="numeric" autocomplete="off" placeholder="Ex. 10620" data-role="manual">
+                    <p class="field-label">Système où vous êtes</p>
+                    <div class="chips" data-role="systems"></div>
+                    <div class="manual-result" data-role="manual-result"></div>
+                </article>
+            </div>
+
+            <article class="panel">
+                <div class="panel-head">
+                    <h2 class="panel-title">Historique <span class="count" data-role="history-count"></span></h2>
+                    <button class="link-btn" type="button" data-action="clear-history">Effacer</button>
+                </div>
+                <ul class="history" data-role="history"></ul>
+            </article>
+        </section>
+
+        <!-- ---------- Minerais ---------- -->
+        <section class="page" data-page="minerais">
+            <header class="page-head">
+                <p class="eyebrow">Référence</p>
+                <h1>Signatures des minerais</h1>
+                <p class="lead">Minage en vaisseau : la signature affichée = signature d’un rocher × nombre de rochers. À pied, tous les minerais affichent 3 000 par rocher ; en véhicule (ROC), 4 000.</p>
+            </header>
+            <article class="panel">
+                <div class="panel-head">
+                    <input class="input search" type="search" placeholder="Rechercher un minerai…" data-role="ore-search">
+                    <div class="chips" data-role="ore-systems"></div>
+                </div>
+                <div class="table-wrap">
+                    <table class="ore-table">
+                        <thead>
+                            <tr><th>Minerai</th><th>Systèmes</th><th class="num">1 rocher</th><th class="num">2</th><th class="num">3</th><th class="num">4</th><th class="num">5</th><th class="num">6</th></tr>
+                        </thead>
+                        <tbody data-role="ores"></tbody>
+                    </table>
+                </div>
+                <p class="hint source">Données du jeu (Star Citizen Wiki), mises à jour automatiquement depuis le site Parallax Solutions.</p>
+            </article>
+        </section>
+
+        <!-- ---------- Raffinage ---------- -->
+        <section class="page" data-page="raffinage">
+            <header class="page-head">
+                <p class="eyebrow">Journal du jeu</p>
+                <h1>Alertes de raffinage</h1>
+                <p class="lead">Le programme lit le fichier <code>Game.log</code> écrit par Star Citizen et vous prévient quand des ordres de raffinage sont terminés. Ce fichier n’est envoyé nulle part.</p>
+            </header>
+            <article class="panel">
+                <label class="switch-row">
+                    <span>
+                        <strong>Me prévenir quand un raffinage est terminé</strong>
+                        <small>Notification Windows et bandeau par-dessus le jeu.</small>
+                    </span>
+                    <input type="checkbox" class="switch" data-role="refinery-toggle">
+                </label>
+                <div class="log-path">
+                    <div>
+                        <p class="field-label">Fichier Game.log</p>
+                        <p class="path" data-role="log-path">—</p>
+                        <p class="log-state" data-role="log-state"></p>
+                    </div>
+                    <button class="btn btn-ghost btn-small" type="button" data-action="browse-log">Choisir le fichier…</button>
+                </div>
+            </article>
+            <article class="panel">
+                <div class="panel-head"><h2 class="panel-title">Alertes de cette session</h2></div>
+                <ul class="history" data-role="refinery"></ul>
+            </article>
+        </section>
+
+        <!-- ---------- Réglages ---------- -->
+        <section class="page" data-page="reglages">
+            <header class="page-head">
+                <p class="eyebrow">Programme</p>
+                <h1>Réglages</h1>
+            </header>
+            <form class="settings" data-role="settings">
+                <article class="panel">
+                    <h2 class="panel-title">Touches</h2>
+                    <p class="hint">Cliquez dans une case, puis appuyez sur la touche (ou la combinaison) voulue. Choisissez des touches que Star Citizen n’utilise pas.</p>
+                    <div class="field-grid">
+                        <label class="field">
+                            <span class="field-label">Lire la signature</span>
+                            <input class="input key-input" type="text" readonly data-key="read">
+                        </label>
+                        <label class="field">
+                            <span class="field-label">Cibler la zone</span>
+                            <input class="input key-input" type="text" readonly data-key="zone">
+                        </label>
+                    </div>
+                </article>
+
+                <article class="panel">
+                    <h2 class="panel-title">Bandeau en jeu</h2>
+                    <p class="hint">Le jeu doit être en mode <strong>fenêtré sans bordure</strong> pour que le bandeau s’affiche par-dessus.</p>
+                    <p class="field-label">Position</p>
+                    <div class="segmented" data-role="position">
+                        <button type="button" data-value="top">En haut</button>
+                        <button type="button" data-value="middle">Sous le centre</button>
+                        <button type="button" data-value="bottom">En bas</button>
+                    </div>
+                    <label class="field range-field">
+                        <span class="field-label">Durée d’affichage <b data-role="seconds-label"></b></span>
+                        <input type="range" min="2" max="20" step="1" data-role="seconds">
+                    </label>
+                </article>
+
+                <article class="panel">
+                    <h2 class="panel-title">Démarrage et diagnostic</h2>
+                    <label class="switch-row">
+                        <span>
+                            <strong>Démarrer réduit près de l’horloge</strong>
+                            <small>La fenêtre ne s’ouvre pas au lancement ; les touches restent actives.</small>
+                        </span>
+                        <input type="checkbox" class="switch" data-role="start-minimized">
+                    </label>
+                    <label class="switch-row">
+                        <span>
+                            <strong>Mode diagnostic</strong>
+                            <small>Garde les 40 dernières zones lues sur votre PC, pour comprendre une erreur de lecture. Désactivé, rien n’est jamais enregistré.</small>
+                        </span>
+                        <input type="checkbox" class="switch" data-role="diagnostic">
+                    </label>
+                    <div class="row-actions">
+                        <button class="btn btn-ghost btn-small" type="button" data-action="open-diagnostic">Ouvrir le dossier</button>
+                        <button class="link-btn" type="button" data-action="clear-diagnostic">Effacer les images</button>
+                    </div>
+                </article>
+
+                <div class="save-bar">
+                    <button class="btn btn-primary" type="submit">Enregistrer les réglages</button>
+                </div>
+            </form>
+        </section>
+
+        <!-- ---------- À propos ---------- -->
+        <section class="page" data-page="apropos">
+            <header class="page-head">
+                <p class="eyebrow">Parallax Solutions</p>
+                <h1>À propos</h1>
+            </header>
+            <article class="panel about">
+                <img src="logo.png" alt="" class="about-logo">
+                <div>
+                    <h2 class="panel-title">Parallax Signature <span class="muted" data-role="app-version"></span></h2>
+                    <p>Outil de fan <strong>non officiel</strong>, sans lien avec Cloud Imperium Games ni Roberts Space Industries.</p>
+                    <ul class="facts">
+                        <li>Il regarde uniquement la petite zone de l’écran que vous avez ciblée, et seulement quand vous appuyez sur la touche.</li>
+                        <li>L’image est lue en mémoire puis effacée : aucune capture n’est enregistrée (sauf mode diagnostic).</li>
+                        <li>Il ne lit ni la mémoire du jeu, ni le réseau, et n’envoie aucune touche au jeu.</li>
+                        <li>Seules les signatures des minerais sont téléchargées depuis le site Parallax Solutions.</li>
+                    </ul>
+                    <p class="muted" data-role="data-line"></p>
+                    <div class="row-actions">
+                        <button class="btn btn-ghost btn-small" type="button" data-action="refresh-data">Mettre à jour les signatures</button>
+                        <button class="btn btn-ghost btn-small" type="button" data-action="open-site">Ouvrir le site</button>
+                    </div>
+                </div>
+            </article>
+        </section>
+    </main>
+</div>
+
+<div class="toast" data-role="toast" hidden></div>
+<script src="app.js"></script>
+</body>
+</html>

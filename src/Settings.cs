@@ -37,6 +37,7 @@ public sealed class Settings
     public bool RefineryAlerts { get; set; } = true;
     public string? GameLogPath { get; set; }
     public bool Diagnostic { get; set; }
+    public bool StartMinimized { get; set; }
 
     public static string Folder =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ParallaxSignature");

@@ -18,7 +18,9 @@ affiche par-dessus le jeu le minerai et le nombre de rochers.
 
 ## Utilisation
 
-1. Lancez `ParallaxSignature.exe` : une icône apparaît près de l'horloge Windows.
+1. Lancez `ParallaxSignature.exe` : la fenêtre du programme s'ouvre (et une icône
+   apparaît près de l'horloge Windows ; fermer la fenêtre la range à cet endroit,
+   les touches restent actives).
 2. Mettez Star Citizen en mode **fenêtré sans bordure** (Borderless), sinon le
    bandeau ne peut pas s'afficher par-dessus le jeu.
 3. En jeu, affichez une signature, puis appuyez sur **Ctrl + F9** : l'écran se
@@ -27,9 +29,12 @@ affiche par-dessus le jeu le minerai et le nombre de rochers.
 4. Ensuite, appuyez sur **F9** à chaque signature : le résultat s'affiche
    quelques secondes en haut de l'écran.
 
-Clic droit sur l'icône : système où vous êtes (pour lever les rares doublons),
-paramètres (touches, position du bandeau, alertes de raffinage), mise à jour
-des signatures, quitter.
+La fenêtre regroupe : la dernière lecture et l'historique, la saisie à la main,
+le tableau des signatures de tous les minerais, les alertes de raffinage et les
+réglages (touches, position du bandeau, démarrage réduit, diagnostic).
+
+L'interface utilise WebView2 (le moteur d'Edge), déjà présent sur Windows 10 et
+11 à jour.
 
 Le programme utilise le lecteur de texte intégré à Windows (Windows 10 version
 2004 ou plus récent). S'il signale qu'il est indisponible, ajoutez la langue
