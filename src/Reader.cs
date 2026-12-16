@@ -41,25 +41,25 @@ public static partial class Reader
         return bmp;
     }
 
-    public static async Task<ReadResult> ReadScreenAsync(Rectangle zone, bool diagnostic)
+    public static async Task<ReadResult> ReadScreenAsync(Rectangle zone, bool diagnostic, Func<int, bool>? plausible = null)
     {
-        var shots = new List<Bitmap>();
-        try
-        {
-            // Deux images à 90 ms d'écart : une lecture ratée pendant un mouvement ne suffit pas à tromper le vote
-            shots.Add(Capture(zone));
-            await Task.Delay(90);
-            shots.Add(Capture(zone));
-            if (diagnostic) Diagnostic.Save(shots[0]);
-            return await ReadImagesAsync(shots);
-        }
-        finally
-        {
-            foreach (var s in shots) s.Dispose();
-        }
+        // Première image ; une seconde, 90 ms plus tard, seulement si la lecture n'est pas déjà sûre
+        using var first = Capture(zone);
+        if (diagnostic) Diagnostic.Save(first);
+        var result = await ReadImagesAsync(new[] { first }, plausible);
+        if (result.Value != null && result.Votes >= 4) return result;
+        result.Preview?.Dispose();
+        await Task.Delay(90);
+        using var second = Capture(zone);
+        return await ReadImagesAsync(new[] { first, second }, plausible);
     }
 
-    public static async Task<ReadResult> ReadImagesAsync(IEnumerable<Bitmap> sources)
+    /* Le nombre peut être blanc (casque) ou coloré (le casque ajoute des franges cyan,
+       vertes et magenta autour des chiffres, sur un fond orangé). On essaie donc trois
+       façons de mesurer la « clarté » d'un pixel, chacune avec plusieurs seuils. */
+    private enum Feature { White, Luminance, BlueGreen }
+
+    public static async Task<ReadResult> ReadImagesAsync(IEnumerable<Bitmap> sources, Func<int, bool>? plausible = null)
     {
         var engine = Engine ?? throw new InvalidOperationException(
             "Le lecteur de texte de Windows n’est pas disponible. Ajoutez la langue « English (United States) » dans Paramètres Windows > Heure et langue.");
@@ -67,15 +67,18 @@ public static partial class Reader
         var images = new List<(Bitmap Image, int? Value)>();
         foreach (var src in sources)
         {
-            var scale = Math.Min(Math.Max(3.0, 240.0 / src.Height), 2000.0 / src.Width);
+            var scale = Math.Min(Math.Max(4.0, 260.0 / src.Height), 2400.0 / src.Width);
             using var up = Upscale(src, Math.Max(1.0, scale));
-            var mins = MinChannel(up);
-            foreach (var t in Thresholds(mins))
+            foreach (var feature in new[] { Feature.Luminance, Feature.BlueGreen, Feature.White })
             {
-                var bin = Binarize(mins, up.Width, up.Height, t);
-                var value = Parse(await RecognizeAsync(engine, bin));
-                reads.Add(value);
-                images.Add((bin, value));
+                var values = Measure(up, feature);
+                foreach (var t in Thresholds(values, feature))
+                {
+                    var bin = Binarize(values, up.Width, up.Height, t);
+                    var value = Parse(await RecognizeAsync(engine, bin));
+                    reads.Add(value);
+                    images.Add((bin, value));
+                }
             }
         }
 
@@ -85,13 +88,23 @@ public static partial class Reader
         foreach (var longer in counts.Keys.ToList())
         {
             var shorter = counts.Keys.FirstOrDefault(s => longer.ToString().Length == s.ToString().Length + 1 && longer.ToString().EndsWith(s.ToString()));
+            // Seulement si la version longue ne correspond à aucun minerai (sinon « 18,000 » deviendrait « 8,000 »)
+            if (plausible != null && (plausible(longer) || (shorter != 0 && !plausible(shorter)))) continue;
             if (shorter != 0 && counts.ContainsKey(shorter) && counts.ContainsKey(longer))
             {
                 counts[shorter] += counts[longer];
                 counts.Remove(longer);
             }
         }
+        // Un 8 lu comme un 6 donne un nombre qui ne correspond à aucun minerai : à égalité ou presque,
+        // la lecture qui correspond à un minerai connu l'emporte (si elle a au moins 2 lectures).
         var best = counts.OrderByDescending(kv => kv.Value).FirstOrDefault();
+        if (plausible != null && best.Value > 0 && !plausible(best.Key))
+        {
+            var alt = counts.Where(kv => kv.Value >= 2 && kv.Value * 2 >= best.Value && plausible(kv.Key))
+                            .OrderByDescending(kv => kv.Value).FirstOrDefault();
+            if (alt.Value > 0) best = alt;
+        }
         int? result = best.Value > 0 ? best.Key : null;
 
         Bitmap? preview = null;
@@ -115,8 +128,8 @@ public static partial class Reader
         return dst;
     }
 
-    /// <summary>« Blancheur » de chaque pixel : la plus faible des trois couleurs.</summary>
-    private static byte[] MinChannel(Bitmap bmp)
+    /// <summary>Clarté de chaque pixel selon la mesure choisie.</summary>
+    private static byte[] Measure(Bitmap bmp, Feature feature)
     {
         var data = bmp.LockBits(new Rectangle(0, 0, bmp.Width, bmp.Height), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
         try
@@ -129,7 +142,13 @@ public static partial class Reader
             for (var x = 0; x < bmp.Width; x++)
             {
                 var i = y * stride + x * 4;
-                mins[y * bmp.Width + x] = Math.Min(buf[i], Math.Min(buf[i + 1], buf[i + 2]));
+                int b = buf[i], g = buf[i + 1], r = buf[i + 2];
+                mins[y * bmp.Width + x] = (byte)(feature switch
+                {
+                    Feature.White => Math.Min(r, Math.Min(g, b)),             // blanc pur
+                    Feature.BlueGreen => Math.Max(g, b),                       // ignore l'orangé du fond et de l'icône
+                    _ => (r * 299 + g * 587 + b * 114) / 1000                  // luminosité
+                });
             }
             return mins;
         }
@@ -164,8 +183,8 @@ public static partial class Reader
         return bmp;
     }
 
-    /// <summary>Seuils fixes + deux seuils adaptés à la luminosité (ciel clair).</summary>
-    private static IEnumerable<int> Thresholds(byte[] mins)
+    /// <summary>Seuils fixes + deux seuils adaptés à la luminosité de la zone.</summary>
+    private static IEnumerable<int> Thresholds(byte[] mins, Feature feature)
     {
         var hist = new int[256];
         foreach (var v in mins) hist[v]++;
@@ -175,7 +194,8 @@ public static partial class Reader
             acc += hist[v];
             if (acc >= mins.Length * 0.003) { top = v; break; }
         }
-        return new[] { 190, 205, 175, 220, Math.Clamp(top - 20, 120, 245), Math.Clamp(top - 45, 120, 245) }.Distinct();
+        var fixedOnes = feature == Feature.White ? new[] { 175, 200, 220 } : new[] { 140, 165 };
+        return fixedOnes.Concat(new[] { Math.Clamp(top - 30, 110, 245), Math.Clamp(top - 60, 100, 240) }).Distinct();
     }
 
     private static async Task<string> RecognizeAsync(OcrEngine engine, Bitmap bmp)

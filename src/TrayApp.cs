@@ -334,7 +334,7 @@ public sealed class TrayApp : ApplicationContext
         {
             await CountdownAsync(countdown, "Lecture");
             var screen = Screen.PrimaryScreen?.Bounds ?? Rectangle.Empty;
-            var result = await Reader.ReadScreenAsync(_settings.Zone.ToScreen(screen), _settings.Diagnostic);
+            var result = await Reader.ReadScreenAsync(_settings.Zone.ToScreen(screen), _settings.Diagnostic, Plausible);
             Publish(result, null);
         }
         catch (Exception ex)
@@ -346,6 +346,9 @@ public sealed class TrayApp : ApplicationContext
             _busy = false;
         }
     }
+
+    /// <summary>Le nombre correspond-il à un minerai connu (vaisseau, véhicule ou à pied) ?</summary>
+    private static bool Plausible(int value) => Decoder.Decode(value, SignatureData.Current, "").Plausible;
 
     private void Publish(ReadResult result, string? prefix)
     {
@@ -384,7 +387,7 @@ public sealed class TrayApp : ApplicationContext
             _settings.Save();
 
             using var crop = frame.Clone(r, frame.PixelFormat);
-            var result = await Reader.ReadImagesAsync(new[] { crop });
+            var result = await Reader.ReadImagesAsync(new[] { crop }, Plausible);
             if (result.Value == null)
             {
                 result.Preview?.Dispose();
