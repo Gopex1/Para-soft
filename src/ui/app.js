@@ -217,9 +217,12 @@
     /* ---------------- réglages ---------------- */
     const keyName = (e) => {
         if (/^F\d{1,2}$/.test(e.key)) return e.key;
+        if (e.code && /^Numpad(\d|Decimal|Multiply|Add|Subtract|Divide)$/.test(e.code)) {
+            const n = e.code.slice(6);
+            return `Pavé ${({ Decimal: ',', Multiply: '*', Add: '+', Subtract: '-', Divide: '/' })[n] ?? n}`;
+        }
         const names = { ' ': 'Espace', ArrowUp: 'Haut', ArrowDown: 'Bas', ArrowLeft: 'Gauche', ArrowRight: 'Droite', Insert: 'Inser', Delete: 'Suppr', Home: 'Début', End: 'Fin', PageUp: 'Pg préc', PageDown: 'Pg suiv', Pause: 'Pause', ScrollLock: 'Arrêt défil' };
         if (names[e.key]) return names[e.key];
-        if (e.code && e.code.startsWith('Numpad')) return `Pavé ${e.code.slice(6)}`;
         return e.key.length === 1 ? e.key.toUpperCase() : e.key;
     };
     const labelOf = (key, mods, name) => [mods & 2 ? 'Ctrl' : '', mods & 1 ? 'Alt' : '', mods & 4 ? 'Maj' : '', name].filter(Boolean).join(' + ');
@@ -248,7 +251,11 @@
             if (['Control', 'Shift', 'Alt', 'Meta'].includes(e.key)) return;
             if (e.key === 'Escape') { input.blur(); return; }
             const mods = (e.ctrlKey ? 2 : 0) | (e.altKey ? 1 : 0) | (e.shiftKey ? 4 : 0);
-            pending[which] = { key: e.keyCode, mods, label: labelOf(e.keyCode, mods, keyName(e)) };
+            // Pavé numérique : même touche quel que soit le Verr. Num (Pavé 7 et pas « Début »)
+            const PAD = { Numpad0: 96, Numpad1: 97, Numpad2: 98, Numpad3: 99, Numpad4: 100, Numpad5: 101, Numpad6: 102, Numpad7: 103, Numpad8: 104, Numpad9: 105, NumpadDecimal: 110, NumpadMultiply: 106, NumpadAdd: 107, NumpadSubtract: 109, NumpadDivide: 111 };
+            const code = PAD[e.code] ?? e.keyCode;
+            if (e.code === 'NumpadEnter') { toast('Entrée du pavé numérique : choisissez une autre touche.', 'error'); input.blur(); return; }
+            pending[which] = { key: code, mods, label: labelOf(code, mods, keyName(e)) };
             settingsDirty = true;
             input.blur();
         });

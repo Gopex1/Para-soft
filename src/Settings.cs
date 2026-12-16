@@ -75,7 +75,13 @@ public sealed class Settings
         if ((modifiers & HotkeyWindow.MOD_CONTROL) != 0) parts.Add("Ctrl");
         if ((modifiers & HotkeyWindow.MOD_ALT) != 0) parts.Add("Alt");
         if ((modifiers & HotkeyWindow.MOD_SHIFT) != 0) parts.Add("Maj");
-        parts.Add(((Keys)key).ToString());
+        parts.Add(key switch
+        {
+            >= 0x60 and <= 0x69 => $"Pavé {key - 0x60}",
+            0x6E => "Pavé ,",
+            0x6A => "Pavé *", 0x6B => "Pavé +", 0x6D => "Pavé -", 0x6F => "Pavé /",
+            _ => ((Keys)key).ToString()
+        });
         return string.Join(" + ", parts);
     }
 }
