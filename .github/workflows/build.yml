@@ -1,11 +1,11 @@
 # Fabrique automatiquement ParallaxSignature.exe à chaque modification (onglet « Actions » de GitHub).
-# Quand une version est étiquetée (ex. v0.1.0), le programme est aussi publié dans « Releases ».
+# Sur la branche main, chaque nouveau numéro de version (<Version> dans src/ParallaxSignature.csproj)
+# est publié automatiquement dans « Releases ».
 name: Construire Parallax Signature
 
 on:
   push:
     branches: ['**']
-    tags: ['v*']
   workflow_dispatch:
 
 permissions:
@@ -27,11 +27,15 @@ jobs:
           name: ParallaxSignature
           path: out/ParallaxSignature.exe
       - name: Publier la version (Releases)
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: github.ref == 'refs/heads/main'
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $version = "${{ github.ref_name }}".TrimStart('v')
+          [xml]$proj = Get-Content src/ParallaxSignature.csproj
+          $version = ($proj.Project.PropertyGroup | Where-Object { $_.Version } | Select-Object -First 1).Version
+          $tag = "v$version"
+          gh release view $tag 2>$null | Out-Null
+          if ($LASTEXITCODE -eq 0) { Write-Host "La version $tag est déjà publiée."; exit 0 }
           Copy-Item out/ParallaxSignature.exe "out/ParallaxSignature-$version.exe"
-          gh release create "${{ github.ref_name }}" "out/ParallaxSignature-$version.exe" --title "Parallax Signature $version" --notes "Version de test. Windows peut afficher « Windows a protégé votre ordinateur » : Informations complémentaires > Exécuter quand même." --prerelease
+          gh release create $tag "out/ParallaxSignature-$version.exe" --target "${{ github.sha }}" --title "Parallax Signature $version" --notes "Version de test. Windows peut afficher « Windows a protégé votre ordinateur » : Informations complémentaires > Exécuter quand même." --prerelease
