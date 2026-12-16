@@ -257,7 +257,7 @@
         const available = u.state === 'available' || u.state === 'downloading';
         const pct = Math.round((u.progress || 0) * 100);
         const banner = $('[data-role="update-banner"]');
-        banner.hidden = !available && u.state !== 'error';
+        banner.hidden = !(available || (u.state === 'error' && u.banner));
         banner.classList.toggle('is-error', u.state === 'error');
         $('[data-role="update-title"]').textContent = u.state === 'error'
             ? 'Mise à jour'

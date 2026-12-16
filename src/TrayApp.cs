@@ -30,6 +30,7 @@ public sealed class TrayApp : ApplicationContext
     private string _updateState = "idle";   // idle | checking | none | available | downloading | error
     private double _updateProgress;
     private string? _updateError;
+    private bool _updateErrorVisible;   // une vérification automatique ratée ne s'affiche pas en bandeau
     private readonly System.Windows.Forms.Timer _updateTimer = new() { Interval = 6 * 60 * 60 * 1000 };
 
     public TrayApp(EventWaitHandle showEvent, bool afterUpdate)
@@ -414,6 +415,7 @@ public sealed class TrayApp : ApplicationContext
         notes = _update?.Notes,
         progress = _updateProgress,
         error = _updateError,
+        banner = _updateState != "error" || _updateErrorVisible,
         page = Updater.ReleasesPage
     });
 
@@ -422,6 +424,7 @@ public sealed class TrayApp : ApplicationContext
         if (_updateState is "checking" or "downloading") return;
         _updateState = "checking";
         _updateError = null;
+        _updateErrorVisible = verbose;
         PushUpdate();
         try
         {
@@ -434,7 +437,11 @@ public sealed class TrayApp : ApplicationContext
         catch (Exception ex)
         {
             _updateState = "error";
-            _updateError = "Recherche impossible : " + (ex is HttpRequestException ? "le dépôt GitHub est injoignable ou privé." : ex.Message);
+            _updateError = ex is HttpRequestException { StatusCode: System.Net.HttpStatusCode.NotFound }
+                ? "Recherche impossible : la page des versions n’est pas publique."
+                : ex is HttpRequestException
+                    ? "Recherche impossible : pas de connexion à GitHub pour le moment. Nouvel essai automatique plus tard."
+                    : "Recherche impossible : " + ex.Message;
         }
         PushUpdate();
     }
@@ -445,6 +452,7 @@ public sealed class TrayApp : ApplicationContext
         _updateState = "downloading";
         _updateProgress = 0;
         _updateError = null;
+        _updateErrorVisible = true;
         PushUpdate();
         try
         {
