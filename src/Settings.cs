@@ -1,0 +1,76 @@
+using System.Text.Json;
+
+namespace ParallaxSignature;
+
+/// <summary>Zone de l'écran où apparaît la signature, en pixels réels de l'écran principal.</summary>
+public sealed class ZoneRect
+{
+    public int X { get; set; }
+    public int Y { get; set; }
+    public int Width { get; set; }
+    public int Height { get; set; }
+    // Taille de l'écran au moment du ciblage : si la résolution change, la zone suit.
+    public int ScreenWidth { get; set; }
+    public int ScreenHeight { get; set; }
+
+    public Rectangle ToScreen(Rectangle screen)
+    {
+        if (ScreenWidth <= 0 || ScreenHeight <= 0 || (screen.Width == ScreenWidth && screen.Height == ScreenHeight))
+            return new Rectangle(screen.X + X, screen.Y + Y, Width, Height);
+        var sx = screen.Width / (double)ScreenWidth;
+        var sy = screen.Height / (double)ScreenHeight;
+        return new Rectangle(screen.X + (int)(X * sx), screen.Y + (int)(Y * sy), Math.Max(8, (int)(Width * sx)), Math.Max(8, (int)(Height * sy)));
+    }
+}
+
+/// <summary>Réglages, enregistrés dans %AppData%\ParallaxSignature\settings.json.</summary>
+public sealed class Settings
+{
+    public int ReadKey { get; set; } = (int)Keys.F9;
+    public int ReadModifiers { get; set; }
+    public int ZoneKey { get; set; } = (int)Keys.F9;
+    public int ZoneModifiers { get; set; } = HotkeyWindow.MOD_CONTROL;
+    public ZoneRect? Zone { get; set; }
+    public string StarSystem { get; set; } = "";          // "" = tous les systèmes
+    public string OverlayPosition { get; set; } = "top";  // top | middle | bottom
+    public int OverlaySeconds { get; set; } = 7;
+    public bool RefineryAlerts { get; set; } = true;
+    public string? GameLogPath { get; set; }
+    public bool Diagnostic { get; set; }
+
+    public static string Folder =>
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ParallaxSignature");
+    private static string FilePath => Path.Combine(Folder, "settings.json");
+    private static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
+
+    public static Settings Load()
+    {
+        try
+        {
+            if (File.Exists(FilePath))
+                return JsonSerializer.Deserialize<Settings>(File.ReadAllText(FilePath)) ?? new Settings();
+        }
+        catch { /* fichier abîmé : réglages par défaut */ }
+        return new Settings();
+    }
+
+    public void Save()
+    {
+        try
+        {
+            Directory.CreateDirectory(Folder);
+            File.WriteAllText(FilePath, JsonSerializer.Serialize(this, Json));
+        }
+        catch { /* dossier inaccessible : on continue sans enregistrer */ }
+    }
+
+    public static string KeyLabel(int key, int modifiers)
+    {
+        var parts = new List<string>();
+        if ((modifiers & HotkeyWindow.MOD_CONTROL) != 0) parts.Add("Ctrl");
+        if ((modifiers & HotkeyWindow.MOD_ALT) != 0) parts.Add("Alt");
+        if ((modifiers & HotkeyWindow.MOD_SHIFT) != 0) parts.Add("Maj");
+        parts.Add(((Keys)key).ToString());
+        return string.Join(" + ", parts);
+    }
+}

@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <!-- Windows 10 (2004) ou plus récent : nécessaire pour le lecteur de texte intégré à Windows -->
+    <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
+    <SupportedOSPlatformVersion>10.0.19041.0</SupportedOSPlatformVersion>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <ApplicationIcon>app.ico</ApplicationIcon>
+    <AssemblyName>ParallaxSignature</AssemblyName>
+    <RootNamespace>ParallaxSignature</RootNamespace>
+    <Version>0.1.0</Version>
+    <Product>Parallax Signature</Product>
+    <Company>Parallax Solutions</Company>
+    <Description>Outil de fan non officiel pour Star Citizen : identifie le minerai à partir de la signature affichée par le scanner.</Description>
+    <Copyright>Parallax Solutions</Copyright>
+    <SatelliteResourceLanguages>fr</SatelliteResourceLanguages>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="signatures.json" LogicalName="signatures.json" />
+  </ItemGroup>
+
+</Project>
