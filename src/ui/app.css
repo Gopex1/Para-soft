@@ -251,3 +251,19 @@ input[type="range"] { accent-color: var(--color-primary); }
 .panel > .panel-title { margin-bottom: 8px; }
 .range-field { margin-top: 6px; }
 .range-field .field-label { margin-top: 16px; }
+
+/* ---- Mises à jour ---- */
+.update-banner {
+    display: flex; align-items: center; justify-content: space-between; gap: 18px;
+    max-width: 1180px; margin: 0 auto 22px; padding: 14px 18px;
+    border: 1px solid rgba(50, 139, 255, .4); border-left: 3px solid var(--color-secondary); border-radius: var(--radius-card);
+    background: rgba(50, 139, 255, .08);
+}
+.update-banner.is-error { border-color: rgba(245, 165, 36, .45); border-left-color: var(--color-warn); background: rgba(245, 165, 36, .07); }
+.update-banner strong { display: block; font: 500 15px var(--font-heading); }
+.update-banner span { color: var(--color-text-secondary); font-size: 13px; }
+.update-actions { display: flex; align-items: center; gap: 14px; flex: none; }
+.progress { width: 220px; height: 6px; border-radius: 999px; background: rgba(255, 255, 255, .1); overflow: hidden; }
+.progress span { display: block; height: 100%; width: 0; background: var(--color-secondary); transition: width .2s; }
+.update-status { margin: 0 0 10px; color: var(--color-text-secondary); }
+.update-notes { margin: 10px 0 0; padding: 12px 14px; border-radius: var(--radius-small); background: #0a0b0d; color: var(--color-text-secondary); font-size: 13px; white-space: pre-wrap; }

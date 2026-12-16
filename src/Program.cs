@@ -9,17 +9,50 @@ namespace ParallaxSignature;
 
 internal static class Program
 {
+    private const string MutexName = "ParallaxSignature.SingleInstance";
+    public const string ShowEventName = "ParallaxSignature.Show";
+
     [STAThread]
-    private static void Main()
+    private static void Main(string[] args)
     {
-        using var mutex = new Mutex(true, "ParallaxSignature.SingleInstance", out var first);
-        if (!first)
+        var afterUpdate = args.Contains("--after-update");
+        using var mutex = new Mutex(false, MutexName);
+        bool owned;
+        try
         {
-            MessageBox.Show("Parallax Signature est déjà lancé : son icône est près de l’horloge Windows.",
-                "Parallax Signature", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            // Après une mise à jour, l'ancienne version met quelques instants à se fermer
+            owned = mutex.WaitOne(afterUpdate ? 20000 : 0);
+        }
+        catch (AbandonedMutexException)
+        {
+            owned = true;
+        }
+
+        if (!owned)
+        {
+            // Déjà lancé : on affiche simplement la fenêtre existante
+            try
+            {
+                using var show = EventWaitHandle.OpenExisting(ShowEventName);
+                show.Set();
+            }
+            catch
+            {
+                MessageBox.Show("Parallax Signature est déjà lancé.", "Parallax Signature", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            }
             return;
         }
+
+        using var showEvent = new EventWaitHandle(false, EventResetMode.AutoReset, ShowEventName);
+        Updater.CleanupOld();
         ApplicationConfiguration.Initialize();
-        Application.Run(new TrayApp());
+        try
+        {
+            Application.Run(new TrayApp(showEvent, afterUpdate));
+        }
+        finally
+        {
+            mutex.ReleaseMutex();
+        }
     }
 }

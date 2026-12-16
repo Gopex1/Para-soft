@@ -58,6 +58,16 @@
 
     <!-- ================= Contenu ================= -->
     <main class="main">
+        <div class="update-banner" data-role="update-banner" hidden>
+            <div>
+                <strong data-role="update-title">Nouvelle version disponible</strong>
+                <span data-role="update-sub"></span>
+            </div>
+            <div class="update-actions">
+                <div class="progress" data-role="update-progress" hidden><span></span></div>
+                <button class="btn btn-primary btn-small" type="button" data-action="install-update">Mettre à jour</button>
+            </div>
+        </div>
 
         <!-- ---------- Scanner ---------- -->
         <section class="page is-active" data-page="scanner">
@@ -221,8 +231,8 @@
                     <h2 class="panel-title">Démarrage et diagnostic</h2>
                     <label class="switch-row">
                         <span>
-                            <strong>Démarrer réduit près de l’horloge</strong>
-                            <small>La fenêtre ne s’ouvre pas au lancement ; les touches restent actives.</small>
+                            <strong>Démarrer réduit dans la barre des tâches</strong>
+                            <small>La fenêtre reste réduite au lancement ; les touches sont actives tout de suite.</small>
                         </span>
                         <input type="checkbox" class="switch" data-role="start-minimized">
                     </label>
@@ -266,8 +276,22 @@
                     <div class="row-actions">
                         <button class="btn btn-ghost btn-small" type="button" data-action="refresh-data">Mettre à jour les signatures</button>
                         <button class="btn btn-ghost btn-small" type="button" data-action="open-site">Ouvrir le site</button>
+                        <button class="link-btn" type="button" data-action="desktop-shortcut">Créer un raccourci sur le bureau</button>
                     </div>
                 </div>
+            </article>
+            <article class="panel">
+                <div class="panel-head">
+                    <h2 class="panel-title">Mises à jour du programme</h2>
+                    <button class="btn btn-ghost btn-small" type="button" data-action="check-update">Rechercher une mise à jour</button>
+                </div>
+                <p class="update-status" data-role="update-status">—</p>
+                <div class="progress" data-role="update-progress-2" hidden><span></span></div>
+                <div class="update-notes" data-role="update-notes" hidden></div>
+                <div class="row-actions">
+                    <button class="btn btn-primary btn-small" type="button" data-action="install-update" data-role="update-install" hidden>Installer la mise à jour</button>
+                </div>
+                <p class="hint source">Le programme vérifie tout seul au lancement puis toutes les 6 heures. La mise à jour se télécharge, est vérifiée, puis le programme redémarre dans sa nouvelle version (quelques secondes).</p>
             </article>
         </section>
     </main>

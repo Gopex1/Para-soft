@@ -242,12 +242,44 @@
         'clear-diagnostic': () => send('clearDiagnostic'),
         'refresh-data': () => send('refreshData'),
         'open-site': () => send('openUrl', { url: 'https://parallax-solutions.org/espace/minage.html' }),
+        'check-update': () => send('checkUpdate'),
+        'install-update': () => send('installUpdate'),
+        'desktop-shortcut': () => send('desktopShortcut'),
         quit: () => send('quit')
     };
     document.addEventListener('click', (e) => {
         const el = e.target.closest('[data-action]');
         if (el && ACTIONS[el.dataset.action]) ACTIONS[el.dataset.action]();
     });
+
+    /* ---------------- mises à jour ---------------- */
+    function renderUpdate(u) {
+        const available = u.state === 'available' || u.state === 'downloading';
+        const pct = Math.round((u.progress || 0) * 100);
+        const banner = $('[data-role="update-banner"]');
+        banner.hidden = !available && u.state !== 'error';
+        banner.classList.toggle('is-error', u.state === 'error');
+        $('[data-role="update-title"]').textContent = u.state === 'error'
+            ? 'Mise à jour'
+            : u.state === 'downloading' ? `Téléchargement de la version ${u.version}…` : `Nouvelle version ${u.version} disponible`;
+        $('[data-role="update-sub"]').textContent = u.state === 'error' ? u.error : u.state === 'downloading' ? `${pct} %` : `Vous avez la version ${u.current}.`;
+        $$('[data-action="install-update"]').forEach((b) => { b.hidden = u.state !== 'available'; });
+        [$('[data-role="update-progress"]'), $('[data-role="update-progress-2"]')].forEach((bar) => {
+            bar.hidden = u.state !== 'downloading';
+            bar.firstElementChild.style.width = `${pct}%`;
+        });
+        $('[data-role="update-status"]').textContent = {
+            idle: `Version installée : ${u.current}.`,
+            checking: 'Recherche en cours…',
+            none: `Vous avez la dernière version (${u.current}).`,
+            available: `La version ${u.version} est disponible (vous avez la ${u.current}).`,
+            downloading: `Téléchargement de la version ${u.version} : ${pct} %`,
+            error: u.error || 'Erreur.'
+        }[u.state] || '';
+        const notes = $('[data-role="update-notes"]');
+        notes.hidden = !(available && u.notes);
+        notes.textContent = u.notes || '';
+    }
 
     /* ---------------- notification ---------------- */
     let toastTimer = null;
@@ -274,6 +306,7 @@
             }
         }
         else if (msg.type === 'toast') toast(p.text, p.kind);
+        else if (msg.type === 'update') renderUpdate(p);
         else if (msg.type === 'navigate') go(p.page);
     }
     if (host) host.addEventListener('message', (e) => receive(e.data));

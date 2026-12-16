@@ -23,9 +23,18 @@ public sealed class TrayApp : ApplicationContext
     private ToolStripMenuItem _zoneItem = new();
     private bool _busy;
     private bool _hiddenHintShown;
+    private readonly bool _afterUpdate;
 
-    public TrayApp()
+    // Mises à jour
+    private UpdateInfo? _update;
+    private string _updateState = "idle";   // idle | checking | none | available | downloading | error
+    private double _updateProgress;
+    private string? _updateError;
+    private readonly System.Windows.Forms.Timer _updateTimer = new() { Interval = 6 * 60 * 60 * 1000 };
+
+    public TrayApp(EventWaitHandle showEvent, bool afterUpdate)
     {
+        _afterUpdate = afterUpdate;
         _ = _overlay.Handle; // fenêtre du bandeau créée tout de suite : affichage instantané ensuite
 
         SignatureData.LoadLocal();
@@ -39,6 +48,14 @@ public sealed class TrayApp : ApplicationContext
 
         _window = new MainWindow(this);
         _window.Message += OnUiMessage;
+
+        // Un second lancement (menu Démarrer, raccourci) affiche la fenêtre déjà ouverte
+        ThreadPool.RegisterWaitForSingleObject(showEvent,
+            (_, _) => _overlay.BeginInvoke(new Action(() => _window.ShowAndFocus())), null, Timeout.Infinite, false);
+
+        // Raccourci dans le menu Démarrer (recherche Windows, épinglage à la barre des tâches)
+        Shortcuts.Create(Shortcuts.StartMenuPath);
+        if (File.Exists(Shortcuts.DesktopPath)) Shortcuts.Create(Shortcuts.DesktopPath);
 
         _hotkeys.Pressed += id =>
         {
@@ -60,9 +77,16 @@ public sealed class TrayApp : ApplicationContext
         _refresh.Tick += (_, _) => _ = RefreshDataAsync(false);
         _refresh.Start();
 
-        if (!_settings.StartMinimized) _window.Show();
-        else if (_settings.Zone == null)
-            _tray.ShowBalloonTip(8000, "Parallax Signature est prêt", "Double-cliquez sur l’icône pour ouvrir la fenêtre.", ToolTipIcon.Info);
+        // La fenêtre est toujours présente dans la barre des tâches (réduite si demandé)
+        if (_settings.StartMinimized && !afterUpdate) _window.WindowState = FormWindowState.Minimized;
+        _window.Show();
+
+        if (afterUpdate)
+            _tray.ShowBalloonTip(6000, "Parallax Signature mis à jour", $"Version {Updater.Current} installée.", ToolTipIcon.Info);
+
+        _updateTimer.Tick += (_, _) => _ = CheckUpdateAsync(false);
+        _updateTimer.Start();
+        _ = Task.Delay(8000).ContinueWith(_ => _overlay.BeginInvoke(new Action(() => _ = CheckUpdateAsync(false))));
     }
 
     /* ================================================================ menu */
@@ -79,6 +103,7 @@ public sealed class TrayApp : ApplicationContext
         menu.Items.Add(_systemMenu);
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(new ToolStripMenuItem("Réglages", null, (_, _) => _window.ShowAndFocus("reglages")));
+        menu.Items.Add(new ToolStripMenuItem("Rechercher une mise à jour", null, (_, _) => { _window.ShowAndFocus("apropos"); _ = CheckUpdateAsync(true); }));
         menu.Items.Add(new ToolStripMenuItem("Quitter", null, (_, _) => Quit()));
         menu.Opening += (_, _) => RefreshMenu();
         _tray.ContextMenuStrip = menu;
@@ -124,7 +149,7 @@ public sealed class TrayApp : ApplicationContext
         if (_hiddenHintShown) return;
         _hiddenHintShown = true;
         _tray.ShowBalloonTip(5000, "Parallax Signature reste actif",
-            $"{Settings.KeyLabel(_settings.ReadKey, _settings.ReadModifiers)} fonctionne toujours en jeu. Double-cliquez sur l’icône pour rouvrir la fenêtre.", ToolTipIcon.Info);
+            $"La fenêtre est réduite dans la barre des tâches : {Settings.KeyLabel(_settings.ReadKey, _settings.ReadModifiers)} fonctionne toujours en jeu. Pour quitter : bouton « Quitter le programme » ou clic droit sur l’icône près de l’horloge.", ToolTipIcon.Info);
     }
 
     /* ============================================================ interface */
@@ -170,6 +195,18 @@ public sealed class TrayApp : ApplicationContext
         {
             case "ready":
                 PushState();
+                PushUpdate();
+                if (_afterUpdate) Toast($"Mise à jour installée : version {Updater.Current}.", "success");
+                break;
+            case "checkUpdate":
+                _ = CheckUpdateAsync(true);
+                break;
+            case "installUpdate":
+                _ = InstallUpdateAsync();
+                break;
+            case "desktopShortcut":
+                Toast(Shortcuts.Create(Shortcuts.DesktopPath) ? "Raccourci créé sur le bureau." : "Impossible de créer le raccourci.",
+                    File.Exists(Shortcuts.DesktopPath) ? "success" : "error");
                 break;
             case "read":
                 _ = ReadAsync(3);
@@ -269,7 +306,7 @@ public sealed class TrayApp : ApplicationContext
     private async Task<bool> CountdownAsync(int seconds, string what)
     {
         if (seconds <= 0) return true;
-        _window.Hide();
+        _window.WindowState = FormWindowState.Minimized;
         for (var i = seconds; i > 0; i--)
         {
             _overlay.ShowMessage($"{what} dans {i}…", new[] { "Affichez le jeu avec la signature visible." }, null, ResultKind.Info, _settings);
@@ -368,6 +405,68 @@ public sealed class TrayApp : ApplicationContext
         }
     }
 
+    /* ========================================================= mises à jour */
+    private void PushUpdate() => _window.Post("update", new
+    {
+        state = _updateState,
+        current = Updater.Current.ToString(),
+        version = _update?.Version.ToString(),
+        notes = _update?.Notes,
+        progress = _updateProgress,
+        error = _updateError,
+        page = Updater.ReleasesPage
+    });
+
+    private async Task CheckUpdateAsync(bool verbose)
+    {
+        if (_updateState is "checking" or "downloading") return;
+        _updateState = "checking";
+        _updateError = null;
+        PushUpdate();
+        try
+        {
+            _update = await Updater.CheckAsync();
+            _updateState = _update != null ? "available" : "none";
+            if (_update != null && (!_window.Visible || _window.WindowState == FormWindowState.Minimized))
+                _tray.ShowBalloonTip(6000, "Mise à jour disponible", $"Parallax Signature {_update.Version} est disponible. Ouvrez la fenêtre pour l’installer.", ToolTipIcon.Info);
+            else if (verbose && _update == null) Toast($"Vous avez la dernière version ({Updater.Current}).", "success");
+        }
+        catch (Exception ex)
+        {
+            _updateState = "error";
+            _updateError = "Recherche impossible : " + (ex is HttpRequestException ? "le dépôt GitHub est injoignable ou privé." : ex.Message);
+        }
+        PushUpdate();
+    }
+
+    private async Task InstallUpdateAsync()
+    {
+        if (_update == null || _updateState == "downloading") return;
+        _updateState = "downloading";
+        _updateProgress = 0;
+        _updateError = null;
+        PushUpdate();
+        try
+        {
+            var progress = new Progress<double>(p => { _updateProgress = p; PushUpdate(); });
+            var file = await Updater.DownloadAsync(_update, progress);
+            Updater.ApplyAndRestart(file);
+            Quit();
+        }
+        catch (UnauthorizedAccessException)
+        {
+            _updateState = "error";
+            _updateError = "Le dossier du programme est protégé en écriture. Placez ParallaxSignature.exe dans un dossier personnel (par exemple Documents), ou téléchargez la nouvelle version depuis GitHub.";
+            PushUpdate();
+        }
+        catch (Exception ex)
+        {
+            _updateState = "error";
+            _updateError = "Mise à jour impossible : " + ex.Message;
+            PushUpdate();
+        }
+    }
+
     /* ================================================================ divers */
     private async Task RefreshDataAsync(bool verbose)
     {
@@ -398,6 +497,7 @@ public sealed class TrayApp : ApplicationContext
         _hotkeys.Dispose();
         _log.Dispose();
         _refresh.Dispose();
+        _updateTimer.Dispose();
         _overlay.Dispose();
         _window.Dispose();
         base.ExitThreadCore();

@@ -9,7 +9,7 @@ namespace ParallaxSignature;
 /// <summary>
 /// Fenêtre principale : l'interface (HTML/CSS, dans le style du site) est intégrée
 /// au programme et affichée par WebView2, le moteur d'Edge présent dans Windows.
-/// Fermer la fenêtre la range près de l'horloge : le programme continue d'écouter les touches.
+/// Fermer la fenêtre la réduit dans la barre des tâches : le programme continue d'écouter les touches.
 /// </summary>
 public sealed class MainWindow : Form
 {
@@ -51,8 +51,9 @@ public sealed class MainWindow : Form
     {
         if (!Quitting && e.CloseReason == CloseReason.UserClosing)
         {
+            // La croix réduit la fenêtre dans la barre des tâches (le programme reste actif)
             e.Cancel = true;
-            Hide();
+            WindowState = FormWindowState.Minimized;
             _app.NotifyHidden();
             return;
         }
@@ -152,6 +153,7 @@ public sealed class MainWindow : Form
         if (!Visible) Show();
         if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
         Activate();
+        BringToFront();
         if (page != null) Post("navigate", new { page });
     }
 }

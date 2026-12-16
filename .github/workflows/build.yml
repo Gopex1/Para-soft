@@ -38,4 +38,6 @@ jobs:
           gh release view $tag 2>$null | Out-Null
           if ($LASTEXITCODE -eq 0) { Write-Host "La version $tag est déjà publiée."; exit 0 }
           Copy-Item out/ParallaxSignature.exe "out/ParallaxSignature-$version.exe"
-          gh release create $tag "out/ParallaxSignature-$version.exe" --target "${{ github.sha }}" --title "Parallax Signature $version" --notes "Version de test. Windows peut afficher « Windows a protégé votre ordinateur » : Informations complémentaires > Exécuter quand même." --prerelease
+          # Notes de version = message de la dernière modification (affiché dans le programme)
+          $notes = (git log -1 --pretty=%B) -join "`n"
+          gh release create $tag "out/ParallaxSignature-$version.exe" --target "${{ github.sha }}" --title "Parallax Signature $version" --notes "$notes"
