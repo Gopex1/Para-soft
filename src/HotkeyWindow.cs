@@ -11,7 +11,7 @@ public sealed class HotkeyWindow : NativeWindow, IDisposable
     public const int MOD_ALT = 0x1, MOD_CONTROL = 0x2, MOD_SHIFT = 0x4;
     private const int MOD_NOREPEAT = 0x4000;
     private const int WM_HOTKEY = 0x0312;
-    public const int ReadId = 1, ZoneId = 2;
+    public const int ReadId = 1, ZoneId = 2, RefineryId = 3;
 
     [DllImport("user32.dll", SetLastError = true)]
     private static extern bool RegisterHotKey(IntPtr hWnd, int id, uint fsModifiers, uint vk);
@@ -39,6 +39,7 @@ public sealed class HotkeyWindow : NativeWindow, IDisposable
     {
         UnregisterHotKey(Handle, ReadId);
         UnregisterHotKey(Handle, ZoneId);
+        UnregisterHotKey(Handle, RefineryId);
         DestroyHandle();
     }
 }

@@ -22,7 +22,9 @@
     let settingsDirty = false;
     let oreSystem = '';
     let seenRefinery = 0;
-    const pending = { read: null, zone: null };
+    const pending = { read: null, zone: null, refinery: null };
+    let statsData = null;
+    let statsPeriod = 'week';
 
     /* ---------------- navigation ---------------- */
     function go(page) {
@@ -30,6 +32,7 @@
         $$('.page').forEach((p) => p.classList.toggle('is-active', p.dataset.page === page));
         $('.main').scrollTop = 0;
         if (page === 'raffinage' && state) { seenRefinery = state.refinery.length; renderBadge(); }
+        if (page === 'stats') send('statsLoad');
     }
     $$('.side-link[data-page]').forEach((b) => b.addEventListener('click', () => go(b.dataset.page)));
 
@@ -39,6 +42,9 @@
         const s = state.settings;
         $$('[data-role="read-key"]').forEach((k) => { k.textContent = s.readLabel; });
         $$('[data-role="zone-key"]').forEach((k) => { k.textContent = s.zoneLabel; });
+        $$('[data-role="refinery-key"]').forEach((k) => { k.textContent = s.refineryLabel; });
+        $('[data-role="consent"]').hidden = s.shareStats === true || s.shareStats === false;
+        $('[data-role="share-toggle"]').checked = s.shareStats === true;
         $('[data-role="side-keys"]').innerHTML = `<kbd>${esc(s.readLabel)}</kbd> lire · <kbd>${esc(s.zoneLabel)}</kbd> cibler`;
 
         const zone = $('[data-role="status-zone"]');
@@ -222,6 +228,8 @@
         const s = state.settings;
         pending.read = { key: s.readKey, mods: s.readModifiers, label: s.readLabel };
         pending.zone = { key: s.zoneKey, mods: s.zoneModifiers, label: s.zoneLabel };
+        pending.refinery = { key: s.refineryKey, mods: s.refineryModifiers, label: s.refineryLabel };
+        $('[data-key="refinery"]').value = s.refineryLabel;
         $('[data-key="read"]').value = s.readLabel;
         $('[data-key="zone"]').value = s.zoneLabel;
         $$('[data-role="position"] button').forEach((b) => b.classList.toggle('is-on', b.dataset.value === s.overlayPosition));
@@ -256,14 +264,16 @@
 
     $('[data-role="settings"]').addEventListener('submit', (e) => {
         e.preventDefault();
-        if (pending.read.key === pending.zone.key && pending.read.mods === pending.zone.mods) {
-            toast('Les deux touches doivent être différentes.', 'error');
+        const keys = [pending.read, pending.zone, pending.refinery].map((k) => `${k.key}:${k.mods}`);
+        if (new Set(keys).size < keys.length) {
+            toast('Les trois touches doivent être différentes.', 'error');
             return;
         }
         settingsDirty = false;
         send('saveSettings', {
             readKey: pending.read.key, readModifiers: pending.read.mods,
             zoneKey: pending.zone.key, zoneModifiers: pending.zone.mods,
+            refineryKey: pending.refinery.key, refineryModifiers: pending.refinery.mods,
             overlayPosition: $('[data-role="position"] .is-on')?.dataset.value || 'top',
             overlaySeconds: Number($('[data-role="seconds"]').value),
             startMinimized: $('[data-role="start-minimized"]').checked,
@@ -282,6 +292,10 @@
         'refresh-data': () => send('refreshData'),
         'open-site': () => send('openUrl', { url: 'https://parallax-solutions.org/espace/minage.html' }),
         'check-update': () => send('checkUpdate'),
+        'read-refinery': () => send('readRefinery'),
+        'close-modal': () => { $$('.modal-back').forEach((m) => { m.hidden = true; }); },
+        'share-on': () => send('setShareStats', { on: true }),
+        'share-off': () => send('setShareStats', { on: false }),
         'install-update': () => send('installUpdate'),
         'desktop-shortcut': () => send('desktopShortcut'),
         quit: () => send('quit'),
@@ -293,6 +307,125 @@
         const el = e.target.closest('[data-action]');
         if (el && ACTIONS[el.dataset.action]) ACTIONS[el.dataset.action]();
     });
+
+    /* ---------------- raffinage ---------------- */
+    const METHOD_LABELS = {
+        dinyx: 'Dinyx Solventation', ferron: 'Ferron Exchange', pyrometric: 'Pyrometric Chromalysis',
+        thermonatic: 'Thermonatic Deposition', electrostarolysis: 'Electrostarolysis', gaskin: 'Gaskin Process',
+        kazen: 'Kazen Winnowing', cormack: 'Cormack Method', xcr: 'XCR Reaction'
+    };
+    const dateFr = (iso) => { const d = new Date(iso); return isNaN(d) ? '' : d.toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }); };
+    const num = (v) => { const n = Number(String(v ?? '').replace(/\s/g, '').replace(',', '.')); return Number.isFinite(n) && String(v ?? '').trim() !== '' ? n : null; };
+    let saving = false;
+
+    function openRefinery(p) {
+        const form = $('[data-role="refinery-form"]');
+        const ctx = { commodities: p.commodities || [], terminals: p.terminals || [] };
+        const r = window.ParallaxRefinery ? window.ParallaxRefinery.parse(p.texts || [], ctx) : {};
+        $('[data-role="refinery-splits"]').innerHTML = (p.splits || []).length
+            ? '<option value="">Choisir la sortie…</option>' + p.splits.map((s) =>
+                `<option value="${esc(s.id)}">${esc(s.name)}${s.orders ? ` · ${s.orders} ordre${s.orders > 1 ? 's' : ''}` : ''}</option>`).join('')
+            : '<option value="">Aucune sortie en cours : créez-la d’abord sur le site</option>';
+        if ((p.splits || []).length === 1) form.split.value = p.splits[0].id;
+        $('[data-role="refinery-stations"]').innerHTML = '<option value="">Choisir…</option>' + (p.terminals || []).map((t) =>
+            `<option value="${esc(t)}">${esc(String(t).split(' - ').pop())}</option>`).join('');
+        $('[data-role="refinery-methods"]').innerHTML = '<option value="">—</option>' + Object.entries(METHOD_LABELS).map(([k, v]) =>
+            `<option value="${esc(v)}">${esc(v)}</option>`).join('');
+        $('[data-role="refinery-materials"]').innerHTML = (p.commodities || []).map((c) => `<option value="${esc(c.name)}">`).join('');
+        form.station.value = r.terminal || '';
+        form.method.value = r.method ? METHOD_LABELS[r.method] : '';
+        form.material.value = r.material?.name || '';
+        form.rawScu.value = r.qtyScu ? String(r.qtyScu).replace('.', ',') : '';
+        form.yieldPct.value = r.yieldPct ? String(r.yieldPct).replace('.', ',') : '';
+        form.cost.value = r.cost ? String(r.cost) : '';
+        form.hours.value = r.durationMinutes ? String(Math.floor(r.durationMinutes / 60)) : '';
+        form.minutes.value = r.durationMinutes ? String(r.durationMinutes % 60) : '';
+        const found = [r.terminal && 'raffinerie', r.method && 'méthode', r.material && 'minerai', r.qtyScu && 'quantité', r.cost && 'coût', r.durationMinutes && 'durée'].filter(Boolean);
+        $('[data-role="refinery-found"]').textContent = found.length
+            ? `Lu à l’écran : ${found.join(', ')}. Vérifiez et complétez si besoin.`
+            : 'Rien n’a pu être lu sur cet écran : complétez à la main, ou relancez la lecture avec l’écran récapitulatif de l’ordre affiché.';
+        $('[data-role="refinery-raw"]').textContent = (p.texts || []).map((t, i) => `--- lecture ${i + 1} ---\n${t}`).join('\n\n');
+        $('[data-role="refinery-modal"]').hidden = false;
+    }
+
+    $('[data-role="refinery-form"]').addEventListener('submit', (e) => {
+        e.preventDefault();
+        if (saving) return;
+        const f = e.currentTarget;
+        const duration = (num(f.hours.value) || 0) * 60 + (num(f.minutes.value) || 0);
+        if (!f.split.value) return toast('Choisissez la sortie.', 'error');
+        if (!f.station.value) return toast('Choisissez la raffinerie.', 'error');
+        if (duration < 1) return toast('Indiquez la durée du raffinage.', 'error');
+        saving = true;
+        send('refinerySave', {
+            splitId: f.split.value, station: f.station.value, method: f.method.value, material: f.material.value.trim(),
+            rawScu: num(f.rawScu.value), yieldPct: num(f.yieldPct.value), cost: num(f.cost.value), duration
+        });
+    });
+
+    function openChoose(p) {
+        const list = p.candidates && p.candidates.length ? p.candidates : (p.splits || []).map((s) => ({ splitId: s.id, name: s.name, expectedAt: s.gainAvailableAt }));
+        $('[data-role="choose-text"]').textContent = p.candidates && p.candidates.length
+            ? `« ${p.message} » : plusieurs de vos sorties raffinent à ${p.station}. Laquelle est terminée ?`
+            : `« ${p.message} » : aucune de vos sorties n’a d’ordre enregistré à ${p.station}. Choisissez la sortie concernée, ou ignorez.`;
+        $('[data-role="choose-list"]').innerHTML = list.length
+            ? list.map((c) => `<li><button class="choose" type="button" data-split="${esc(c.splitId)}" data-station="${esc(p.station)}">
+                    <strong>${esc(c.name)}</strong>
+                    <span>${c.material ? esc(c.material) + ' · ' : ''}${c.expectedAt ? 'fin prévue ' + esc(dateFr(c.expectedAt)) : 'sans heure de fin'}</span>
+                </button></li>`).join('')
+            : '<li class="empty">Aucune sortie en cours.</li>';
+        $('[data-role="choose-modal"]').hidden = false;
+        go('raffinage');
+    }
+    $('[data-role="choose-list"]').addEventListener('click', (e) => {
+        const b = e.target.closest('[data-split]');
+        if (!b) return;
+        send('refineryComplete', { splitId: b.dataset.split, station: b.dataset.station });
+    });
+
+    /* ---------------- stats ---------------- */
+    const KPIS = [
+        ['playtime_min', 'Temps de jeu', (v) => `${Math.floor(v / 60)} h ${String(Math.round(v % 60)).padStart(2, '0')}`],
+        ['sessions', 'Sessions'],
+        ['quantum_jumps', 'Sauts quantiques'],
+        ['missions_completed', 'Missions réussies'],
+        ['missions_accepted', 'Missions acceptées'],
+        ['ship_kills_npc', 'Vaisseaux PNJ abattus'],
+        ['ship_kills_player', 'Vaisseaux joueurs abattus'],
+        ['ships_lost', 'Vaisseaux perdus'],
+        ['fps_kills_npc', 'PNJ éliminés à pied'],
+        ['fps_kills_player', 'Joueurs éliminés à pied'],
+        ['deaths', 'Morts'],
+        ['refinery_orders', 'Raffinages terminés']
+    ];
+    function renderStats() {
+        const data = statsData?.[statsPeriod] || {};
+        $('[data-role="kpis"]').innerHTML = KPIS.map(([k, label, fmt]) => {
+            const v = Number(data[k] || 0);
+            return `<article class="kpi"><span class="status-label">${esc(label)}</span><strong>${esc(fmt ? fmt(v) : nf.format(Math.round(v)))}</strong></article>`;
+        }).join('');
+        const bars = (prefix, el) => {
+            const rows = Object.entries(data).filter(([k]) => k.startsWith(prefix)).map(([k, v]) => [k.slice(prefix.length), Number(v)]).sort((a, b) => b[1] - a[1]).slice(0, 8);
+            const max = Math.max(1, ...rows.map((r) => r[1]));
+            $(el).innerHTML = rows.length
+                ? rows.map(([name, v]) => `<li><span>${esc(name)}</span><span class="bar"><i style="width:${Math.round((v / max) * 100)}%"></i></span><b>${nf.format(v)}</b></li>`).join('')
+                : '<li class="empty">Rien pour l’instant.</li>';
+        };
+        bars('system:', '[data-role="stat-systems"]');
+        bars('ship:', '[data-role="stat-ships"]');
+        const share = state?.settings?.shareStats;
+        $('[data-role="stats-note"]').textContent = share === true
+            ? 'Partagé avec la corpo : visible sur votre profil du site et dans le classement. Envoi toutes les 5 minutes.'
+            : 'Non partagé : les totaux restent sur votre PC et ne sont pas affichés ici tant que le partage est désactivé.';
+    }
+    $('[data-role="stats-period"]').addEventListener('click', (e) => {
+        const b = e.target.closest('button[data-value]');
+        if (!b) return;
+        statsPeriod = b.dataset.value;
+        $$('[data-role="stats-period"] button').forEach((x) => x.classList.toggle('is-on', x === b));
+        renderStats();
+    });
+    $('[data-role="share-toggle"]').addEventListener('change', (e) => send('setShareStats', { on: e.target.checked }));
 
     /* ---------------- mises à jour ---------------- */
     function renderUpdate(u) {
@@ -349,6 +482,11 @@
         }
         else if (msg.type === 'toast') toast(p.text, p.kind);
         else if (msg.type === 'update') renderUpdate(p);
+        else if (msg.type === 'refineryCapture') openRefinery(p);
+        else if (msg.type === 'refinerySaved') { if (p.ok) $('[data-role="refinery-modal"]').hidden = true; saving = false; }
+        else if (msg.type === 'refineryChoose') openChoose(p);
+        else if (msg.type === 'refineryDone') $('[data-role="choose-modal"]').hidden = true;
+        else if (msg.type === 'stats') { statsData = p; renderStats(); }
         else if (msg.type === 'navigate') go(p.page);
     }
     if (host) host.addEventListener('message', (e) => receive(e.data));

@@ -31,6 +31,13 @@ public sealed class TrayApp : ApplicationContext
     private bool _loggingIn;
     private readonly System.Windows.Forms.Timer _authTimer = new() { Interval = 3 * 60 * 60 * 1000 };
 
+    // Raffinage relié au site et fun stats
+    private readonly StatsCollector _stats = new();
+    private readonly System.Windows.Forms.Timer _statsTimer = new() { Interval = 5 * 60 * 1000 };
+    private List<object>? _commodities;      // minerais bruts (pour l'analyse de l'écran de raffinage)
+    private List<string>? _terminals;        // raffineries
+    private bool _readingRefinery;
+
     // Mises à jour
     private UpdateInfo? _update;
     private string _updateState = "idle";   // idle | checking | none | available | downloading | error
@@ -68,17 +75,21 @@ public sealed class TrayApp : ApplicationContext
         {
             if (id == HotkeyWindow.ReadId) _ = ReadAsync(0);
             else if (id == HotkeyWindow.ZoneId) _ = TargetZoneAsync(0);
+            else if (id == HotkeyWindow.RefineryId) _ = ReadRefineryScreenAsync();
         };
         RegisterHotkeys();
 
-        _log.RefineryCompleted += msg =>
+        _log.RefineryCompleted += (msg, count, station, at) => _ = OnRefineryCompletedAsync(msg, station);
+        _log.Stat += (day, metric, value) => _stats.Add(day, metric, value);
+        _log.HandleFound += handle =>
         {
-            _refinery.Insert(0, new RefineryEntry(msg, DateTime.Now));
-            _tray.ShowBalloonTip(8000, "Raffinage terminé", msg, ToolTipIcon.Info);
-            _overlay.ShowMessage("Raffinage terminé", new[] { msg }, null, ResultKind.Info, _settings);
-            PushState();
+            if (_settings.Handle == handle) return;
+            _settings.Handle = handle;
+            _settings.Save();
         };
         StartLogWatcher();
+        _statsTimer.Tick += (_, _) => _ = FlushStatsAsync();
+        _statsTimer.Start();
 
         _ = RefreshDataAsync(false);
         _refresh.Tick += (_, _) => _ = RefreshDataAsync(false);
@@ -143,6 +154,8 @@ public sealed class TrayApp : ApplicationContext
             problems.Add(Settings.KeyLabel(_settings.ReadKey, _settings.ReadModifiers));
         if (!_hotkeys.Register(HotkeyWindow.ZoneId, _settings.ZoneModifiers, _settings.ZoneKey))
             problems.Add(Settings.KeyLabel(_settings.ZoneKey, _settings.ZoneModifiers));
+        if (!_hotkeys.Register(HotkeyWindow.RefineryId, _settings.RefineryModifiers, _settings.RefineryKey))
+            problems.Add(Settings.KeyLabel(_settings.RefineryKey, _settings.RefineryModifiers));
         if (problems.Count > 0)
             _tray.ShowBalloonTip(8000, "Touche déjà utilisée",
                 $"{string.Join(", ", problems)} est déjà pris par un autre programme. Choisissez une autre touche dans les réglages.", ToolTipIcon.Warning);
@@ -151,7 +164,7 @@ public sealed class TrayApp : ApplicationContext
 
     private void StartLogWatcher()
     {
-        if (!_settings.RefineryAlerts) { _log.Stop(); return; }
+        // Le journal sert au raffinage et aux stats : il est lu dès qu'il est trouvé
         _log.Start(LogWatcher.FindGameLog(_settings.GameLogPath));
     }
 
@@ -191,7 +204,11 @@ public sealed class TrayApp : ApplicationContext
                 overlaySeconds = _settings.OverlaySeconds,
                 refineryAlerts = _settings.RefineryAlerts,
                 diagnostic = _settings.Diagnostic,
-                startMinimized = _settings.StartMinimized
+                startMinimized = _settings.StartMinimized,
+                refineryKey = _settings.RefineryKey, refineryModifiers = _settings.RefineryModifiers,
+                refineryLabel = Settings.KeyLabel(_settings.RefineryKey, _settings.RefineryModifiers),
+                shareStats = _settings.ShareStats,
+                handle = _settings.Handle
             },
             systems = Systems().ToList(),
             zoneSet = _settings.Zone != null,
@@ -218,6 +235,26 @@ public sealed class TrayApp : ApplicationContext
                 PushState();
                 PushUpdate();
                 if (_afterUpdate) Toast($"Mise à jour installée : version {Updater.Current}.", "success");
+                break;
+            case "refinerySave":
+                _ = SaveRefineryOrderAsync(m);
+                break;
+            case "refineryComplete":
+                if (m.TryGetProperty("splitId", out var rs) && rs.GetString() is { } rsid)
+                    _ = CompleteRefineryAsync(rsid, m.TryGetProperty("station", out var rst) ? rst.GetString() ?? "" : "", null);
+                break;
+            case "readRefinery":
+                _ = ReadRefineryScreenAsync(3);
+                break;
+            case "statsLoad":
+                _ = LoadStatsAsync();
+                break;
+            case "setShareStats":
+                _settings.ShareStats = m.TryGetProperty("on", out var share) && share.GetBoolean();
+                _settings.Save();
+                if (_settings.ShareStats == true) _ = FlushStatsAsync();
+                PushState();
+                _ = LoadStatsAsync();
                 break;
             case "login":
                 _ = LoginAsync();
@@ -267,6 +304,7 @@ public sealed class TrayApp : ApplicationContext
                 {
                     _hotkeys.Register(HotkeyWindow.ReadId, 0, 0);   // touches libérées pendant la saisie
                     _hotkeys.Register(HotkeyWindow.ZoneId, 0, 0);
+                    _hotkeys.Register(HotkeyWindow.RefineryId, 0, 0);
                 }
                 else RegisterHotkeys();
                 break;
@@ -316,6 +354,8 @@ public sealed class TrayApp : ApplicationContext
         _settings.ReadModifiers = Int("readModifiers", _settings.ReadModifiers);
         _settings.ZoneKey = Int("zoneKey", _settings.ZoneKey);
         _settings.ZoneModifiers = Int("zoneModifiers", _settings.ZoneModifiers);
+        _settings.RefineryKey = Int("refineryKey", _settings.RefineryKey);
+        _settings.RefineryModifiers = Int("refineryModifiers", _settings.RefineryModifiers);
         _settings.OverlayPosition = Str("overlayPosition", _settings.OverlayPosition);
         _settings.OverlaySeconds = Math.Clamp(Int("overlaySeconds", _settings.OverlaySeconds), 2, 30);
         _settings.RefineryAlerts = Bool("refineryAlerts", _settings.RefineryAlerts);
@@ -444,6 +484,181 @@ public sealed class TrayApp : ApplicationContext
         finally
         {
             _busy = false;
+        }
+    }
+
+    /* ============================================ raffinage relié au site */
+    /// <summary>Touche en jeu : lit l'écran de l'ordre de raffinage et ouvre le formulaire.</summary>
+    private async Task ReadRefineryScreenAsync(int countdown = 0)
+    {
+        if (_readingRefinery || !RequireAuth()) return;
+        _readingRefinery = true;
+        try
+        {
+            await CountdownAsync(countdown, "Lecture de l’écran de raffinage");
+            _overlay.ShowMessage("Lecture de l’écran de raffinage…", new[] { "Gardez l’écran de l’ordre affiché un instant." }, null, ResultKind.Info, _settings);
+            var screen = Screen.PrimaryScreen?.Bounds ?? Rectangle.Empty;
+            var texts = await Reader.ReadScreenTextsAsync(screen);
+            await EnsureRefineryDataAsync();
+            var splits = await MySplitsAsync();
+            _overlay.ShowMessage("Écran de raffinage lu", new[] { "Vérifiez et choisissez la sortie dans Parallax Signature." }, null, ResultKind.Good, _settings);
+            _window.ShowAndFocus("raffinage");
+            _window.Post("refineryCapture", new { texts, splits, terminals = _terminals, commodities = _commodities });
+        }
+        catch (Exception ex)
+        {
+            _overlay.ShowMessage("Lecture impossible", new[] { ex.Message }, null, ResultKind.Warn, _settings);
+        }
+        finally
+        {
+            _readingRefinery = false;
+        }
+    }
+
+    private async Task EnsureRefineryDataAsync()
+    {
+        if (_commodities != null && _terminals != null) return;
+        using (var c = await SiteApi.GetAsync("sc_commodities?select=id,name,is_raw&order=name"))
+        {
+            _commodities = c.RootElement.EnumerateArray()
+                .Where(x => (x.TryGetProperty("is_raw", out var r) && r.ValueKind == JsonValueKind.True)
+                            || System.Text.RegularExpressions.Regex.IsMatch(x.GetProperty("name").GetString() ?? "", @"\((raw|ore)\)", System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+                .Select(x => (object)new { id = x.GetProperty("id").GetInt32(), name = x.GetProperty("name").GetString() })
+                .ToList();
+        }
+        using (var t = await SiteApi.GetAsync("sc_refinery_yields?select=terminal_name&limit=5000"))
+        {
+            _terminals = t.RootElement.EnumerateArray()
+                .Select(x => x.TryGetProperty("terminal_name", out var n) ? n.GetString() : null)
+                .Where(n => !string.IsNullOrWhiteSpace(n)).Select(n => n!).Distinct().OrderBy(n => n).ToList();
+        }
+    }
+
+    private static async Task<List<object>> MySplitsAsync()
+    {
+        using var doc = await SiteApi.RpcAsync("refinery_my_splits", new { });
+        return doc.RootElement.EnumerateArray().Select(x => (object)new
+        {
+            id = x.GetProperty("id").GetString(),
+            name = x.GetProperty("name").GetString(),
+            occurredOn = x.TryGetProperty("occurred_on", out var d) ? d.GetString() : null,
+            gainAvailableAt = x.TryGetProperty("gain_available_at", out var g) && g.ValueKind == JsonValueKind.String ? g.GetString() : null,
+            orders = x.TryGetProperty("orders", out var o) && o.ValueKind == JsonValueKind.Number ? o.GetInt32() : 0
+        }).ToList();
+    }
+
+    private async Task SaveRefineryOrderAsync(JsonElement m)
+    {
+        string? S(string n) => m.TryGetProperty(n, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+        double? D(string n) => m.TryGetProperty(n, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetDouble() : null;
+        try
+        {
+            var duration = (int)Math.Round(D("duration") ?? 0);
+            using var doc = await SiteApi.RpcAsync("refinery_order_add", new
+            {
+                p_split = S("splitId"),
+                p_station = S("station"),
+                p_method = S("method"),
+                p_material = S("material"),
+                p_raw_scu = D("rawScu"),
+                p_yield = D("yieldPct"),
+                p_cost = D("cost") is { } c ? (long?)Math.Round(c) : null,
+                p_duration = duration
+            });
+            var end = DateTime.Now.AddMinutes(duration);
+            _window.Post("refinerySaved", new { ok = true });
+            Toast($"Ordre enregistré sur la sortie : fin prévue {(end.Date == DateTime.Today ? "à" : "le " + end.ToString("dd/MM") + " à")} {end:HH:mm}.", "success");
+        }
+        catch (Exception ex)
+        {
+            _window.Post("refinerySaved", new { ok = false });
+            Toast(ex is SiteException ? ex.Message : "Enregistrement impossible : " + ex.Message, "error");
+        }
+    }
+
+    /// <summary>Le jeu annonce la fin d'un raffinage : on retrouve la sortie concernée.</summary>
+    private async Task OnRefineryCompletedAsync(string message, string station)
+    {
+        var key = System.Text.RegularExpressions.Regex.Match(station, @"[A-Z]{3}-L\d").Value;
+        if (key.Length == 0) key = System.Text.RegularExpressions.Regex.Replace(station, @"\s*Station$", "", System.Text.RegularExpressions.RegexOptions.IgnoreCase).Trim();
+        var entry = new RefineryEntry(message, DateTime.Now);
+        _refinery.Insert(0, entry);
+        if (_settings.RefineryAlerts)
+        {
+            _tray.ShowBalloonTip(8000, "Raffinage terminé", message, ToolTipIcon.Info);
+            _overlay.ShowMessage("Raffinage terminé", new[] { message }, null, ResultKind.Info, _settings);
+        }
+        PushState();
+        if (!AuthService.SignedIn) return;
+        try
+        {
+            using var doc = await SiteApi.RpcAsync("refinery_candidates", new { p_station = key });
+            var candidates = doc.RootElement.EnumerateArray()
+                .GroupBy(x => x.GetProperty("split_id").GetString())
+                .Select(g => g.First())
+                .Select(x => new
+                {
+                    splitId = x.GetProperty("split_id").GetString(),
+                    name = x.GetProperty("split_name").GetString(),
+                    expectedAt = x.TryGetProperty("expected_at", out var e) && e.ValueKind == JsonValueKind.String ? e.GetString() : null,
+                    material = x.TryGetProperty("material", out var mt) && mt.ValueKind == JsonValueKind.String ? mt.GetString() : null
+                }).ToList();
+            if (candidates.Count == 1)
+            {
+                await CompleteRefineryAsync(candidates[0].splitId!, key, candidates[0].name);
+                return;
+            }
+            // Plusieurs sorties possibles, ou aucune : on demande
+            var splits = candidates.Count == 0 ? await MySplitsAsync() : null;
+            _window.Post("refineryChoose", new { message, station = key, candidates, splits });
+            _tray.ShowBalloonTip(8000, "Raffinage terminé : quelle sortie ?", "Ouvrez Parallax Signature pour choisir la sortie concernée.", ToolTipIcon.Info);
+        }
+        catch (Exception ex)
+        {
+            Toast("Le raffinage n’a pas pu être relié au site : " + ex.Message, "error");
+        }
+    }
+
+    private async Task CompleteRefineryAsync(string splitId, string station, string? name)
+    {
+        try
+        {
+            using var doc = await SiteApi.RpcAsync("refinery_complete", new { p_split = splitId, p_station = station });
+            var splitName = name ?? (doc.RootElement.ValueKind == JsonValueKind.String ? doc.RootElement.GetString() : null) ?? "la sortie";
+            _overlay.ShowMessage("Sortie prête", new[] { $"« {splitName} » : raffinage terminé.", "Les participants sont prévenus sur Discord." }, null, ResultKind.Good, _settings);
+            Toast($"« {splitName} » est prête : les participants sont prévenus sur Discord.", "success");
+            _window.Post("refineryDone", new { splitId });
+        }
+        catch (Exception ex)
+        {
+            Toast(ex is SiteException ? ex.Message : "Impossible de passer la sortie en prête : " + ex.Message, "error");
+        }
+    }
+
+    /* ============================================================ fun stats */
+    private async Task FlushStatsAsync()
+    {
+        _stats.Save();
+        if (_settings.ShareStats != true || !AuthService.SignedIn) return;
+        try { await _stats.FlushAsync(); }
+        catch { /* hors ligne : nouvel essai dans 5 minutes */ }
+    }
+
+    private async Task LoadStatsAsync()
+    {
+        if (!AuthService.SignedIn || AuthService.Profile == null) return;
+        try
+        {
+            await FlushStatsAsync();
+            static Dictionary<string, double> Read(JsonDocument d) => d.RootElement.EnumerateArray()
+                .ToDictionary(x => x.GetProperty("metric").GetString() ?? "", x => x.GetProperty("total").GetDouble());
+            using var all = await SiteApi.RpcAsync("stats_summary", new { p_profile = AuthService.Profile.Id, p_since = (string?)null });
+            using var week = await SiteApi.RpcAsync("stats_summary", new { p_profile = AuthService.Profile.Id, p_since = DateTime.Today.AddDays(-6).ToString("yyyy-MM-dd") });
+            _window.Post("stats", new { all = Read(all), week = Read(week) });
+        }
+        catch (Exception ex)
+        {
+            Toast("Stats indisponibles : " + ex.Message, "error");
         }
     }
 
@@ -624,6 +839,12 @@ public sealed class TrayApp : ApplicationContext
         _refresh.Dispose();
         _updateTimer.Dispose();
         _authTimer.Dispose();
+        _statsTimer.Dispose();
+        _stats.Save();
+        if (_settings.ShareStats == true && AuthService.SignedIn)
+        {
+            try { Task.Run(() => _stats.FlushAsync()).Wait(TimeSpan.FromSeconds(4)); } catch { /* envoi au prochain lancement */ }
+        }
         _overlay.Dispose();
         _window.Dispose();
         base.ExitThreadCore();

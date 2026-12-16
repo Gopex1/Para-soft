@@ -31,6 +31,10 @@
                 <svg viewBox="0 0 24 24"><path d="M6 3h12l4 6-10 12L2 9z"/><path d="M2 9h20M12 21 8 9l4-6 4 6z"/></svg>
                 Minerais
             </button>
+            <button class="side-link" type="button" data-page="stats">
+                <svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>
+                Mes stats
+            </button>
             <button class="side-link" type="button" data-page="raffinage">
                 <svg viewBox="0 0 24 24"><path d="M9 3h6M10 3v6L4 19a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2L14 9V3"/><path d="M7 15h10"/></svg>
                 Raffinage
@@ -173,15 +177,26 @@
         <!-- ---------- Raffinage ---------- -->
         <section class="page" data-page="raffinage">
             <header class="page-head">
-                <p class="eyebrow">Journal du jeu</p>
-                <h1>Alertes de raffinage</h1>
-                <p class="lead">Le programme lit le fichier <code>Game.log</code> écrit par Star Citizen et vous prévient quand des ordres de raffinage sont terminés. Ce fichier n’est envoyé nulle part.</p>
+                <p class="eyebrow">Relié au site</p>
+                <h1>Raffinage</h1>
+                <p class="lead">Au lancement, le programme lit l’écran de l’ordre et le range dans la bonne sortie du site. À la fin, le jeu l’annonce dans son journal : la sortie passe « prête » et les participants sont prévenus sur Discord.</p>
             </header>
+            <article class="panel">
+                <div class="panel-head">
+                    <h2 class="panel-title">Lancer un raffinage</h2>
+                    <button class="btn btn-primary" type="button" data-action="read-refinery">Lire l’écran (dans 3 s)</button>
+                </div>
+                <ol class="steps">
+                    <li>En jeu, à la raffinerie, préparez l’ordre (minerai, méthode) jusqu’à l’écran récapitulatif avec le coût et la durée.</li>
+                    <li>Appuyez sur <kbd data-role="refinery-key">Ctrl + F10</kbd> : le programme lit l’écran et s’ouvre.</li>
+                    <li>Vérifiez les valeurs, choisissez la sortie, enregistrez. La sortie affiche l’heure de fin.</li>
+                </ol>
+            </article>
             <article class="panel">
                 <label class="switch-row">
                     <span>
                         <strong>Me prévenir quand un raffinage est terminé</strong>
-                        <small>Notification Windows et bandeau par-dessus le jeu.</small>
+                        <small>Notification Windows et bandeau par-dessus le jeu. La sortie du site est prévenue dans tous les cas.</small>
                     </span>
                     <input type="checkbox" class="switch" data-role="refinery-toggle">
                 </label>
@@ -195,9 +210,41 @@
                 </div>
             </article>
             <article class="panel">
-                <div class="panel-head"><h2 class="panel-title">Alertes de cette session</h2></div>
+                <div class="panel-head"><h2 class="panel-title">Raffinages terminés (depuis le lancement)</h2></div>
                 <ul class="history" data-role="refinery"></ul>
             </article>
+        </section>
+
+        <!-- ---------- Mes stats ---------- -->
+        <section class="page" data-page="stats">
+            <header class="page-head">
+                <p class="eyebrow">Fun stats</p>
+                <h1>Mes stats</h1>
+                <p class="lead">Calculées à partir du journal du jeu (<code>Game.log</code>) sur votre PC. Seuls des totaux sont envoyés au site : jamais le journal, jamais le nom des autres joueurs.</p>
+            </header>
+            <article class="panel consent" data-role="consent" hidden>
+                <div>
+                    <h2 class="panel-title">Partager mes stats avec la corpo ?</h2>
+                    <p class="hint">Vos totaux (temps de jeu, sauts, missions, combats…) apparaîtront sur votre profil du site et dans le classement de la corpo. Vous pouvez arrêter à tout moment.</p>
+                </div>
+                <div class="row-actions">
+                    <button class="btn btn-primary btn-small" type="button" data-action="share-on">Oui, partager</button>
+                    <button class="link-btn" type="button" data-action="share-off">Non merci</button>
+                </div>
+            </article>
+            <div class="panel-head stats-head">
+                <div class="segmented" data-role="stats-period">
+                    <button type="button" data-value="week" class="is-on">7 derniers jours</button>
+                    <button type="button" data-value="all">Depuis le début</button>
+                </div>
+                <label class="share-toggle">Partager avec la corpo <input type="checkbox" class="switch" data-role="share-toggle"></label>
+            </div>
+            <div class="kpis" data-role="kpis"></div>
+            <div class="stats-cols">
+                <article class="panel"><h2 class="panel-title">Systèmes visités</h2><ul class="bars" data-role="stat-systems"></ul></article>
+                <article class="panel"><h2 class="panel-title">Vaisseaux pilotés</h2><ul class="bars" data-role="stat-ships"></ul></article>
+            </div>
+            <p class="hint source" data-role="stats-note"></p>
         </section>
 
         <!-- ---------- Réglages ---------- -->
@@ -218,6 +265,10 @@
                         <label class="field">
                             <span class="field-label">Cibler la zone</span>
                             <input class="input key-input" type="text" readonly data-key="zone">
+                        </label>
+                        <label class="field">
+                            <span class="field-label">Lire l’écran de raffinage</span>
+                            <input class="input key-input" type="text" readonly data-key="refinery">
                         </label>
                     </div>
                 </article>
@@ -307,6 +358,57 @@
     </main>
 </div>
 
+<!-- Ordre de raffinage lu à l'écran -->
+<div class="modal-back" data-role="refinery-modal" hidden>
+    <form class="modal" data-role="refinery-form">
+        <div class="panel-head">
+            <h2 class="panel-title">Ordre de raffinage</h2>
+            <button class="icon-btn" type="button" data-action="close-modal" title="Fermer">✕</button>
+        </div>
+        <p class="hint" data-role="refinery-found"></p>
+        <label class="field"><span class="field-label">Sortie</span>
+            <select class="input" name="split" required data-role="refinery-splits"></select>
+        </label>
+        <div class="form-grid">
+            <label class="field"><span class="field-label">Raffinerie</span>
+                <select class="input" name="station" required data-role="refinery-stations"></select></label>
+            <label class="field"><span class="field-label">Méthode</span>
+                <select class="input" name="method" data-role="refinery-methods"></select></label>
+            <label class="field"><span class="field-label">Minerai</span>
+                <input class="input" name="material" list="refinery-materials" autocomplete="off">
+                <datalist id="refinery-materials" data-role="refinery-materials"></datalist></label>
+            <label class="field"><span class="field-label">Quantité brute (SCU)</span>
+                <input class="input" name="rawScu" inputmode="decimal"></label>
+            <label class="field"><span class="field-label">Rendement (%)</span>
+                <input class="input" name="yieldPct" inputmode="decimal"></label>
+            <label class="field"><span class="field-label">Coût (aUEC)</span>
+                <input class="input" name="cost" inputmode="numeric"></label>
+            <label class="field"><span class="field-label">Durée</span>
+                <span class="duration"><input class="input" name="hours" inputmode="numeric" placeholder="0"> h <input class="input" name="minutes" inputmode="numeric" placeholder="0"> min</span></label>
+        </div>
+        <details class="raw-text"><summary>Texte lu à l’écran</summary><pre data-role="refinery-raw"></pre></details>
+        <div class="modal-actions">
+            <button class="btn btn-ghost" type="button" data-action="close-modal">Annuler</button>
+            <button class="btn btn-primary" type="submit">Enregistrer sur la sortie</button>
+        </div>
+    </form>
+</div>
+
+<!-- Raffinage terminé : quelle sortie ? -->
+<div class="modal-back" data-role="choose-modal" hidden>
+    <div class="modal">
+        <div class="panel-head">
+            <h2 class="panel-title">Raffinage terminé : quelle sortie ?</h2>
+            <button class="icon-btn" type="button" data-action="close-modal" title="Fermer">✕</button>
+        </div>
+        <p class="hint" data-role="choose-text"></p>
+        <ul class="choose-list" data-role="choose-list"></ul>
+        <div class="modal-actions">
+            <button class="btn btn-ghost" type="button" data-action="close-modal">Ignorer</button>
+        </div>
+    </div>
+</div>
+
 <!-- Connexion obligatoire -->
 <div class="gate" data-role="gate">
     <div class="gate-card">
@@ -331,6 +433,7 @@
 </div>
 
 <div class="toast" data-role="toast" hidden></div>
+<script src="refinery-parse.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

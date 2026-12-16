@@ -30,6 +30,8 @@ public sealed class Settings
     public int ReadModifiers { get; set; }
     public int ZoneKey { get; set; } = (int)Keys.F9;
     public int ZoneModifiers { get; set; } = HotkeyWindow.MOD_CONTROL;
+    public int RefineryKey { get; set; } = (int)Keys.F10;
+    public int RefineryModifiers { get; set; } = HotkeyWindow.MOD_CONTROL;
     public ZoneRect? Zone { get; set; }
     public string StarSystem { get; set; } = "";          // "" = tous les systèmes
     public string OverlayPosition { get; set; } = "top";  // top | middle | bottom
@@ -38,6 +40,8 @@ public sealed class Settings
     public string? GameLogPath { get; set; }
     public bool Diagnostic { get; set; }
     public bool StartMinimized { get; set; }
+    public bool? ShareStats { get; set; }   // null = pas encore demandé
+    public string? Handle { get; set; }     // pseudo en jeu, lu dans Game.log
 
     public static string Folder =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ParallaxSignature");

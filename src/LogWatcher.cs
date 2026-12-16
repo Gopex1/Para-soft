@@ -1,20 +1,39 @@
+using System.Globalization;
 using System.Text;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 
 namespace ParallaxSignature;
 
 /// <summary>
 /// Lit en continu le fichier Game.log écrit par le jeu (lecture seule, sans le bloquer).
-/// Pour l'instant : alerte quand des ordres de raffinage sont terminés.
+/// Le jeu recrée ce fichier à chaque lancement : le programme reprend là où il s'était
+/// arrêté pour la même partie, et repart du début pour une nouvelle partie.
+/// Il en tire : les raffinages terminés et des totaux pour les fun stats.
+/// Le contenu du journal n'est jamais envoyé.
 /// </summary>
 public sealed partial class LogWatcher : IDisposable
 {
     private readonly System.Windows.Forms.Timer _timer = new() { Interval = 2000 };
     private string? _path;
-    private long _position = -1;
+    private long _position;
     private string _partial = "";
+    private string? _sessionKey;
+    private bool _stateLoaded;
 
-    public event Action<string>? RefineryCompleted;
+    // État de la partie en cours (pour les stats)
+    private DateTime? _lastTime;
+    private string? _currentSystem;
+    private readonly HashSet<string> _shipsThisSession = new();
+    private long? _playerEntityId;
+
+    public string? Handle { get; private set; }
+
+    /// <summary>« 3 Refinery Work Orders have been Completed at CRU-L1 Ambitious Dream Station », heure du jeu.</summary>
+    public event Action<string, int, string, DateTime>? RefineryCompleted;
+    /// <summary>Statistique : jour, nom, valeur à ajouter.</summary>
+    public event Action<DateOnly, string, double>? Stat;
+    public event Action<string>? HandleFound;
 
     public static readonly string[] DefaultPaths =
     {
@@ -31,56 +50,316 @@ public sealed partial class LogWatcher : IDisposable
         return DefaultPaths.FirstOrDefault(File.Exists);
     }
 
+    private static string StatePath => Path.Combine(Settings.Folder, "journal.json");
+
     public LogWatcher() => _timer.Tick += (_, _) => Poll();
 
     public void Start(string? path)
     {
         _path = path;
-        _position = -1;   // on démarre à la fin du fichier : seules les nouvelles lignes comptent
-        _partial = "";
         _timer.Enabled = path != null;
+        if (path != null) Poll();
     }
 
     public void Stop() => _timer.Enabled = false;
 
+    /* ------------------------------------------------------------ lecture */
+    private sealed record SavedState(string? SessionKey, long Position);
+
+    private void LoadState()
+    {
+        if (_stateLoaded) return;
+        _stateLoaded = true;
+        try
+        {
+            if (!File.Exists(StatePath)) return;
+            var s = JsonSerializer.Deserialize<SavedState>(File.ReadAllText(StatePath));
+            if (s == null) return;
+            _sessionKey = s.SessionKey;
+            _position = s.Position;
+        }
+        catch { /* état illisible : on repart du début de la partie */ }
+    }
+
+    private void SaveState()
+    {
+        try
+        {
+            Directory.CreateDirectory(Settings.Folder);
+            File.WriteAllText(StatePath, JsonSerializer.Serialize(new SavedState(_sessionKey, _position)));
+        }
+        catch { /* sans importance */ }
+    }
+
     private void Poll()
     {
         if (_path == null || !File.Exists(_path)) return;
+        LoadState();
         try
         {
             using var fs = new FileStream(_path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-            if (_position < 0 || fs.Length < _position)
+            if (fs.Length == 0) return;
+
+            // La première ligne (avec son heure) identifie la partie
+            var head = new byte[Math.Min(160, fs.Length)];
+            fs.Read(head, 0, head.Length);
+            var key = Encoding.UTF8.GetString(head).Split('\n')[0].Trim();
+            if (key != _sessionKey || fs.Length < _position)
             {
-                // premier passage, ou nouveau fichier (le jeu le recrée à chaque lancement)
-                _position = _position < 0 ? fs.Length : 0;
+                _sessionKey = key;
+                _position = 0;
                 _partial = "";
-                if (_position == fs.Length) return;
+                _lastTime = null;
+                _currentSystem = null;
+                _shipsThisSession.Clear();
+                _playerEntityId = null;
+                _newSession = true;
             }
             if (fs.Length == _position) return;
+
             fs.Seek(_position, SeekOrigin.Begin);
-            var buffer = new byte[Math.Min(fs.Length - _position, 4 * 1024 * 1024)];
+            var buffer = new byte[Math.Min(fs.Length - _position, 8 * 1024 * 1024)];
             var read = fs.Read(buffer, 0, buffer.Length);
             _position += read;
             var text = _partial + Encoding.UTF8.GetString(buffer, 0, read);
             var lines = text.Split('\n');
             _partial = lines[^1];
-            foreach (var line in lines.Take(lines.Length - 1)) Handle(line);
+            foreach (var line in lines.Take(lines.Length - 1)) ProcessLine(line.TrimEnd('\r'));
+            SaveState();
         }
         catch (IOException) { /* fichier momentanément indisponible */ }
         catch (UnauthorizedAccessException) { /* idem */ }
     }
 
-    [GeneratedRegex("Added notification \"(?<msg>[^\"]*Refinery Work Order[^\"]*)\"", RegexOptions.IgnoreCase)]
-    private static partial Regex RefineryLine();
+    private bool _newSession;
 
-    private void Handle(string line)
+    /* ------------------------------------------------------- analyse */
+    [GeneratedRegex(@"^<(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z)>")]
+    private static partial Regex TimeRe();
+
+    [GeneratedRegex("Added notification \"(?<msg>[^\"]*)\"")]
+    private static partial Regex NotificationRe();
+
+    [GeneratedRegex(@"(?<n>\d+)\s+Refinery Work Orders? ha(?:s|ve) been Completed at (?<station>.+?)\s*:?\s*$", RegexOptions.IgnoreCase)]
+    private static partial Regex RefineryRe();
+
+    [GeneratedRegex(@"Player\[(?<name>[^\]\s]+)\]")]
+    private static partial Regex PlayerRe();
+
+    [GeneratedRegex(@"<GameView Bind Player>.*?entityId=(?<id>\d+)")]
+    private static partial Regex PlayerEntityRe();
+
+    [GeneratedRegex(@"\|\s*(?<ship>[A-Z]{3,5}_[A-Za-z0-9_]+?)_\d{6,}\[\d+\]\|")]
+    private static partial Regex NavShipRe();
+
+    [GeneratedRegex(@"Player has selected point (?<target>\S+)")]
+    private static partial Regex QuantumRe();
+
+    [GeneratedRegex(@"Projected Start Location is (?<sys>[A-Za-z]+)")]
+    private static partial Regex SystemRe();
+
+    [GeneratedRegex(@"<Vehicle Destroyed> Vehicle '(?<veh>[^']+)' \[\d+\].*?\(owner player \[(?<owner>\d+)\], driver \[(?<driver>\d+)\]\).*?killer '(?<killer>[^']*)'")]
+    private static partial Regex VehicleDestroyedRe();
+
+    [GeneratedRegex(@"<Actor Death> CActor::Kill: '(?<victim>[^']+)' \[\d+\].*?killed by '(?<killer>[^']+)'")]
+    private static partial Regex ActorDeathRe();
+
+    private static readonly HashSet<string> Systems = new(StringComparer.OrdinalIgnoreCase) { "Stanton", "Pyro", "Nyx" };
+
+    private void ProcessLine(string line)
     {
-        if (!line.Contains("SHUDEvent_OnNotification", StringComparison.Ordinal)) return;
-        var m = RefineryLine().Match(line);
-        if (!m.Success) return;
-        var msg = m.Groups["msg"].Value.Trim().TrimEnd(':').Trim();
-        RefineryCompleted?.Invoke(msg);
+        var tm = TimeRe().Match(line);
+        if (!tm.Success) return;
+        if (!DateTime.TryParse(tm.Groups[1].Value, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out var at)) return;
+        var day = DateOnly.FromDateTime(at.ToLocalTime());
+        var fresh = DateTime.UtcNow - at < TimeSpan.FromHours(24);
+
+        // Temps de jeu : écart entre deux lignes (au plus 5 minutes, sinon le jeu était en pause ou fermé)
+        if (_newSession) { _newSession = false; Emit(day, "sessions", 1); }
+        if (_lastTime is { } last)
+        {
+            var gap = (at - last).TotalMinutes;
+            if (gap > 0 && gap <= 5) Emit(day, "playtime_min", gap);
+        }
+        _lastTime = at;
+
+        // Pseudo en jeu
+        if (Handle == null && line.Contains("<AttachmentReceived>", StringComparison.Ordinal) && PlayerRe().Match(line) is { Success: true } pm)
+        {
+            Handle = pm.Groups["name"].Value;
+            HandleFound?.Invoke(Handle);
+        }
+        if (_playerEntityId == null && PlayerEntityRe().Match(line) is { Success: true } pe && long.TryParse(pe.Groups["id"].Value, out var eid))
+            _playerEntityId = eid;
+
+        // Notifications du casque : raffinage, missions, zones
+        if (line.Contains("SHUDEvent_OnNotification", StringComparison.Ordinal) && NotificationRe().Match(line) is { Success: true } nm)
+        {
+            var msg = nm.Groups["msg"].Value.Trim().TrimEnd(':').Trim();
+            if (RefineryRe().Match(msg) is { Success: true } rm)
+            {
+                var n = int.TryParse(rm.Groups["n"].Value, out var c) ? c : 1;
+                Emit(day, "refinery_orders", n);
+                if (fresh) RefineryCompleted?.Invoke(msg, n, rm.Groups["station"].Value.Trim(), at);
+            }
+            else if (Has(msg, "Contract Accepted", "Contrat accepté")) Emit(day, "missions_accepted", 1);
+            else if (Has(msg, "Contract Complete", "Contrat terminé", "Contrat réussi", "Contrat accompli")) Emit(day, "missions_completed", 1);
+            else if (Has(msg, "Contract Failed", "Contrat échoué", "Contract Abandoned", "Contrat abandonné")) Emit(day, "missions_failed", 1);
+            else if (Has(msg, "Jurisdiction", "Juridiction")) Emit(day, "jurisdictions", 1);
+            return;
+        }
+
+        // Voyages : vaisseau piloté, sauts quantiques terminés, système
+        if (line.Contains("[QuantumTravel]", StringComparison.Ordinal) || line.Contains("ItemNavigation", StringComparison.Ordinal))
+        {
+            // Seules les actions du joueur comptent (les autres lignes concernent aussi les vaisseaux garés autour)
+            var player = line.Contains("Player Selected Quantum Target", StringComparison.Ordinal)
+                      || line.Contains("Quantum Drive Arrived", StringComparison.Ordinal)
+                      || line.Contains("Player Requested Fuel", StringComparison.Ordinal)
+                      || line.Contains("<Calculate Route>", StringComparison.Ordinal);
+            if (!player) return;
+            if (NavShipRe().Match(line) is { Success: true } sm)
+            {
+                var ship = sm.Groups["ship"].Value.Replace('_', ' ');
+                if (_shipsThisSession.Add(ship)) Emit(day, "ship:" + Clip(ship, 60), 1);
+            }
+            if (line.Contains("Quantum Drive Arrived", StringComparison.Ordinal)) Emit(day, "quantum_jumps", 1);
+            string? sys = null;
+            if (QuantumRe().Match(line) is { Success: true } qm) sys = SystemOf(qm.Groups["target"].Value);
+            else if (SystemRe().Match(line) is { Success: true } sy && Systems.Contains(sy.Groups["sys"].Value)) sys = SystemOf(sy.Groups["sys"].Value);
+            if (sys != null && sys != _currentSystem)
+            {
+                _currentSystem = sys;
+                Emit(day, "system:" + sys, 1);
+            }
+            return;
+        }
+
+        // Combat en vaisseau
+        if (line.Contains("<Vehicle Destroyed>", StringComparison.Ordinal) && VehicleDestroyedRe().Match(line) is { Success: true } vd)
+        {
+            var killer = vd.Groups["killer"].Value;
+            var npc = vd.Groups["veh"].Value.Contains("_AI_", StringComparison.OrdinalIgnoreCase) || vd.Groups["veh"].Value.Contains("_NPC", StringComparison.OrdinalIgnoreCase);
+            var mine = _playerEntityId is { } me && (vd.Groups["owner"].Value == me.ToString() || vd.Groups["driver"].Value == me.ToString());
+            if (mine) Emit(day, "ships_lost", 1);
+            else if (Handle != null && killer.Equals(Handle, StringComparison.OrdinalIgnoreCase)) Emit(day, npc ? "ship_kills_npc" : "ship_kills_player", 1);
+            return;
+        }
+
+        // Combat à pied
+        if (line.Contains("<Actor Death>", StringComparison.Ordinal) && ActorDeathRe().Match(line) is { Success: true } ad && Handle != null)
+        {
+            var victim = ad.Groups["victim"].Value;
+            var killer = ad.Groups["killer"].Value;
+            if (victim.Equals(Handle, StringComparison.OrdinalIgnoreCase)) Emit(day, "deaths", 1);
+            else if (killer.Equals(Handle, StringComparison.OrdinalIgnoreCase))
+            {
+                var npc = victim.Contains("NPC", StringComparison.OrdinalIgnoreCase) || victim.StartsWith("PU_", StringComparison.OrdinalIgnoreCase) || victim.Contains('_');
+                Emit(day, npc ? "fps_kills_npc" : "fps_kills_player", 1);
+            }
+        }
     }
 
+    private static string? SystemOf(string place)
+    {
+        if (place.Contains("stanton", StringComparison.OrdinalIgnoreCase)) return "Stanton";
+        if (place.Contains("pyro", StringComparison.OrdinalIgnoreCase)) return "Pyro";
+        if (place.Contains("nyx", StringComparison.OrdinalIgnoreCase)) return "Nyx";
+        return null;
+    }
+
+    private static bool Has(string msg, params string[] words) => words.Any(w => msg.Contains(w, StringComparison.OrdinalIgnoreCase));
+    private static string Clip(string s, int n) => s.Length > n ? s[..n] : s;
+    private void Emit(DateOnly day, string metric, double value) => Stat?.Invoke(day, metric, value);
+
     public void Dispose() => _timer.Dispose();
+}
+
+/// <summary>
+/// Totaux des fun stats en attente d'envoi (gardés sur le disque pour ne rien perdre),
+/// envoyés au site toutes les 5 minutes si le membre a accepté le partage.
+/// </summary>
+public sealed class StatsCollector
+{
+    private readonly Dictionary<string, Dictionary<string, double>> _pending = new();   // jour → nom → valeur
+    private static string FilePath => Path.Combine(Settings.Folder, "stats-en-attente.json");
+    private readonly object _lock = new();
+
+    public StatsCollector()
+    {
+        try
+        {
+            if (File.Exists(FilePath))
+            {
+                var saved = JsonSerializer.Deserialize<Dictionary<string, Dictionary<string, double>>>(File.ReadAllText(FilePath));
+                if (saved != null) foreach (var kv in saved) _pending[kv.Key] = kv.Value;
+            }
+        }
+        catch { /* fichier abîmé : on repart de zéro */ }
+    }
+
+    public void Add(DateOnly day, string metric, double value)
+    {
+        lock (_lock)
+        {
+            var key = day.ToString("yyyy-MM-dd");
+            if (!_pending.TryGetValue(key, out var d)) _pending[key] = d = new();
+            d[metric] = d.GetValueOrDefault(metric) + value;
+        }
+    }
+
+    public void Save()
+    {
+        try
+        {
+            Directory.CreateDirectory(Settings.Folder);
+            string json;
+            lock (_lock) json = JsonSerializer.Serialize(_pending);
+            File.WriteAllText(FilePath, json);
+        }
+        catch { /* sans importance */ }
+    }
+
+    /// <summary>Envoie ce qui est en attente ; ce qui a été accepté par le site est retiré.</summary>
+    public async Task<int> FlushAsync()
+    {
+        List<(string Day, Dictionary<string, double> Values)> batches;
+        lock (_lock) batches = _pending.Select(kv => (kv.Key, new Dictionary<string, double>(kv.Value))).ToList();
+        var sent = 0;
+        foreach (var (dayKey, values) in batches)
+        {
+            if (values.Count == 0) continue;
+            var day = DateOnly.Parse(dayKey, CultureInfo.InvariantCulture);
+            // Le site n'accepte que les 3 derniers jours : au-delà, ces totaux sont abandonnés
+            if (day < DateOnly.FromDateTime(DateTime.Today).AddDays(-3))
+            {
+                lock (_lock) _pending.Remove(dayKey);
+                continue;
+            }
+            var rounded = values.Where(v => v.Value > 0).Take(80)
+                .ToDictionary(v => v.Key, v => Math.Round(v.Value, 2));
+            using var _ = await SiteApi.RpcAsync("stats_add", new { p_day = dayKey, p_values = rounded });
+            lock (_lock)
+            {
+                if (_pending.TryGetValue(dayKey, out var current))
+                {
+                    foreach (var (k, v) in values)
+                    {
+                        current[k] = current.GetValueOrDefault(k) - v;
+                        if (current[k] <= 0.0001) current.Remove(k);
+                    }
+                    if (current.Count == 0) _pending.Remove(dayKey);
+                }
+            }
+            sent += rounded.Count;
+        }
+        Save();
+        return sent;
+    }
+
+    public void Clear()
+    {
+        lock (_lock) _pending.Clear();
+        Save();
+    }
 }

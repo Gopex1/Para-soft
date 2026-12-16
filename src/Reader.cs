@@ -32,6 +32,72 @@ public static partial class Reader
 
     public static bool Available => Engine != null;
 
+    /// <summary>
+    /// Lecture de tout l'écran (écran de raffinage) : trois préparations de l'image,
+    /// le texte de chacune est renvoyé pour être analysé et comparé.
+    /// </summary>
+    public static async Task<List<string>> ReadScreenTextsAsync(Rectangle screen)
+    {
+        var engine = Engine ?? throw new InvalidOperationException(
+            "Le lecteur de texte de Windows n’est pas disponible. Ajoutez la langue « English (United States) » dans Paramètres Windows > Heure et langue.");
+        using var shot = Capture(screen);
+        var max = (int)OcrEngine.MaxImageDimension;
+        var scale = Math.Min(1.0, (max - 16) / (double)Math.Max(shot.Width, shot.Height));
+        using var src = scale < 1 ? Upscale(shot, scale) : (Bitmap)shot.Clone();
+        var texts = new List<string>();
+
+        texts.Add(await RecognizeLinesAsync(engine, src));                       // image telle quelle
+        var lum = Measure(src, Feature.Luminance);
+        using (var inv = Gray(lum, src.Width, src.Height, invert: true))         // texte sombre sur fond clair
+            texts.Add(await RecognizeLinesAsync(engine, inv));
+        using (var bin = Binarize(lum, src.Width, src.Height, 110))              // contraste fort
+            texts.Add(await RecognizeLinesAsync(engine, bin));
+        return texts;
+    }
+
+    private static Bitmap Gray(byte[] values, int w, int h, bool invert)
+    {
+        var bmp = new Bitmap(w, h, PixelFormat.Format32bppArgb);
+        var data = bmp.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.WriteOnly, PixelFormat.Format32bppArgb);
+        try
+        {
+            var buf = new byte[data.Stride * h];
+            for (var y = 0; y < h; y++)
+            for (var x = 0; x < w; x++)
+            {
+                var v = values[y * w + x];
+                if (invert) v = (byte)(255 - v);
+                var i = y * data.Stride + x * 4;
+                buf[i] = v; buf[i + 1] = v; buf[i + 2] = v; buf[i + 3] = 255;
+            }
+            Marshal.Copy(buf, 0, data.Scan0, buf.Length);
+        }
+        finally
+        {
+            bmp.UnlockBits(data);
+        }
+        return bmp;
+    }
+
+    private static async Task<string> RecognizeLinesAsync(OcrEngine engine, Bitmap bmp)
+    {
+        using var ms = new MemoryStream();
+        bmp.Save(ms, ImageFormat.Png);
+        using var ras = new InMemoryRandomAccessStream();
+        using (var writer = new DataWriter(ras.GetOutputStreamAt(0)))
+        {
+            writer.WriteBytes(ms.ToArray());
+            await writer.StoreAsync();
+            await writer.FlushAsync();
+            writer.DetachStream();
+        }
+        ras.Seek(0);
+        var decoder = await BitmapDecoder.CreateAsync(ras);
+        using var soft = await decoder.GetSoftwareBitmapAsync(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied);
+        var result = await engine.RecognizeAsync(soft);
+        return string.Join("\n", result.Lines.Select(l => l.Text));
+    }
+
     /// <summary>Copie d'une partie de l'écran (en mémoire uniquement).</summary>
     public static Bitmap Capture(Rectangle r)
     {
