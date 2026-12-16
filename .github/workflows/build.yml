@@ -1,9 +1,15 @@
 # Fabrique automatiquement ParallaxSignature.exe à chaque modification (onglet « Actions » de GitHub).
+# Quand une version est étiquetée (ex. v0.1.0), le programme est aussi publié dans « Releases ».
 name: Construire Parallax Signature
 
 on:
   push:
+    branches: ['**']
+    tags: ['v*']
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -20,3 +26,12 @@ jobs:
         with:
           name: ParallaxSignature
           path: out/ParallaxSignature.exe
+      - name: Publier la version (Releases)
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $version = "${{ github.ref_name }}".TrimStart('v')
+          Copy-Item out/ParallaxSignature.exe "out/ParallaxSignature-$version.exe"
+          gh release create "${{ github.ref_name }}" "out/ParallaxSignature-$version.exe" --title "Parallax Signature $version" --notes "Version de test. Windows peut afficher « Windows a protégé votre ordinateur » : Informations complémentaires > Exécuter quand même." --prerelease

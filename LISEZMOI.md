@@ -37,6 +37,11 @@ Le programme utilise le lecteur de texte intégré à Windows (Windows 10 versio
 
 ## Fabriquer le programme (.exe)
 
+### Le plus simple : la page « Releases »
+Chaque version publiée est téléchargeable directement dans la page **Releases**
+du dépôt (colonne de droite sur la page d'accueil du dépôt) : fichier
+`ParallaxSignature-X.Y.Z.exe`.
+
 ### Option A : avec GitHub (rien à installer)
 1. Créez un dépôt GitHub et envoyez-y ce dossier (le contenu, avec le dossier `.github`).
 2. Onglet **Actions** : la construction se lance toute seule (2 à 3 minutes).
