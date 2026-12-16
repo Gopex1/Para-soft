@@ -57,6 +57,7 @@
         $('[data-role="ocr-value"]').textContent = state.ocr ? 'Prêt' : 'Indisponible';
         $('[data-role="ocr-sub"]').textContent = state.ocr ? 'Lecture faite sur votre PC' : 'Ajoutez la langue « English (United States) » à Windows';
 
+        renderAuth();
         renderSystems();
         renderHistory();
         renderOres();
@@ -64,6 +65,44 @@
         if (!settingsDirty) renderSettings();
         $('[data-role="app-version"]').textContent = state.appVersion;
         $('[data-role="data-line"]').textContent = `Signatures : données du jeu ${state.data.version || '?'} (Star Citizen Wiki), ${state.data.count} minerais${state.data.updatedAt ? `, mises à jour le ${state.data.updatedAt}` : ', copie intégrée au programme'}.`;
+    }
+
+    /* ---------------- connexion ---------------- */
+    const GRADES = { membre: 'Membre', officier: 'Officier', direction: 'Direction' };
+    function renderAuth() {
+        const a = state.auth || { state: 'checking' };
+        const ok = a.state === 'ok';
+        $('[data-role="gate"]').hidden = ok;
+        const account = $('[data-role="account"]');
+        account.hidden = !a.name;
+        if (a.name) {
+            $('[data-role="account-name"]').textContent = a.name;
+            $('[data-role="account-grade"]').textContent = GRADES[a.grade] || 'Accès non validé';
+            $('[data-role="account-avatar"]').innerHTML = a.avatar
+                ? `<img src="${esc(a.avatar)}" alt="">`
+                : esc(a.name.charAt(0).toUpperCase());
+        }
+        if (ok) return;
+
+        const checking = a.state === 'checking' || a.busy;
+        const blocked = ['pending', 'refused', 'revoked', 'forbidden'].includes(a.state);
+        $('[data-role="gate-title"]').textContent = checking
+            ? (a.state === 'checking' ? 'Vérification de votre accès…' : 'Connexion en cours…')
+            : blocked ? 'Accès non autorisé' : 'Connexion requise';
+        $('[data-role="gate-text"]').textContent = checking
+            ? (a.state === 'checking' ? 'Un instant.' : 'Terminez la connexion dans la fenêtre Discord.')
+            : blocked
+                ? 'Parallax Signature est réservé aux membres de la corporation.'
+                : 'Parallax Signature est réservé aux membres de Parallax Solutions. Connectez-vous avec votre compte Discord, comme sur le site.';
+        const err = $('[data-role="gate-error"]');
+        const message = a.state === 'signed_out' && !a.message?.startsWith('Connectez') ? a.message : (a.state !== 'signed_out' ? a.message : '');
+        err.hidden = checking || !message;
+        err.textContent = message || '';
+        $('[data-role="gate-login"]').hidden = checking;
+        $('[data-role="gate-login-text"]').textContent = blocked ? 'Se connecter avec un autre compte' : a.state === 'expired' ? 'Revérifier avec Discord' : 'Se connecter avec Discord';
+        $('[data-role="gate-retry"]').hidden = checking || a.state !== 'offline';
+        $('[data-role="gate-logout"]').hidden = checking || !a.name;
+        $('[data-role="gate-hint"]').hidden = checking || blocked;
     }
 
     function renderSystems() {
@@ -245,7 +284,10 @@
         'check-update': () => send('checkUpdate'),
         'install-update': () => send('installUpdate'),
         'desktop-shortcut': () => send('desktopShortcut'),
-        quit: () => send('quit')
+        quit: () => send('quit'),
+        login: () => send('login'),
+        logout: () => send('logout'),
+        'retry-auth': () => send('retryAuth')
     };
     document.addEventListener('click', (e) => {
         const el = e.target.closest('[data-action]');

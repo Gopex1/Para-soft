@@ -51,6 +51,16 @@
         </nav>
 
         <div class="side-foot">
+            <div class="account" data-role="account" hidden>
+                <span class="avatar" data-role="account-avatar"></span>
+                <div class="account-text">
+                    <strong data-role="account-name"></strong>
+                    <span data-role="account-grade"></span>
+                </div>
+                <button class="icon-btn" type="button" title="Se déconnecter" data-action="logout">
+                    <svg viewBox="0 0 24 24"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 17l-5-5 5-5M5 12h11"/></svg>
+                </button>
+            </div>
             <p class="side-keys" data-role="side-keys"></p>
             <button class="link-btn" type="button" data-action="quit">Quitter le programme</button>
         </div>
@@ -295,6 +305,29 @@
             </article>
         </section>
     </main>
+</div>
+
+<!-- Connexion obligatoire -->
+<div class="gate" data-role="gate">
+    <div class="gate-card">
+        <img src="logo.png" alt="" class="gate-logo">
+        <p class="eyebrow">Parallax Solutions</p>
+        <h1 data-role="gate-title">Vérification de votre accès…</h1>
+        <p class="lead" data-role="gate-text">Un instant.</p>
+        <p class="gate-error" data-role="gate-error" hidden></p>
+        <div class="gate-actions">
+            <button class="btn btn-discord" type="button" data-action="login" data-role="gate-login" hidden>
+                <svg viewBox="0 0 24 24"><path d="M20.3 4.4A19.6 19.6 0 0 0 15.4 3l-.6 1.3a18 18 0 0 0-5.6 0L8.6 3a19.5 19.5 0 0 0-4.9 1.4C.6 9 0 13.6.3 18.1A19.7 19.7 0 0 0 6.3 21l1.3-2.1a12.7 12.7 0 0 1-2-1l.5-.4a14 14 0 0 0 11.8 0l.5.4c-.6.4-1.3.7-2 1l1.3 2.1a19.6 19.6 0 0 0 6-3c.5-5.2-.8-9.8-3.4-13.6ZM8.7 15.3c-1.2 0-2.1-1-2.1-2.3s.9-2.3 2.1-2.3 2.1 1.1 2.1 2.3-.9 2.3-2.1 2.3Zm6.6 0c-1.2 0-2.1-1-2.1-2.3s.9-2.3 2.1-2.3 2.1 1.1 2.1 2.3-.9 2.3-2.1 2.3Z"/></svg>
+                <span data-role="gate-login-text">Se connecter avec Discord</span>
+            </button>
+            <button class="btn btn-ghost" type="button" data-action="retry-auth" data-role="gate-retry" hidden>Réessayer</button>
+        </div>
+        <p class="hint gate-hint" data-role="gate-hint">Une fenêtre Discord s’ouvre. Vos rôles sur le serveur Parallax Solutions sont vérifiés, comme sur le site.</p>
+        <div class="gate-foot">
+            <button class="link-btn" type="button" data-action="logout" data-role="gate-logout" hidden>Se déconnecter</button>
+            <button class="link-btn" type="button" data-action="quit">Quitter le programme</button>
+        </div>
+    </div>
 </div>
 
 <div class="toast" data-role="toast" hidden></div>

@@ -23,6 +23,8 @@ public sealed class MainWindow : Form
     private readonly TrayApp _app;
     private bool _ready;
     public bool Quitting { get; set; }
+    /// <summary>Moteur d'affichage partagé avec la fenêtre de connexion Discord.</summary>
+    public CoreWebView2Environment? WebEnvironment { get; private set; }
 
     public event Action<string, JsonElement>? Message;
 
@@ -65,6 +67,7 @@ public sealed class MainWindow : Form
         try
         {
             var env = await CoreWebView2Environment.CreateAsync(null, Path.Combine(Settings.Folder, "WebView2"));
+            WebEnvironment = env;
             await _web.EnsureCoreWebView2Async(env);
             var core = _web.CoreWebView2;
             core.Settings.AreDevToolsEnabled = false;

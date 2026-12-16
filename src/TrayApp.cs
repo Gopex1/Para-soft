@@ -25,6 +25,12 @@ public sealed class TrayApp : ApplicationContext
     private bool _hiddenHintShown;
     private readonly bool _afterUpdate;
 
+    // Connexion Discord (obligatoire)
+    private string _authState = "checking";   // checking | ok | signed_out | offline | pending | refused | revoked | expired | forbidden
+    private string? _authError;
+    private bool _loggingIn;
+    private readonly System.Windows.Forms.Timer _authTimer = new() { Interval = 3 * 60 * 60 * 1000 };
+
     // Mises à jour
     private UpdateInfo? _update;
     private string _updateState = "idle";   // idle | checking | none | available | downloading | error
@@ -84,6 +90,10 @@ public sealed class TrayApp : ApplicationContext
 
         if (afterUpdate)
             _tray.ShowBalloonTip(6000, "Parallax Signature mis à jour", $"Version {Updater.Current} installée.", ToolTipIcon.Info);
+
+        _ = InitAuthAsync();
+        _authTimer.Tick += (_, _) => _ = RecheckAuthAsync();
+        _authTimer.Start();
 
         _updateTimer.Tick += (_, _) => _ = CheckUpdateAsync(false);
         _updateTimer.Start();
@@ -157,8 +167,18 @@ public sealed class TrayApp : ApplicationContext
     private void PushState()
     {
         var logPath = LogWatcher.FindGameLog(_settings.GameLogPath);
+        var profile = AuthService.Profile;
         _window.Post("state", new
         {
+            auth = new
+            {
+                state = _authState,
+                message = _authError ?? AuthService.AccessMessage(_authState, profile),
+                busy = _loggingIn || _authState == "checking",
+                name = profile?.DisplayName,
+                avatar = profile?.AvatarUrl,
+                grade = profile?.Grade
+            },
             appVersion = typeof(TrayApp).Assembly.GetName().Version?.ToString(3) ?? "",
             settings = new
             {
@@ -198,6 +218,15 @@ public sealed class TrayApp : ApplicationContext
                 PushState();
                 PushUpdate();
                 if (_afterUpdate) Toast($"Mise à jour installée : version {Updater.Current}.", "success");
+                break;
+            case "login":
+                _ = LoginAsync();
+                break;
+            case "logout":
+                _ = LogoutAsync();
+                break;
+            case "retryAuth":
+                _ = InitAuthAsync();
                 break;
             case "checkUpdate":
                 _ = CheckUpdateAsync(true);
@@ -318,9 +347,18 @@ public sealed class TrayApp : ApplicationContext
         return true;
     }
 
+    /// <summary>Lecture et ciblage réservés aux membres connectés.</summary>
+    private bool RequireAuth()
+    {
+        if (AuthService.SignedIn) return true;
+        _overlay.ShowMessage("Connexion requise", new[] { "Ouvrez Parallax Signature et connectez-vous avec Discord." }, null, ResultKind.Warn, _settings);
+        _window.ShowAndFocus();
+        return false;
+    }
+
     private async Task ReadAsync(int countdown)
     {
-        if (_busy) return;
+        if (_busy || !RequireAuth()) return;
         if (_settings.Zone == null)
         {
             _overlay.ShowMessage("Zone non ciblée",
@@ -369,7 +407,7 @@ public sealed class TrayApp : ApplicationContext
 
     private async Task TargetZoneAsync(int countdown)
     {
-        if (_busy) return;
+        if (_busy || !RequireAuth()) return;
         _busy = true;
         try
         {
@@ -407,6 +445,82 @@ public sealed class TrayApp : ApplicationContext
         {
             _busy = false;
         }
+    }
+
+    /* ===================================================== connexion Discord */
+    private async Task InitAuthAsync()
+    {
+        _authState = "checking";
+        _authError = null;
+        PushState();
+        _authState = await AuthService.RestoreAsync();
+        PushState();
+    }
+
+    private async Task RecheckAuthAsync()
+    {
+        if (AuthService.Profile == null) return;
+        try
+        {
+            _authState = await AuthService.RecheckAsync();
+        }
+        catch (HttpRequestException)
+        {
+            return; // hors ligne : on garde l'accès en cours jusqu'à la prochaine vérification
+        }
+        catch
+        {
+            _authState = "signed_out";
+        }
+        PushState();
+    }
+
+    private async Task LoginAsync()
+    {
+        if (_loggingIn) return;
+        var env = _window.WebEnvironment;
+        if (env == null) { Toast("L’interface n’est pas prête, réessayez dans un instant.", "error"); return; }
+        _loggingIn = true;
+        _authError = null;
+        PushState();
+        try
+        {
+            using var login = new LoginWindow(env, AuthService.BeginLogin());
+            login.Show(_window);
+            var code = await login.Result;
+            if (code == null)
+            {
+                _authError = login.Error;
+                return;
+            }
+            _authState = await AuthService.CompleteLoginAsync(code);
+            if (_authState == "ok") Toast($"Bienvenue, {AuthService.Profile?.DisplayName} !", "success");
+        }
+        catch (AuthException ex)
+        {
+            _authError = ex.Message;
+        }
+        catch (HttpRequestException)
+        {
+            _authError = "Pas de connexion au site pour le moment. Vérifiez Internet et réessayez.";
+        }
+        catch (Exception ex)
+        {
+            _authError = "Connexion impossible : " + ex.Message;
+        }
+        finally
+        {
+            _loggingIn = false;
+            PushState();
+        }
+    }
+
+    private async Task LogoutAsync()
+    {
+        await AuthService.SignOutAsync();
+        _authState = "signed_out";
+        _authError = null;
+        PushState();
     }
 
     /* ========================================================= mises à jour */
@@ -509,6 +623,7 @@ public sealed class TrayApp : ApplicationContext
         _log.Dispose();
         _refresh.Dispose();
         _updateTimer.Dispose();
+        _authTimer.Dispose();
         _overlay.Dispose();
         _window.Dispose();
         base.ExitThreadCore();
