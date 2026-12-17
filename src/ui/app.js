@@ -273,7 +273,9 @@
         settingsDirty = true;
     });
     $('[data-role="seconds"]').addEventListener('input', (e) => { $('[data-role="seconds-label"]').textContent = `${e.target.value} s`; settingsDirty = true; });
-    $$('[data-role="start-minimized"], [data-role="diagnostic"]').forEach((c) => c.addEventListener('change', () => { settingsDirty = true; }));
+    $('[data-role="start-minimized"]').addEventListener('change', () => { settingsDirty = true; });
+    // Le mode diagnostic s'applique tout de suite (sans « Enregistrer »)
+    $('[data-role="diagnostic"]').addEventListener('change', (e) => send('setDiagnostic', { on: e.target.checked }));
 
     $('[data-role="settings"]').addEventListener('submit', (e) => {
         e.preventDefault();
@@ -290,7 +292,7 @@
             overlayPosition: $('[data-role="position"] .is-on')?.dataset.value || 'top',
             overlaySeconds: Number($('[data-role="seconds"]').value),
             startMinimized: $('[data-role="start-minimized"]').checked,
-            diagnostic: $('[data-role="diagnostic"]').checked
+            diagnostic: state.settings.diagnostic
         });
     });
 
@@ -302,6 +304,7 @@
         'clear-history': () => send('clearHistory'),
         'browse-log': () => send('browseLog'),
         'open-diagnostic': () => send('openDiagnostic'),
+        'export-diagnostic': () => send('exportDiagnostic'),
         'clear-diagnostic': () => send('clearDiagnostic'),
         'refresh-data': () => send('refreshData'),
         'open-site': () => send('openUrl', { url: 'https://parallax-solutions.org/espace/minage.html' }),

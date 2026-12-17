@@ -61,6 +61,9 @@ public sealed class TrayApp : ApplicationContext
         BuildMenu();
 
         _window = new MainWindow(this);
+        GameScreen.MainWindowHandle = _window.Handle;
+        Diagnostic.Enabled = _settings.Diagnostic;
+        Diagnostic.Log($"Démarrage de Parallax Signature {Updater.Current} · {GameScreen.Describe()}");
         _window.Message += OnUiMessage;
 
         // Un second lancement (menu Démarrer, raccourci) affiche la fenêtre déjà ouverte
@@ -73,6 +76,7 @@ public sealed class TrayApp : ApplicationContext
 
         _hotkeys.Pressed += id =>
         {
+            Diagnostic.Log("Touche reçue : " + (id == HotkeyWindow.ReadId ? "lecture" : id == HotkeyWindow.ZoneId ? "ciblage" : "raffinage"));
             if (id == HotkeyWindow.ReadId) _ = ReadAsync(0);
             else if (id == HotkeyWindow.ZoneId) _ = TargetZoneAsync(0);
             else if (id == HotkeyWindow.RefineryId) _ = ReadRefineryScreenAsync();
@@ -332,6 +336,27 @@ public sealed class TrayApp : ApplicationContext
                 Directory.CreateDirectory(Diagnostic.Folder);
                 System.Diagnostics.Process.Start("explorer.exe", Diagnostic.Folder);
                 break;
+            case "setDiagnostic":
+                _settings.Diagnostic = m.TryGetProperty("on", out var dOn) && dOn.GetBoolean();
+                Diagnostic.Enabled = _settings.Diagnostic;
+                _settings.Save();
+                Diagnostic.Log($"Mode diagnostic activé · Parallax Signature {Updater.Current} · {GameScreen.Describe()} · touche lecture {Settings.KeyLabel(_settings.ReadKey, _settings.ReadModifiers)} · {_settings.Zones.Count} zone(s) · connecté : {AuthService.SignedIn}");
+                Toast(_settings.Diagnostic ? "Mode diagnostic activé : refaites une lecture en jeu." : "Mode diagnostic désactivé.", "success");
+                PushState();
+                break;
+            case "exportDiagnostic":
+                try
+                {
+                    var zip = Diagnostic.ExportToDesktop();
+                    if (zip == null) Toast("Rien à envoyer : activez le mode diagnostic puis faites une lecture en jeu.", "error");
+                    else
+                    {
+                        System.Diagnostics.Process.Start("explorer.exe", $"/select,\"{zip}\"");
+                        Toast("« Parallax diagnostic.zip » est sur votre Bureau : envoyez-le sur Discord.", "success");
+                    }
+                }
+                catch (Exception ex) { Toast("Export impossible : " + ex.Message, "error"); }
+                break;
             case "clearDiagnostic":
                 Diagnostic.Clear();
                 Toast("Images de diagnostic effacées.", "success");
@@ -368,6 +393,7 @@ public sealed class TrayApp : ApplicationContext
         _settings.OverlaySeconds = Math.Clamp(Int("overlaySeconds", _settings.OverlaySeconds), 2, 30);
         _settings.RefineryAlerts = Bool("refineryAlerts", _settings.RefineryAlerts);
         _settings.Diagnostic = Bool("diagnostic", _settings.Diagnostic);
+        Diagnostic.Enabled = _settings.Diagnostic;
         _settings.StartMinimized = Bool("startMinimized", _settings.StartMinimized);
         _settings.Save();
         var problems = RegisterHotkeys();
@@ -399,6 +425,7 @@ public sealed class TrayApp : ApplicationContext
     private bool RequireAuth()
     {
         if (AuthService.SignedIn) return true;
+        Diagnostic.Log("Refusé : pas connecté avec Discord");
         _overlay.ShowMessage("Connexion requise", new[] { "Ouvrez Parallax Signature et connectez-vous avec Discord." }, null, ResultKind.Warn, _settings);
         _window.ShowAndFocus();
         return false;
@@ -406,9 +433,11 @@ public sealed class TrayApp : ApplicationContext
 
     private async Task ReadAsync(int countdown)
     {
-        if (_busy || !RequireAuth()) return;
+        if (_busy) { Diagnostic.Log("Ignoré : une lecture est déjà en cours"); return; }
+        if (!RequireAuth()) return;
         if (_settings.Zones.Count == 0)
         {
+            Diagnostic.Log("Refusé : aucune zone ciblée");
             _overlay.ShowMessage("Zone non ciblée",
                 new[] { $"Appuyez d’abord sur {Settings.KeyLabel(_settings.ZoneKey, _settings.ZoneModifiers)} en jeu pour indiquer où se trouve le nombre." },
                 null, ResultKind.Warn, _settings);
@@ -419,7 +448,7 @@ public sealed class TrayApp : ApplicationContext
         try
         {
             await CountdownAsync(countdown, "Lecture");
-            var screen = Screen.PrimaryScreen?.Bounds ?? Rectangle.Empty;
+            var screen = GameScreen.Bounds();
             // Chaque cockpit affiche la signature à un endroit différent : on essaie d'abord la zone
             // du vaisseau actuel (d'après le journal du jeu), puis les autres zones enregistrées.
             var ship = _log.CurrentShip;
@@ -427,12 +456,17 @@ public sealed class TrayApp : ApplicationContext
                 .OrderByDescending(z => ship != null && z.Ship == ship)
                 .ThenByDescending(z => z.LastUsed)
                 .ToList();
+            Diagnostic.Log($"Lecture · {GameScreen.Describe()} · vaisseau d'après le journal : {ship ?? "inconnu"} · {order.Count} zone(s)");
+            Diagnostic.SaveScreen(screen, order.Select(z => (z.Zone.ToScreen(screen), z.Ship == "" ? "zone" : z.Ship)));
             ReadResult? fallback = null;
             ShipZone? fallbackZone = null;
             ReadResult? found = null;
             foreach (var z in order)
             {
-                var r = await Reader.ReadScreenAsync(z.Zone.ToScreen(screen), _settings.Diagnostic, Plausible);
+                var rect = z.Zone.ToScreen(screen);
+                var r = await Reader.ReadScreenAsync(rect, _settings.Diagnostic, Plausible);
+                Diagnostic.Log($"  zone « {(z.Ship == "" ? "sans vaisseau" : z.Ship)} » {rect.Width}x{rect.Height} en ({rect.X},{rect.Y}) ciblée sur un écran {z.Zone.ScreenWidth}x{z.Zone.ScreenHeight} → "
+                    + (r.Value is int lu ? $"{lu} ({r.Votes}/{r.Tries} lectures, {(Plausible(lu) ? "minerai connu" : "aucun minerai")})" : $"rien lu ({r.Tries} essais)"));
                 if (r.Value is int v && Plausible(v))
                 {
                     found = r;
@@ -455,6 +489,7 @@ public sealed class TrayApp : ApplicationContext
         }
         catch (Exception ex)
         {
+            Diagnostic.Log("Erreur de lecture : " + ex);
             _overlay.ShowMessage("Lecture impossible", new[] { ex.Message }, null, ResultKind.Warn, _settings);
         }
         finally
@@ -499,7 +534,7 @@ public sealed class TrayApp : ApplicationContext
         try
         {
             await CountdownAsync(countdown, "Capture de l’écran");
-            var screen = Screen.PrimaryScreen?.Bounds ?? Rectangle.Empty;
+            var screen = GameScreen.Bounds();
             using var frame = Reader.Capture(screen);   // image figée, en mémoire seulement
             Rectangle? selected;
             using (var selector = new ZoneSelectorForm(frame, screen))
@@ -507,7 +542,9 @@ public sealed class TrayApp : ApplicationContext
                 selector.ShowDialog();
                 selected = selector.Selected;
             }
-            if (selected is not { } r) return;
+            if (selected is not { } r) { Diagnostic.Log("Ciblage annulé"); return; }
+            Diagnostic.Log($"Ciblage · {GameScreen.Describe()} · vaisseau : {_log.CurrentShip ?? "inconnu"} · rectangle {r.Width}x{r.Height} en ({r.X},{r.Y})");
+            using (var sel = frame.Clone(r, frame.PixelFormat)) Diagnostic.Save(sel);
             var zone = new ZoneRect { X = r.X, Y = r.Y, Width = r.Width, Height = r.Height, ScreenWidth = screen.Width, ScreenHeight = screen.Height };
             var ship = _log.CurrentShip ?? "";
             // Remplace la zone du même vaisseau, et toute zone presque au même endroit
@@ -519,6 +556,7 @@ public sealed class TrayApp : ApplicationContext
 
             using var crop = frame.Clone(r, frame.PixelFormat);
             var result = await Reader.ReadImagesAsync(new[] { crop }, Plausible);
+            Diagnostic.Log("  lecture de la zone ciblée → " + (result.Value?.ToString() ?? "rien lu"));
             if (result.Value == null)
             {
                 result.Preview?.Dispose();
@@ -532,6 +570,7 @@ public sealed class TrayApp : ApplicationContext
         }
         catch (Exception ex)
         {
+            Diagnostic.Log("Erreur de ciblage : " + ex);
             _overlay.ShowMessage("Ciblage impossible", new[] { ex.Message }, null, ResultKind.Warn, _settings);
         }
         finally
@@ -550,7 +589,7 @@ public sealed class TrayApp : ApplicationContext
         {
             await CountdownAsync(countdown, "Lecture de l’écran de raffinage");
             _overlay.ShowMessage("Lecture de l’écran de raffinage…", new[] { "Gardez l’écran de l’ordre affiché un instant." }, null, ResultKind.Info, _settings);
-            var screen = Screen.PrimaryScreen?.Bounds ?? Rectangle.Empty;
+            var screen = GameScreen.Bounds();
             var texts = await Reader.ReadScreenTextsAsync(screen);
             await EnsureRefineryDataAsync();
             var splits = await MySplitsAsync();

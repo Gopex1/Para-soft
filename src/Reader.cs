@@ -306,17 +306,86 @@ public static partial class Reader
 public static class Diagnostic
 {
     public static string Folder => Path.Combine(Settings.Folder, "diagnostic");
+    public static bool Enabled { get; set; }
+    private static string Journal => Path.Combine(Folder, "journal.txt");
+    private static readonly object Gate = new();
+
+    /// <summary>Note une étape dans journal.txt (seulement en mode diagnostic).</summary>
+    public static void Log(string text)
+    {
+        if (!Enabled) return;
+        try
+        {
+            lock (Gate)
+            {
+                Directory.CreateDirectory(Folder);
+                File.AppendAllText(Journal, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff}  {text}{Environment.NewLine}");
+                var info = new FileInfo(Journal);
+                if (info.Length > 400_000)
+                {
+                    var lines = File.ReadAllLines(Journal);
+                    File.WriteAllLines(Journal, lines.Skip(lines.Length / 2));
+                }
+            }
+        }
+        catch { /* sans importance */ }
+    }
 
     public static void Save(Bitmap zone)
     {
+        if (!Enabled) return;
         try
         {
             Directory.CreateDirectory(Folder);
             zone.Save(Path.Combine(Folder, $"zone-{DateTime.Now:yyyyMMdd-HHmmss-fff}.png"), ImageFormat.Png);
-            foreach (var old in new DirectoryInfo(Folder).GetFiles("zone-*.png").OrderByDescending(f => f.Name).Skip(40))
-                old.Delete();
+            Prune("zone-*.png", 40);
         }
         catch { /* sans importance */ }
+    }
+
+    /// <summary>Écran entier (réduit), avec les zones enregistrées dessinées dessus.</summary>
+    public static void SaveScreen(Rectangle screen, IEnumerable<(Rectangle Zone, string Label)> zones)
+    {
+        if (!Enabled) return;
+        try
+        {
+            using var full = Reader.Capture(screen);
+            var scale = Math.Min(1.0, 1600.0 / Math.Max(1, full.Width));
+            using var small = new Bitmap(Math.Max(1, (int)(full.Width * scale)), Math.Max(1, (int)(full.Height * scale)));
+            using (var g = Graphics.FromImage(small))
+            {
+                g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
+                g.DrawImage(full, 0, 0, small.Width, small.Height);
+                using var pen = new Pen(Color.Red, 2);
+                using var font = new Font("Segoe UI", 11, FontStyle.Bold);
+                foreach (var (z, label) in zones)
+                {
+                    var r = new Rectangle((int)((z.X - screen.X) * scale), (int)((z.Y - screen.Y) * scale), Math.Max(2, (int)(z.Width * scale)), Math.Max(2, (int)(z.Height * scale)));
+                    g.DrawRectangle(pen, r);
+                    g.DrawString(label, font, Brushes.Red, r.X, Math.Max(0, r.Y - 20));
+                }
+            }
+            Directory.CreateDirectory(Folder);
+            small.Save(Path.Combine(Folder, $"ecran-{DateTime.Now:yyyyMMdd-HHmmss-fff}.jpg"), ImageFormat.Jpeg);
+            Prune("ecran-*.jpg", 10);
+        }
+        catch (Exception ex) { Log("Capture d'écran impossible : " + ex.Message); }
+    }
+
+    private static void Prune(string pattern, int keep)
+    {
+        foreach (var old in new DirectoryInfo(Folder).GetFiles(pattern).OrderByDescending(f => f.Name).Skip(keep))
+            old.Delete();
+    }
+
+    /// <summary>Range le dossier dans « Parallax diagnostic.zip » sur le Bureau, prêt à envoyer.</summary>
+    public static string? ExportToDesktop()
+    {
+        if (!Directory.Exists(Folder) || !Directory.EnumerateFiles(Folder).Any()) return null;
+        var target = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "Parallax diagnostic.zip");
+        if (File.Exists(target)) File.Delete(target);
+        System.IO.Compression.ZipFile.CreateFromDirectory(Folder, target);
+        return target;
     }
 
     public static void Clear()

@@ -76,7 +76,7 @@ public sealed class OverlayForm : Form
         var w = (int)Math.Min(Math.Max(width + 44, 300), 900);
         var h = (int)height + 14;
 
-        var screen = Screen.PrimaryScreen?.Bounds ?? new Rectangle(0, 0, 1920, 1080);
+        var screen = GameScreen.Bounds();
         var y = settings.OverlayPosition switch
         {
             "middle" => screen.Y + (int)(screen.Height * 0.58),
