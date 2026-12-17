@@ -119,6 +119,28 @@
                 </article>
             </div>
 
+            <article class="panel value-card" data-role="value-card">
+                <div class="value-card-main">
+                    <span class="value-icon" aria-hidden="true">
+                        <svg viewBox="0 0 24 24"><path d="M3 7h18v13H3zM3 7l3-4h12l3 4M8 12h8"/></svg>
+                    </span>
+                    <div>
+                        <p class="eyebrow">Valeur des cailloux</p>
+                        <h2 class="panel-title" data-role="value-title">Localisez le panneau RESULTS</h2>
+                        <p class="hint" data-role="value-text"></p>
+                    </div>
+                </div>
+                <ol class="value-steps">
+                    <li>En jeu, scannez un caillou pour afficher le panneau <strong>RESULTS</strong>.</li>
+                    <li>Cliquez sur le bouton ci-dessous, revenez dans le jeu (3 s), puis entourez tout le panneau, du titre à la dernière ligne. En jeu, <kbd data-role="value-zone-key">Ctrl + Maj + F11</kbd> fait la même chose.</li>
+                    <li>À chaque scan, la valeur s’affiche à droite du panneau. <kbd data-role="value-key">Ctrl + F11</kbd> relit si besoin.</li>
+                </ol>
+                <div class="row-actions">
+                    <button class="btn btn-primary" type="button" data-action="target-results">Localiser le panneau RESULTS (dans 3 s)</button>
+                    <button class="link-btn" type="button" data-action="clear-result-zones" data-role="clear-result-zones" hidden>Tout effacer</button>
+                </div>
+            </article>
+
             <div class="scan-layout">
                 <article class="panel result-panel" data-role="result" data-kind="info">
                     <div class="panel-head">
@@ -300,11 +322,7 @@
                         <span class="field-label">Méthode de raffinage pour le calcul</span>
                         <select class="input" data-role="refine-method"></select>
                     </label>
-                    <p class="hint" data-role="result-zones"></p>
-                    <div class="row-actions">
-                        <button class="btn btn-ghost btn-small" type="button" data-action="target-results">Cibler le panneau RESULTS (dans 3 s)</button>
-                        <button class="link-btn" type="button" data-action="clear-result-zones" data-role="clear-result-zones" hidden>Tout effacer</button>
-                    </div>
+                    <p class="hint">Le panneau RESULTS se localise depuis la page <button class="link-btn" type="button" data-action="go-scanner">Scanner</button>.</p>
                 </article>
 
                 <article class="panel">

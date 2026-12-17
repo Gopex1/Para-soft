@@ -249,10 +249,17 @@
         $('[data-role="refine-method"]').innerHTML = (state.refineMethods || []).map((m) =>
             `<option value="${esc(m.name)}"${m.name === s.refineMethod ? ' selected' : ''}>${esc(m.name)} (rendement ≈ ${m.yieldPct} %)</option>`).join('');
         const rz = state.resultZones || [];
-        $('[data-role="result-zones"]').textContent = rz.length
-            ? `Panneau ciblé pour : ${rz.join(', ')}. Le panneau n’est pas au même endroit dans chaque vaisseau : ciblez-le une fois par vaisseau.`
-            : `Pas encore ciblé : scannez un caillou en jeu, puis appuyez sur ${s.valueZoneLabel} et entourez le panneau RESULTS.`;
+        const card = $('[data-role="value-card"]');
+        card.classList.toggle('is-set', rz.length > 0);
+        $('[data-role="value-title"]').textContent = rz.length
+            ? `Panneau localisé pour ${rz.length} vaisseau${rz.length > 1 ? 'x' : ''}` : 'Localisez le panneau RESULTS';
+        $('[data-role="value-text"]').textContent = rz.length
+            ? `${rz.join(', ')}. Le panneau n’est pas au même endroit dans chaque vaisseau : localisez-le une fois dans chacun.${s.valueAuto ? '' : ' Lecture automatique désactivée (Réglages) : utilisez la touche.'}`
+            : 'À faire une fois par vaisseau de minage, pour afficher ce que rapporte chaque caillou scanné une fois raffiné.';
+        card.querySelector('.btn').textContent = state.currentShip
+            ? `Localiser le panneau pour le ${state.currentShip} (dans 3 s)` : 'Localiser le panneau RESULTS (dans 3 s)';
         $('[data-role="clear-result-zones"]').hidden = !rz.length;
+        $$('[data-role="value-zone-key"]').forEach((k) => { k.textContent = s.valueZoneLabel; });
         $('[data-key="read"]').value = s.readLabel;
         $('[data-key="zone"]').value = s.zoneLabel;
         $$('[data-role="position"] button').forEach((b) => b.classList.toggle('is-on', b.dataset.value === s.overlayPosition));
@@ -330,6 +337,7 @@
         'read-refinery': () => send('readRefinery'),
         'target-results': () => send('targetResults'),
         'clear-result-zones': () => send('clearResultZones'),
+        'go-scanner': () => go('scanner'),
         'close-modal': () => { $$('.modal-back').forEach((m) => { m.hidden = true; }); },
         'share-on': () => send('setShareStats', { on: true }),
         'share-off': () => send('setShareStats', { on: false }),
