@@ -344,3 +344,8 @@ select.input option { background: #0a0b0d; }
 
 .method-field { display: grid; max-width: 420px; margin-top: 8px; }
 .method-field .field-label { margin-bottom: 6px; }
+
+/* Image de la ressource à côté du résultat */
+.result-img { float: left; width: 72px; height: 72px; margin: 2px 16px 8px 0; border: 1px solid var(--color-border-subtle); border-radius: 8px; object-fit: cover; background: rgba(255, 255, 255, .04); }
+.result-img.small { width: 48px; height: 48px; margin-right: 12px; }
+.result-body::after, [data-role="manual-result"]::after { content: ""; display: block; clear: both; }

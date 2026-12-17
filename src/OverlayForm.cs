@@ -32,6 +32,8 @@ public sealed class OverlayForm : Form
     private readonly Font _small = new("Segoe UI", 9.5f);
     private readonly Font _bodyBold = new("Segoe UI Semibold", 14f, FontStyle.Bold);
     private Color _bar = Accent;
+    private Bitmap? _image;      // image de la ressource (non possédée : vient du cache)
+    private const int ImageSize = 72;
 
     // Animation « analyse en cours » pendant la lecture
     private readonly System.Windows.Forms.Timer _anim = new() { Interval = 30 };
@@ -65,6 +67,7 @@ public sealed class OverlayForm : Form
         _hide.Stop();
         _lines.Clear();
         _working = true;
+        _image = null;
         _workTitle = title;
         _workSub = subtitle;
         _bar = Accent;
@@ -113,12 +116,13 @@ public sealed class OverlayForm : Form
         }
     }
 
-    public void ShowResult(ResultView r, Settings settings) => ShowMessage(r.Title, r.Lines, r.Note, r.Kind, settings);
+    public void ShowResult(ResultView r, Settings settings, Bitmap? image = null) => ShowMessage(r.Title, r.Lines, r.Note, r.Kind, settings, image);
 
-    public void ShowMessage(string title, IEnumerable<string>? lines, string? note, ResultKind kind, Settings settings)
+    public void ShowMessage(string title, IEnumerable<string>? lines, string? note, ResultKind kind, Settings settings, Bitmap? image = null)
     {
         StopWorking();
         _lines.Clear();
+        _image = image;
         _bar = kind switch { ResultKind.Good => Good, ResultKind.Warn => Warn, _ => Accent };
         _lines.Add((title, _title, Color.White));
         foreach (var l in lines ?? Enumerable.Empty<string>())
@@ -135,8 +139,9 @@ public sealed class OverlayForm : Form
             width = Math.Max(width, size.Width);
             height += size.Height + 2;
         }
-        var w = (int)Math.Min(Math.Max(width + 44, 300), 900);
-        var h = (int)height + 14;
+        var pad = _image != null ? ImageSize + 16 : 0;
+        var w = (int)Math.Min(Math.Max(width + 44 + pad, 300), 900);
+        var h = Math.Max((int)height + 14, _image != null ? ImageSize + 24 : 0);
 
         var screen = GameScreen.Bounds();
         Bounds = new Rectangle(screen.X + (screen.Width - w) / 2, OverlayY(screen, h, settings), w, h);
@@ -157,10 +162,20 @@ public sealed class OverlayForm : Form
         using (var bar = new SolidBrush(_bar)) g.FillRectangle(bar, 0, 0, 5, Height);
         using (var border = new Pen(Color.FromArgb(60, 255, 255, 255))) g.DrawRectangle(border, 0, 0, Width - 1, Height - 1);
         float y = 10;
+        var x = 22f;
+        if (_image != null)
+        {
+            var box = new Rectangle(20, (Height - ImageSize) / 2, ImageSize, ImageSize);
+            g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
+            g.DrawImage(_image, box);
+            using var frame = new Pen(Color.FromArgb(70, 255, 255, 255));
+            g.DrawRectangle(frame, box);
+            x = 20 + ImageSize + 16;
+        }
         foreach (var (text, font, color) in _lines)
         {
             using var brush = new SolidBrush(color);
-            g.DrawString(text, font, brush, 22, y);
+            g.DrawString(text, font, brush, x, y);
             y += g.MeasureString(text, font).Height + 2;
         }
     }

@@ -65,13 +65,16 @@ public sealed class ValuePanelForm : Form
     {
         _v = v;
         _manual = manual;
-        var w = 250;
-        var h = 92 + v.Lines.Count * 34 + (v.Reading.ScuEstimated ? 16 : 0);
+        var w = 280;
+        var h = 92 + v.Lines.Count * 42 + (v.Reading.ScuEstimated ? 16 : 0);
         var x = zone.Right + 14;
         if (x + w > screen.Right - 8) x = Math.Max(screen.X + 8, zone.X - w - 14);
         var y = Math.Clamp(zone.Y, screen.Y + 8, screen.Bottom - h - 8);
         Bounds = new Rectangle(x, y, w, h);
         Invalidate();
+        // Images pas encore téléchargées : on redessine quand elles arrivent
+        foreach (var l in v.Lines.Where(l => l.Image != null && ImageCache.TryGet(l.Image) == null))
+            _ = ImageCache.GetAsync(l.Image!).ContinueWith(_ => { try { BeginInvoke(new Action(Invalidate)); } catch { } });
         if (!Visible) Show();
         SetWindowPos(Handle, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
         _hide.Stop();
@@ -101,19 +104,32 @@ public sealed class ValuePanelForm : Form
         g.DrawString(total, _total, gold, left - 2, 24);
         g.DrawString($"{_v.Method} · {_v.YieldPct:0} %", _small, muted, left, 56);
 
-        var y = 76;
+        var y = 78;
         using var sep = new Pen(Color.FromArgb(40, 255, 255, 255));
+        using var frame = new Pen(Color.FromArgb(70, 255, 255, 255));
+        g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
         foreach (var l in _v.Lines)
         {
-            g.DrawLine(sep, left, y - 4, Width - 12, y - 4);
+            g.DrawLine(sep, left, y - 5, Width - 12, y - 5);
+            // Image de la ressource (34 × 34)
+            var img = ImageCache.TryGet(l.Image);
+            var tx = left;
+            if (img != null || l.Image != null)
+            {
+                var box = new Rectangle(left, y, 34, 34);
+                using (var bgBox = new SolidBrush(Color.FromArgb(30, 255, 255, 255))) g.FillRectangle(bgBox, box);
+                if (img != null) g.DrawImage(img, box);
+                g.DrawRectangle(frame, box);
+                tx = left + 42;
+            }
             var name = l.Name + (l.Quality is int q ? $"  q{q}" : "");
-            g.DrawString(name, _bodyBold, white, left, y);
+            g.DrawString(name, _bodyBold, white, tx, y);
             var val = l.Value is double v ? $"{v.ToString("N0", Fr)} aUEC" : "—";
             var size = g.MeasureString(val, _body);
             g.DrawString(val, _body, white, Width - 12 - size.Width, y);
             var sub = $"{l.Scu.ToString("0.00", Fr)} SCU" + (l.Where != null ? $" · {l.Where}" : "");
-            g.DrawString(sub, _small, muted, new RectangleF(left, y + 16, Width - left - 10, 14), new StringFormat { Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap });
-            y += 34;
+            g.DrawString(sub, _small, muted, new RectangleF(tx, y + 17, Width - tx - 10, 14), new StringFormat { Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap });
+            y += 42;
         }
         if (_v.Reading.ScuEstimated)
             g.DrawString("Volume estimé depuis la masse", _small, muted, left, y - 2);

@@ -17,6 +17,7 @@ public sealed class TrayApp : ApplicationContext
     private readonly ValuePanelForm _valuePanel = new();
     private readonly System.Windows.Forms.Timer _valueTimer = new() { Interval = 1500 };
     private PriceBook? _prices;
+    private ResultView? _lastShown;
     private bool _valueBusy;
     private long _valueHash;
     private int _valueMisses;
@@ -319,7 +320,8 @@ public sealed class TrayApp : ApplicationContext
                 if (int.TryParse(raw, out var n) && n >= 100)
                 {
                     var view = Presenter.Describe(n, 0, 0, _settings.StarSystem, "manuel");
-                    _window.Post("result", new { view, preview = (string?)null, store = m.TryGetProperty("store", out var st) && st.GetBoolean() });
+                    _window.Post("result", new { view, preview = (string?)null, store = m.TryGetProperty("store", out var st) && st.GetBoolean(),
+                        image = view.OreName != null ? _prices?.ImageFor(view.OreName) : null });
                     if (m.TryGetProperty("store", out var st2) && st2.GetBoolean()) { History.Add(view); PushState(); }
                 }
                 else _window.Post("result", new { view = (ResultView?)null, preview = (string?)null, store = false });
@@ -569,9 +571,23 @@ public sealed class TrayApp : ApplicationContext
             preview = "data:image/png;base64," + Convert.ToBase64String(ms.ToArray());
             result.Preview.Dispose();
         }
-        _overlay.ShowResult(view, _settings);
+        // Image de la ressource : tout de suite si elle est déjà téléchargée, sinon dès qu'elle arrive
+        var imageUrl = view.OreName != null ? _prices?.ImageFor(view.OreName) : null;
+        _overlay.ShowResult(view, _settings, ImageCache.TryGet(imageUrl));
+        if (imageUrl != null && ImageCache.TryGet(imageUrl) == null)
+        {
+            var shown = view;
+            _ = ImageCache.GetAsync(imageUrl).ContinueWith(t =>
+            {
+                if (t.Result == null) return;
+                try { _window.BeginInvoke(new Action(() => { if (_overlay.Visible && ReferenceEquals(_lastShown, shown)) _overlay.ShowResult(shown, _settings, t.Result); })); }
+                catch { /* fenêtre fermée */ }
+            });
+        }
+        _lastShown = view;
+        if (_prices == null) _ = PricesAsync();
         if (view.Value != null) History.Add(view);
-        _window.Post("result", new { view, preview, store = true });
+        _window.Post("result", new { view, preview, store = true, image = imageUrl });
         PushState();
     }
 
@@ -634,7 +650,7 @@ public sealed class TrayApp : ApplicationContext
     private async Task<PriceBook?> PricesAsync()
     {
         if (_prices != null && DateTime.UtcNow - _prices.LoadedAt < TimeSpan.FromHours(1)) return _prices;
-        try { _prices = await PriceBook.LoadAsync(); }
+        try { _prices = await PriceBook.LoadAsync(); _prices.Preload(); }
         catch (Exception ex) { Diagnostic.Log("Prix indisponibles : " + ex.Message); }
         return _prices;
     }
@@ -648,8 +664,16 @@ public sealed class TrayApp : ApplicationContext
     }
 
     /// <summary>Lecture automatique : toutes les 1,5 s, seulement quand le jeu est au premier plan.</summary>
+    private DateTime _nextPriceTry;
+
     private async Task AutoValueTickAsync()
     {
+        // Prix et images chargés dès la connexion (puis toutes les heures)
+        if (AuthService.SignedIn && _prices == null && DateTime.UtcNow > _nextPriceTry)
+        {
+            _nextPriceTry = DateTime.UtcNow.AddMinutes(5);
+            _ = PricesAsync();
+        }
         if (_valueBusy || !_settings.ValueAuto || _settings.ResultZones.Count == 0 || !AuthService.SignedIn || !Reader.Available) return;
         var game = GameScreen.GameWindow();
         if (game == IntPtr.Zero || GetForegroundWindow() != game)

@@ -123,7 +123,7 @@ public static class RockParser
 /// <summary>Prix de revente du minerai raffiné (meilleur terminal), d'après les données du site (UEX).</summary>
 public sealed class PriceBook
 {
-    public sealed record Commodity(int Id, string Name, string? Code, bool IsRaw, int? Parent);
+    public sealed record Commodity(int Id, string Name, string? Code, bool IsRaw, int? Parent, string? Image);
     public sealed record Best(double Price, string Terminal, string? System);
 
     private readonly List<Commodity> _commodities;
@@ -134,7 +134,7 @@ public sealed class PriceBook
 
     public static async Task<PriceBook> LoadAsync()
     {
-        using var comDoc = await SiteApi.GetAsync("/rest/v1/sc_commodities?select=id,name,code,is_raw,id_parent&limit=2000");
+        using var comDoc = await SiteApi.GetAsync("/rest/v1/sc_commodities?select=id,name,code,is_raw,id_parent,image_url,custom_image_url&limit=2000");
         using var priceDoc = await SiteApi.GetAsync("/rest/v1/sc_prices?select=id_commodity,id_terminal,price_sell&price_sell=gt.0&limit=10000");
         using var termDoc = await SiteApi.GetAsync("/rest/v1/sc_terminals?select=id,name,star_system_name&limit=5000");
         var com = comDoc.RootElement; var prices = priceDoc.RootElement; var terms = termDoc.RootElement;
@@ -143,7 +143,8 @@ public sealed class PriceBook
             commodities.Add(new Commodity(e.GetProperty("id").GetInt32(), e.GetProperty("name").GetString() ?? "",
                 e.TryGetProperty("code", out var code) && code.ValueKind == JsonValueKind.String ? code.GetString() : null,
                 e.TryGetProperty("is_raw", out var r) && r.ValueKind == JsonValueKind.True,
-                e.TryGetProperty("id_parent", out var p) && p.ValueKind == JsonValueKind.Number ? p.GetInt32() : null));
+                e.TryGetProperty("id_parent", out var p) && p.ValueKind == JsonValueKind.Number ? p.GetInt32() : null,
+                Str(e, "custom_image_url") ?? Str(e, "image_url")));
         var terminals = new Dictionary<int, (string Name, string? System)>();
         foreach (var e in terms.EnumerateArray())
             terminals[e.GetProperty("id").GetInt32()] = (e.GetProperty("name").GetString() ?? "Terminal",
@@ -158,6 +159,25 @@ public sealed class PriceBook
             best[id] = new Best(price, t.Item1, t.Item2);
         }
         return new PriceBook(commodities, best);
+    }
+
+    private static string? Str(JsonElement e, string name) =>
+        e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(v.GetString()) ? v.GetString() : null;
+
+    /// <summary>Image d'une ressource : version brute de préférence, comme la page Tournée de minage du site.</summary>
+    public string? ImageFor(string name)
+    {
+        var key = Key(name);
+        if (key.Length < 3) return null;
+        var same = _commodities.Where(c => Key(c.Name) == key).OrderByDescending(c => c.IsRaw || Regex.IsMatch(c.Name, @"\((raw|ore)\)", RegexOptions.IgnoreCase)).ToList();
+        return same.Select(c => c.Image).FirstOrDefault(i => i != null);
+    }
+
+    /// <summary>Télécharge à l'avance les images des minerais (une dizaine d'images différentes).</summary>
+    public void Preload()
+    {
+        foreach (var url in _commodities.Where(c => c.IsRaw).Select(c => c.Image).Where(u => u != null).Distinct())
+            _ = ImageCache.GetAsync(url!);
     }
 
     private static string Key(string s) => Regex.Replace(Regex.Replace(s.ToUpperInvariant(), @"\((RAW|ORE)\)", ""), "[^A-Z]", "");
@@ -190,7 +210,7 @@ public sealed class PriceBook
 }
 
 /// <summary>Valeur du caillou une fois raffiné, ligne par ligne.</summary>
-public sealed record RockLine(string Name, int? Quality, double Scu, double? Value, string? Where);
+public sealed record RockLine(string Name, int? Quality, double Scu, double? Value, string? Where, string? Image = null);
 public sealed record RockValuation(RockReading Reading, List<RockLine> Lines, double Total, string Method, double YieldPct);
 
 public static class RockValuer
@@ -219,7 +239,8 @@ public static class RockValuer
             if (value is double v) total += v;
             var name = refined?.Name ?? CultureInfo.GetCultureInfo("fr-FR").TextInfo.ToTitleCase(m.Name.ToLowerInvariant());
             lines.Add(new RockLine(name, m.Quality, scu, value,
-                best != null ? $"{best.Terminal}{(best.System != null ? " · " + best.System : "")} · {best.Price.ToString("N0", CultureInfo.GetCultureInfo("fr-FR"))}/SCU" : null));
+                best != null ? $"{best.Terminal}{(best.System != null ? " · " + best.System : "")} · {best.Price.ToString("N0", CultureInfo.GetCultureInfo("fr-FR"))}/SCU" : null,
+                prices.ImageFor(refined?.Name ?? m.Name)));
         }
         return new RockValuation(r, lines, total, method, yield);
     }

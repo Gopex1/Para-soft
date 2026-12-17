@@ -131,18 +131,18 @@
     });
 
     /* ---------------- résultat ---------------- */
-    function resultHtml(v, big) {
+    function resultHtml(v, big, image) {
         if (!v) return '';
-        return `<p class="result-title">${esc(v.title)}</p>
+        return `${image ? `<img class="result-img${big ? '' : ' small'}" src="${esc(image)}" alt="" onerror="this.remove()">` : ''}<p class="result-title">${esc(v.title)}</p>
             <ul class="result-lines">${(v.lines || []).map((l) => `<li>${esc(l)}</li>`).join('')}</ul>
             ${v.note ? `<p class="result-note">${esc(v.note)}</p>` : ''}
             ${big ? `<p class="result-meta">${esc(timeOf(v.at))} · ${v.source === 'manuel' ? 'saisie à la main' : 'lecture en jeu'}</p>` : ''}`;
     }
 
-    function showResult(view, preview) {
+    function showResult(view, preview, image) {
         const panel = $('[data-role="result"]');
         panel.dataset.kind = kindOf(view.kind);
-        $('[data-role="result-body"]').innerHTML = resultHtml(view, true);
+        $('[data-role="result-body"]').innerHTML = resultHtml(view, true, image);
         const fig = $('[data-role="preview"]');
         fig.hidden = !preview;
         if (preview) $('[data-role="preview-img"]').src = preview;
@@ -510,10 +510,10 @@
         const p = msg.payload || {};
         if (msg.type === 'state') { state = p; render(); }
         else if (msg.type === 'result') {
-            if (p.store && p.view && p.view.source !== 'manuel') showResult(p.view, p.preview);
+            if (p.store && p.view && p.view.source !== 'manuel') showResult(p.view, p.preview, p.image);
             if (!p.view) { $('[data-role="manual-result"]').innerHTML = ''; }
             else if (p.view.source === 'manuel') {
-                $('[data-role="manual-result"]').innerHTML = resultHtml(p.view, false);
+                $('[data-role="manual-result"]').innerHTML = resultHtml(p.view, false, p.image);
                 if (p.store) { manual.value = ''; toast('Ajouté à l’historique.', 'success'); }
             }
         }
