@@ -466,7 +466,10 @@ public sealed class TrayApp : ApplicationContext
                 var rect = z.Zone.ToScreen(screen);
                 var r = await Reader.ReadScreenAsync(rect, _settings.Diagnostic, Plausible);
                 Diagnostic.Log($"  zone « {(z.Ship == "" ? "sans vaisseau" : z.Ship)} » {rect.Width}x{rect.Height} en ({rect.X},{rect.Y}) ciblée sur un écran {z.Zone.ScreenWidth}x{z.Zone.ScreenHeight} → "
-                    + (r.Value is int lu ? $"{lu} ({r.Votes}/{r.Tries} lectures, {(Plausible(lu) ? "minerai connu" : "aucun minerai")})" : $"rien lu ({r.Tries} essais)"));
+                    + (r.Value is int lu ? $"{lu} ({r.Votes}/{r.Tries} lectures, {(Plausible(lu) ? "minerai connu" : "aucun minerai")})" : $"rien lu ({r.Tries} essais)")
+                    + (r.Raw is int brut ? $" · corrigé depuis {brut}" : "")
+                    + (r.Alternatives is { Length: > 0 } alt ? $" · ou {string.Join(" / ", alt)}" : "")
+                    + $" · lectures : {r.Detail}");
                 if (r.Value is int v && Plausible(v))
                 {
                     found = r;
@@ -512,7 +515,7 @@ public sealed class TrayApp : ApplicationContext
 
     private void Publish(ReadResult result, string? prefix)
     {
-        var view = Presenter.Describe(result.Value, result.Votes, result.Tries, _settings.StarSystem, "jeu", prefix);
+        var view = Presenter.Describe(result.Value, result.Votes, result.Tries, _settings.StarSystem, "jeu", prefix, result.Raw, result.Alternatives);
         string? preview = null;
         if (result.Preview != null)
         {

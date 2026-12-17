@@ -19,19 +19,37 @@ public static class Presenter
     public static string N(int v) => v.ToString("N0", Fr);
     private static string Sys(OreSignature o) => o.Systems is { Length: > 0 } s ? string.Join(", ", s) : "—";
 
-    public static ResultView Describe(int? value, int votes, int tries, string starSystem, string source, string? prefix = null)
+    public static ResultView Describe(int? value, int votes, int tries, string starSystem, string source, string? prefix = null,
+        int? raw = null, int[]? alternatives = null)
     {
         var now = DateTime.Now;
         string T(string t) => prefix == null ? t : $"{prefix} · {t}";
 
         if (value is not { } v)
             return new ResultView(T("Aucun nombre lu"),
-                new() { "Vérifiez que la signature est affichée au-dessus de la boussole,", "et que la zone ciblée l’entoure bien." },
+                new() { "Vérifiez que la signature est affichée", "et que la zone ciblée l’entoure bien." },
                 null, ResultKind.Warn, null, null, null, now, source);
 
         var unsure = source == "jeu" && votes < 3 ? $"Lecture incertaine ({votes}/{tries} lectures d’accord) : vérifiez le nombre." : null;
         var d = Decoder.Decode(v, SignatureData.Current, starSystem);
         var read = $"lu : {N(v)}";
+
+        // Chiffres peu lisibles : plusieurs minerais possibles
+        if (alternatives is { Length: > 0 } && d.Exact.Count > 0)
+        {
+            var m0 = d.Exact[0];
+            var lines = new List<string> { $"{N(v)} · {Sys(m0.Ore)}" };
+            foreach (var a in alternatives)
+            {
+                var da = Decoder.Decode(a, SignatureData.Current, starSystem);
+                if (da.Exact.Count > 0) lines.Add($"ou {da.Exact[0].Rocks} × {da.Exact[0].Ore.Name} ({N(a)})");
+            }
+            return new ResultView(T($"{m0.Rocks} × {m0.Ore.Name} ?"), lines,
+                $"Chiffres peu lisibles{(raw is int r0 ? $" (lu {N(r0)})" : "")} : regardez le nombre à l’écran pour choisir.",
+                ResultKind.Warn, v, m0.Ore.Name, m0.Rocks, now, source);
+        }
+        if (raw is int r1 && r1 != v)
+            unsure = $"Lu {N(r1)}, corrigé en {N(v)} (chiffre peu lisible) : vérifiez le nombre.";
 
         if (d.Exact.Count > 0)
         {

@@ -8,7 +8,10 @@ using Windows.Storage.Streams;
 
 namespace ParallaxSignature;
 
-public sealed record ReadResult(int? Value, int Votes, int Tries, Bitmap? Preview);
+/// <param name="Raw">Nombre réellement lu quand il a été corrigé en un nombre qui correspond à un minerai.</param>
+/// <param name="Alternatives">Autres nombres possibles quand des chiffres sont illisibles (5 ou 6, par exemple).</param>
+/// <param name="Detail">Toutes les lectures (pour le diagnostic).</param>
+public sealed record ReadResult(int? Value, int Votes, int Tries, Bitmap? Preview, int? Raw = null, int[]? Alternatives = null, string? Detail = null);
 
 /// <summary>
 /// Lecture du nombre : capture de la seule zone ciblée (en mémoire), agrandissement,
@@ -172,14 +175,72 @@ public static partial class Reader
             if (alt.Value > 0) best = alt;
         }
         int? result = best.Value > 0 ? best.Key : null;
+        int votes = best.Value;
+        int? raw = null;
+        int[]? alternatives = null;
+
+        // Petits chiffres (écran de cockpit) : un 5 se lit 6, un 8 se lit 6… Quand le nombre lu ne
+        // correspond à aucun minerai, on cherche les nombres de minerais qui ressemblent le plus à
+        // l'ensemble des lectures. S'il en reste plusieurs à égalité, on les montre tous.
+        if (plausible != null && (result == null || !plausible(result.Value)))
+        {
+            var fix = Correct(reads, plausible);
+            if (fix.Best is int b)
+            {
+                raw = result;
+                result = b;
+                votes = fix.Support;
+                alternatives = fix.Alternatives.Length > 0 ? fix.Alternatives : null;
+            }
+        }
+        var detail = string.Join(", ", reads.Where(r => r.HasValue).GroupBy(r => r!.Value)
+            .OrderByDescending(g => g.Count()).Select(g => $"{g.Key}×{g.Count()}"));
 
         Bitmap? preview = null;
         foreach (var (img, val) in images)
         {
-            if (preview == null && result.HasValue && val.HasValue && val.Value.ToString().EndsWith(result.Value.ToString())) preview = img;
+            if (preview == null && val.HasValue && (result.HasValue && val.Value.ToString().EndsWith(result.Value.ToString()) || raw.HasValue && val.Value == raw.Value)) preview = img;
             else img.Dispose();
         }
-        return new ReadResult(result, best.Value, reads.Count, preview);
+        return new ReadResult(result, votes, reads.Count, preview, raw, alternatives, detail);
+    }
+
+    /// <summary>Paires de chiffres que le lecteur confond souvent sur les petits affichages.</summary>
+    private static readonly HashSet<(char, char)> Confusable = new()
+    {
+        ('5', '6'), ('6', '8'), ('3', '8'), ('0', '8'), ('8', '9'), ('5', '3'), ('6', '0'), ('9', '0'), ('1', '7'), ('5', '8'), ('3', '9')
+    };
+
+    private static double DigitSim(char a, char b) =>
+        a == b ? 1 : Confusable.Contains((a, b)) || Confusable.Contains((b, a)) ? 0.5 : 0;
+
+    /// <summary>Nombre de minerai le plus proche de toutes les lectures (et ceux à égalité).</summary>
+    private static (int? Best, int[] Alternatives, int Support) Correct(List<int?> reads, Func<int, bool> plausible)
+    {
+        var strs = reads.Where(r => r.HasValue).Select(r => r!.Value.ToString()).ToList();
+        if (strs.Count == 0) return (null, Array.Empty<int>(), 0);
+        var len = strs.GroupBy(s => s.Length).OrderByDescending(g => g.Count()).ThenByDescending(g => g.Key).First().Key;
+        var same = strs.Where(s => s.Length == len).ToList();
+
+        var dict = SignatureData.Current.Select(o => o.Signature).Where(s => s > 0).Distinct()
+            .SelectMany(s => Enumerable.Range(1, 80).Select(r => s * r))
+            .Where(v => v.ToString().Length == len && plausible(v)).Distinct();
+        var scored = dict.Select(v =>
+        {
+            var c = v.ToString();
+            double sc = 0;
+            foreach (var s in same)
+                for (var i = 0; i < len; i++) sc += DigitSim(s[i], c[i]);
+            return (Value: v, Score: sc);
+        }).OrderByDescending(x => x.Score).ToList();
+        if (scored.Count == 0) return (null, Array.Empty<int>(), 0);
+
+        var top = scored[0];
+        // En moyenne, au plus un chiffre faux (ou deux chiffres confondus) par lecture
+        if (top.Score / same.Count < len - 1) return (null, Array.Empty<int>(), 0);
+        var alts = scored.Skip(1).Where(x => x.Score >= top.Score * 0.97).Take(3).Select(x => x.Value).ToArray();
+        var support = same.Count(s => s == top.Value.ToString());
+        return (top.Value, alts, support);
     }
 
     private static Bitmap Upscale(Bitmap src, double scale)
