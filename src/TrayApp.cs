@@ -14,6 +14,13 @@ public sealed class TrayApp : ApplicationContext
     private readonly NotifyIcon _tray = new();
     private readonly HotkeyWindow _hotkeys = new();
     private readonly OverlayForm _overlay = new();
+    private readonly ValuePanelForm _valuePanel = new();
+    private readonly System.Windows.Forms.Timer _valueTimer = new() { Interval = 1500 };
+    private PriceBook? _prices;
+    private bool _valueBusy;
+    private long _valueHash;
+    private int _valueMisses;
+    private DateTime _valueLastOcr;
     private readonly LogWatcher _log = new();
     private readonly MainWindow _window;
     private readonly System.Windows.Forms.Timer _refresh = new() { Interval = 6 * 60 * 60 * 1000 };
@@ -76,10 +83,16 @@ public sealed class TrayApp : ApplicationContext
 
         _hotkeys.Pressed += id =>
         {
-            Diagnostic.Log("Touche reçue : " + (id == HotkeyWindow.ReadId ? "lecture" : id == HotkeyWindow.ZoneId ? "ciblage" : "raffinage"));
+            Diagnostic.Log("Touche reçue : " + id switch
+            {
+                HotkeyWindow.ReadId => "lecture", HotkeyWindow.ZoneId => "ciblage", HotkeyWindow.RefineryId => "raffinage",
+                HotkeyWindow.ValueId => "valeur du caillou", _ => "ciblage du panneau RESULTS"
+            });
             if (id == HotkeyWindow.ReadId) _ = ReadAsync(0);
             else if (id == HotkeyWindow.ZoneId) _ = TargetZoneAsync(0);
             else if (id == HotkeyWindow.RefineryId) _ = ReadRefineryScreenAsync();
+            else if (id == HotkeyWindow.ValueId) _ = ReadValueAsync(manual: true);
+            else if (id == HotkeyWindow.ValueZoneId) _ = TargetResultsAsync(0);
         };
         RegisterHotkeys();
 
@@ -94,6 +107,8 @@ public sealed class TrayApp : ApplicationContext
         StartLogWatcher();
         _statsTimer.Tick += (_, _) => _ = FlushStatsAsync();
         _statsTimer.Start();
+        _valueTimer.Tick += (_, _) => _ = AutoValueTickAsync();
+        _valueTimer.Start();
 
         _ = RefreshDataAsync(false);
         _refresh.Tick += (_, _) => _ = RefreshDataAsync(false);
@@ -160,6 +175,10 @@ public sealed class TrayApp : ApplicationContext
             problems.Add(Settings.KeyLabel(_settings.ZoneKey, _settings.ZoneModifiers));
         if (!_hotkeys.Register(HotkeyWindow.RefineryId, _settings.RefineryModifiers, _settings.RefineryKey))
             problems.Add(Settings.KeyLabel(_settings.RefineryKey, _settings.RefineryModifiers));
+        if (!_hotkeys.Register(HotkeyWindow.ValueId, _settings.ValueModifiers, _settings.ValueKey))
+            problems.Add(Settings.KeyLabel(_settings.ValueKey, _settings.ValueModifiers));
+        if (!_hotkeys.Register(HotkeyWindow.ValueZoneId, _settings.ValueZoneModifiers, _settings.ValueZoneKey))
+            problems.Add(Settings.KeyLabel(_settings.ValueZoneKey, _settings.ValueZoneModifiers));
         if (problems.Count > 0)
             _tray.ShowBalloonTip(8000, "Touche déjà utilisée",
                 $"{string.Join(", ", problems)} est déjà pris par un autre programme. Choisissez une autre touche dans les réglages.", ToolTipIcon.Warning);
@@ -211,11 +230,19 @@ public sealed class TrayApp : ApplicationContext
                 startMinimized = _settings.StartMinimized,
                 refineryKey = _settings.RefineryKey, refineryModifiers = _settings.RefineryModifiers,
                 refineryLabel = Settings.KeyLabel(_settings.RefineryKey, _settings.RefineryModifiers),
+                valueKey = _settings.ValueKey, valueModifiers = _settings.ValueModifiers,
+                valueLabel = Settings.KeyLabel(_settings.ValueKey, _settings.ValueModifiers),
+                valueZoneKey = _settings.ValueZoneKey, valueZoneModifiers = _settings.ValueZoneModifiers,
+                valueZoneLabel = Settings.KeyLabel(_settings.ValueZoneKey, _settings.ValueZoneModifiers),
+                valueAuto = _settings.ValueAuto,
+                refineMethod = _settings.RefineMethod,
                 shareStats = _settings.ShareStats,
                 handle = _settings.Handle
             },
             systems = Systems().ToList(),
             zoneSet = _settings.Zones.Count > 0,
+            resultZones = _settings.ResultZones.OrderByDescending(z => z.LastUsed).Select(z => z.Ship == "" ? "Vaisseau non identifié" : z.Ship).ToArray(),
+            refineMethods = RockValuer.Methods.Select(m => new { name = m.Name, yieldPct = m.Yield }).ToArray(),
             zones = _settings.Zones.OrderByDescending(z => z.LastUsed).Select(z => z.Ship == "" ? "Vaisseau non identifié" : z.Ship).ToArray(),
             currentShip = _log.CurrentShip,
             ocr = Reader.Available,
@@ -305,6 +332,16 @@ public sealed class TrayApp : ApplicationContext
             case "saveSettings":
                 ApplySettings(m);
                 break;
+            case "targetResults":
+                _ = TargetResultsAsync(3);
+                break;
+            case "clearResultZones":
+                _settings.ResultZones.Clear();
+                _settings.Save();
+                _valuePanel.Hide();
+                PushState();
+                Toast("Zones du panneau RESULTS effacées.", "success");
+                break;
             case "clearZones":
                 _settings.Zones.Clear();
                 _settings.Save();
@@ -388,6 +425,13 @@ public sealed class TrayApp : ApplicationContext
         _settings.ZoneKey = Int("zoneKey", _settings.ZoneKey);
         _settings.ZoneModifiers = Int("zoneModifiers", _settings.ZoneModifiers);
         _settings.RefineryKey = Int("refineryKey", _settings.RefineryKey);
+        _settings.ValueKey = Int("valueKey", _settings.ValueKey);
+        _settings.ValueModifiers = Int("valueModifiers", _settings.ValueModifiers);
+        _settings.ValueZoneKey = Int("valueZoneKey", _settings.ValueZoneKey);
+        _settings.ValueZoneModifiers = Int("valueZoneModifiers", _settings.ValueZoneModifiers);
+        _settings.ValueAuto = Bool("valueAuto", _settings.ValueAuto);
+        if (m.TryGetProperty("refineMethod", out var rmEl) && rmEl.GetString() is string rm && RockValuer.Methods.Any(x => x.Name == rm))
+            _settings.RefineMethod = rm;
         _settings.RefineryModifiers = Int("refineryModifiers", _settings.RefineryModifiers);
         _settings.OverlayPosition = Str("overlayPosition", _settings.OverlayPosition);
         _settings.OverlaySeconds = Math.Clamp(Int("overlaySeconds", _settings.OverlaySeconds), 2, 30);
@@ -581,6 +625,150 @@ public sealed class TrayApp : ApplicationContext
         {
             _busy = false;
         }
+    }
+
+    /* ============================================ valeur du caillou (panneau RESULTS) */
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern IntPtr GetForegroundWindow();
+
+    private async Task<PriceBook?> PricesAsync()
+    {
+        if (_prices != null && DateTime.UtcNow - _prices.LoadedAt < TimeSpan.FromHours(1)) return _prices;
+        try { _prices = await PriceBook.LoadAsync(); }
+        catch (Exception ex) { Diagnostic.Log("Prix indisponibles : " + ex.Message); }
+        return _prices;
+    }
+
+    private IEnumerable<ShipZone> ResultZonesInOrder()
+    {
+        var ship = _log.CurrentShip;
+        return _settings.ResultZones
+            .OrderByDescending(z => ship != null && z.Ship == ship)
+            .ThenByDescending(z => z.LastUsed);
+    }
+
+    /// <summary>Lecture automatique : toutes les 1,5 s, seulement quand le jeu est au premier plan.</summary>
+    private async Task AutoValueTickAsync()
+    {
+        if (_valueBusy || !_settings.ValueAuto || _settings.ResultZones.Count == 0 || !AuthService.SignedIn || !Reader.Available) return;
+        var game = GameScreen.GameWindow();
+        if (game == IntPtr.Zero || GetForegroundWindow() != game)
+        {
+            if (_valuePanel.Visible && !_valuePanel.ShowingManual) _valuePanel.Hide();
+            return;
+        }
+        _valueBusy = true;
+        try
+        {
+            var screen = GameScreen.Bounds();
+            var zone = ResultZonesInOrder().First();
+            var rect = zone.Zone.ToScreen(screen);
+            // Image inchangée depuis la dernière lecture (moins de 10 s) : rien à refaire
+            var skip = DateTime.UtcNow - _valueLastOcr < TimeSpan.FromSeconds(10) ? _valueHash : 0;
+            var (texts, hash) = await Reader.ReadPanelAsync(rect, quick: true, skip);
+            if (texts == null) return;
+            _valueHash = hash;
+            _valueLastOcr = DateTime.UtcNow;
+            var reading = RockParser.Parse(texts);
+            if (reading == null || reading.Scu is null)
+            {
+                if (++_valueMisses >= 2 && _valuePanel.Visible && !_valuePanel.ShowingManual) _valuePanel.Hide();
+                return;
+            }
+            _valueMisses = 0;
+            var prices = await PricesAsync();
+            if (prices == null) return;
+            _valuePanel.ShowValue(RockValuer.Value(reading, prices, _settings.RefineMethod), rect, screen, manual: false);
+        }
+        catch (Exception ex) { Diagnostic.Log("Lecture auto du panneau RESULTS : " + ex.Message); }
+        finally { _valueBusy = false; }
+    }
+
+    /// <summary>Touche : lecture plus poussée, affichée 15 s.</summary>
+    private async Task ReadValueAsync(bool manual)
+    {
+        if (_valueBusy || !RequireAuth()) return;
+        if (_settings.ResultZones.Count == 0)
+        {
+            _overlay.ShowMessage("Panneau RESULTS non ciblé",
+                new[] { $"Scannez un caillou puis appuyez sur {Settings.KeyLabel(_settings.ValueZoneKey, _settings.ValueZoneModifiers)}", "pour entourer le panneau RESULTS." },
+                null, ResultKind.Info, _settings);
+            return;
+        }
+        _valueBusy = true;
+        try
+        {
+            _overlay.ShowWorking("Analyse du caillou", "Lecture d’écran en cours", _settings);
+            var screen = GameScreen.Bounds();
+            foreach (var z in ResultZonesInOrder())
+            {
+                var rect = z.Zone.ToScreen(screen);
+                var (read, _) = await Reader.ReadPanelAsync(rect, quick: false);
+                var texts = read ?? new List<string>();
+                var reading = RockParser.Parse(texts);
+                Diagnostic.Log($"Panneau RESULTS « {(z.Ship == "" ? "sans vaisseau" : z.Ship)} » → "
+                    + (reading == null ? "rien lu" : $"{reading.Materials.Count} matériau(x), {reading.Scu:0.###} SCU{(reading.ScuEstimated ? " (estimé)" : "")}")
+                    + " · texte : " + string.Join(" | ", texts.Select(t => t.Replace('\n', ' '))));
+                if (reading?.Scu is null) continue;
+                var prices = await PricesAsync();
+                if (prices == null)
+                {
+                    _overlay.ShowMessage("Prix indisponibles", new[] { "Vérifiez la connexion internet, puis réessayez." }, null, ResultKind.Warn, _settings);
+                    return;
+                }
+                _overlay.Hide();
+                z.LastUsed = DateTime.UtcNow;
+                _settings.Save();
+                _valuePanel.ShowValue(RockValuer.Value(reading, prices, _settings.RefineMethod), rect, screen, manual);
+                return;
+            }
+            _overlay.ShowMessage("Panneau RESULTS illisible",
+                new[] { "Scannez un caillou pour afficher le panneau,", $"ou ciblez-le à nouveau avec {Settings.KeyLabel(_settings.ValueZoneKey, _settings.ValueZoneModifiers)}." },
+                null, ResultKind.Warn, _settings);
+        }
+        catch (Exception ex)
+        {
+            Diagnostic.Log("Erreur valeur du caillou : " + ex);
+            _overlay.ShowMessage("Lecture impossible", new[] { ex.Message }, null, ResultKind.Warn, _settings);
+        }
+        finally { _valueBusy = false; }
+    }
+
+    /// <summary>Entourer le panneau RESULTS (une fois par vaisseau).</summary>
+    private async Task TargetResultsAsync(int countdown)
+    {
+        if (_busy || _valueBusy || !RequireAuth()) return;
+        _busy = true;
+        try
+        {
+            await CountdownAsync(countdown, "Capture de l’écran");
+            _valuePanel.Hide();
+            var screen = GameScreen.Bounds();
+            using var frame = Reader.Capture(screen);
+            Rectangle? selected;
+            using (var selector = new ZoneSelectorForm(frame, screen))
+            {
+                selector.ShowDialog();
+                selected = selector.Selected;
+            }
+            if (selected is not { } r) return;
+            var zone = new ZoneRect { X = r.X, Y = r.Y, Width = r.Width, Height = r.Height, ScreenWidth = screen.Width, ScreenHeight = screen.Height };
+            var ship = _log.CurrentShip ?? "";
+            _settings.ResultZones.RemoveAll(z => (ship != "" && z.Ship == ship) || Overlap(z.Zone.ToScreen(screen), r) > 0.4);
+            _settings.ResultZones.Add(new ShipZone { Ship = ship, Zone = zone, LastUsed = DateTime.UtcNow });
+            while (_settings.ResultZones.Count > Settings.MaxZones)
+                _settings.ResultZones.Remove(_settings.ResultZones.OrderBy(z => z.LastUsed).First());
+            _settings.Save();
+            PushState();
+            Diagnostic.Log($"Panneau RESULTS ciblé · vaisseau : {(ship == "" ? "inconnu" : ship)} · {r.Width}x{r.Height} en ({r.X},{r.Y})");
+            _busy = false;
+            await ReadValueAsync(manual: true);
+        }
+        catch (Exception ex)
+        {
+            _overlay.ShowMessage("Ciblage impossible", new[] { ex.Message }, null, ResultKind.Warn, _settings);
+        }
+        finally { _busy = false; }
     }
 
     /* ============================================ raffinage relié au site */
@@ -936,6 +1124,8 @@ public sealed class TrayApp : ApplicationContext
         _updateTimer.Dispose();
         _authTimer.Dispose();
         _statsTimer.Dispose();
+        _valueTimer.Dispose();
+        _valuePanel.Dispose();
         _stats.Save();
         if (_settings.ShareStats == true && AuthService.SignedIn)
         {

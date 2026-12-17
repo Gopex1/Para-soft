@@ -341,3 +341,6 @@ select.input option { background: #0a0b0d; }
 .bars b { text-align: right; font-weight: 600; }
 .field-grid { grid-template-columns: repeat(3, minmax(0, 220px)); }
 @media (max-width: 1120px) { .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } .stats-cols { grid-template-columns: minmax(0, 1fr); } }
+
+.method-field { display: grid; max-width: 420px; margin-top: 8px; }
+.method-field .field-label { margin-bottom: 6px; }

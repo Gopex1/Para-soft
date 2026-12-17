@@ -1,0 +1,226 @@
+using System.Globalization;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+
+namespace ParallaxSignature;
+
+/// <summary>Ce que le panneau RESULTS du scanner de minage affiche pour un caillou.</summary>
+public sealed record RockMaterial(string Name, double Percent, int? Quality);
+public sealed record RockReading(int? Mass, double? Scu, bool ScuEstimated, List<RockMaterial> Materials);
+
+/// <summary>Lecture du panneau RESULTS (texte rendu par le lecteur de Windows).</summary>
+public static class RockParser
+{
+    // Le jeu barre ses zéros : le lecteur les prend souvent pour @, Ø, O ou 8.
+    private static string Clean(string s) => s.Replace('@', '0').Replace('Ø', '0').Replace('ø', '0').Replace('°', '0');
+
+    private static readonly Regex MassRe = new(@"MAS+\W*([0-9OoQ@]{1,6})", RegexOptions.IgnoreCase);
+    private static readonly Regex CompRe = new(@"COMP\W*([0-9][0-9.,]*)\s*([mk]?)\s*S\s*C\s*U", RegexOptions.IgnoreCase);
+    private static readonly Regex MatRe = new(@"([0-9][0-9.,]{0,6})[ \t]*%[ \t]*([A-Z][A-Z ()'\-]{2,40}?)[ \t]*([0-9]{1,4})?[ \t]*$", RegexOptions.IgnoreCase | RegexOptions.Multiline);
+
+    /// <summary>Volume (mSCU) par unité de masse, relevé en jeu (Corundum : 422,18 mSCU pour 242, 619,29 pour 355).</summary>
+    public const double MilliScuPerMass = 1.7445;
+
+    public static RockReading? Parse(IEnumerable<string> texts)
+    {
+        var masses = new List<int>();
+        var comps = new List<double>();
+        var mats = new Dictionary<string, List<(double Pct, int? Q)>>(StringComparer.OrdinalIgnoreCase);
+        foreach (var raw in texts)
+        {
+            var t = Clean(raw ?? "");
+            var m = MassRe.Match(t);
+            if (m.Success && int.TryParse(m.Groups[1].Value.Replace('O', '0').Replace('o', '0').Replace('Q', '0'), out var mass) && mass > 0) masses.Add(mass);
+            var c = CompRe.Match(t);
+            if (c.Success && Num(c.Groups[1].Value) is double comp && comp > 0)
+                comps.Add(c.Groups[2].Value.ToLowerInvariant() switch { "m" => comp / 1000, "k" => comp * 1000, _ => comp });
+            foreach (Match mm in MatRe.Matches(t))
+            {
+                var name = Regex.Replace(mm.Groups[2].Value.Trim(), @"\s+", " ").ToUpperInvariant();
+                if (name.StartsWith("COMP") || name.Length < 3) continue;
+                var list = mats.TryGetValue(name, out var l) ? l : mats[name] = new();
+                list.Add((PctToken(mm.Groups[1].Value), int.TryParse(mm.Groups[3].Value, out var q) ? q : null));
+            }
+        }
+        if (mats.Count == 0) return null;
+
+        // Pourcentage : on garde la valeur la plus fréquente pour chaque matériau
+        var materials = mats.Select(kv =>
+        {
+            var pcts = kv.Value.Select(x => x.Pct).Where(x => x >= 0).ToList();
+            var pct = pcts.Count == 0 ? -1 : pcts.GroupBy(x => Math.Round(x, 2)).OrderByDescending(g => g.Count()).First().Key;
+            var qual = kv.Value.Select(x => x.Q).Where(x => x is >= 0 and <= 1000).GroupBy(x => x).OrderByDescending(g => g.Count()).Select(g => g.Key).FirstOrDefault();
+            return new RockMaterial(kv.Key, pct, qual);
+        }).ToList();
+        materials = FixPercents(materials);
+
+        int? massV = masses.Count > 0 ? masses.GroupBy(x => x).OrderByDescending(g => g.Count()).First().Key : null;
+        double? scu = comps.Count > 0 ? comps.GroupBy(x => Math.Round(x, 4)).OrderByDescending(g => g.Count()).First().Key : null;
+        var estimated = false;
+        var fromMass = massV is int mv ? mv * MilliScuPerMass / 1000 : (double?)null;
+        // Volume illisible ou incohérent avec la masse : on l'estime depuis la masse
+        if (fromMass is double fm && (scu is not double sv || sv < fm * 0.5 || sv > fm * 2))
+        {
+            scu = fm;
+            estimated = true;
+        }
+        return new RockReading(massV, scu, estimated, materials);
+    }
+
+    private static double? Num(string s)
+    {
+        s = s.Trim().TrimEnd('.', ',');
+        // 1,234.56 ou 1 234,56 : le dernier séparateur suivi de 1-2 chiffres est la virgule décimale
+        var m = Regex.Match(s, @"^(.*?)[.,](\d{1,2})$");
+        var text = m.Success ? Regex.Replace(m.Groups[1].Value, "[.,]", "") + "." + m.Groups[2].Value : Regex.Replace(s, "[.,]", "");
+        return double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ? v : null;
+    }
+
+    private static double PctToken(string s) => Num(s) ?? -1;
+
+    /// <summary>
+    /// Les pourcentages font 100 au total. Un zéro barré lu « 8 » donne 180 % : on essaie de remplacer
+    /// des 8, 6 ou 9 par des 0 pour retomber sur un total de 100.
+    /// </summary>
+    private static List<RockMaterial> FixPercents(List<RockMaterial> mats)
+    {
+        if (mats.Count == 1) return new() { mats[0] with { Percent = 100 } };
+        var options = mats.Select(m => Variants(m.Percent)).ToList();
+        double bestGap = double.MaxValue; int bestChanges = int.MaxValue; double[]? best = null;
+        void Walk(int i, double sum, int changes, double[] pick)
+        {
+            if (i == options.Count)
+            {
+                var gap = Math.Abs(sum - 100);
+                if (gap < bestGap - 0.01 || (Math.Abs(gap - bestGap) <= 0.01 && changes < bestChanges)) { bestGap = gap; bestChanges = changes; best = (double[])pick.Clone(); }
+                return;
+            }
+            foreach (var (v, ch) in options[i]) { pick[i] = v; Walk(i + 1, sum + v, changes + ch, pick); }
+        }
+        if (options.Aggregate(1L, (a, o) => a * o.Count) <= 5000) Walk(0, 0, 0, new double[options.Count]);
+        if (best == null || bestGap > 2) return mats.Select(m => m with { Percent = Math.Clamp(m.Percent, 0, 100) }).ToList();
+        return mats.Select((m, i) => m with { Percent = best[i] }).ToList();
+    }
+
+    private static List<(double, int)> Variants(double pct)
+    {
+        var list = new List<(double, int)>();
+        if (pct < 0) { list.Add((0, 3)); return list; }
+        var s = pct.ToString("0.00", CultureInfo.InvariantCulture);
+        var idx = Enumerable.Range(0, s.Length).Where(i => s[i] is '8' or '6' or '9').ToList();
+        for (var mask = 0; mask < 1 << Math.Min(idx.Count, 5); mask++)
+        {
+            var chars = s.ToCharArray(); var n = 0;
+            for (var b = 0; b < Math.Min(idx.Count, 5); b++) if ((mask & 1 << b) != 0) { chars[idx[b]] = '0'; n++; }
+            var v = double.Parse(new string(chars), CultureInfo.InvariantCulture);
+            if (v <= 100) list.Add((v, n));
+        }
+        if (list.Count == 0) list.Add((Math.Min(pct, 100), 3));
+        return list;
+    }
+}
+
+/// <summary>Prix de revente du minerai raffiné (meilleur terminal), d'après les données du site (UEX).</summary>
+public sealed class PriceBook
+{
+    public sealed record Commodity(int Id, string Name, string? Code, bool IsRaw, int? Parent);
+    public sealed record Best(double Price, string Terminal, string? System);
+
+    private readonly List<Commodity> _commodities;
+    private readonly Dictionary<int, Best> _best;
+    public DateTime LoadedAt { get; } = DateTime.UtcNow;
+
+    private PriceBook(List<Commodity> c, Dictionary<int, Best> b) { _commodities = c; _best = b; }
+
+    public static async Task<PriceBook> LoadAsync()
+    {
+        using var comDoc = await SiteApi.GetAsync("/rest/v1/sc_commodities?select=id,name,code,is_raw,id_parent&limit=2000");
+        using var priceDoc = await SiteApi.GetAsync("/rest/v1/sc_prices?select=id_commodity,id_terminal,price_sell&price_sell=gt.0&limit=10000");
+        using var termDoc = await SiteApi.GetAsync("/rest/v1/sc_terminals?select=id,name,star_system_name&limit=5000");
+        var com = comDoc.RootElement; var prices = priceDoc.RootElement; var terms = termDoc.RootElement;
+        var commodities = new List<Commodity>();
+        foreach (var e in com.EnumerateArray())
+            commodities.Add(new Commodity(e.GetProperty("id").GetInt32(), e.GetProperty("name").GetString() ?? "",
+                e.TryGetProperty("code", out var code) && code.ValueKind == JsonValueKind.String ? code.GetString() : null,
+                e.TryGetProperty("is_raw", out var r) && r.ValueKind == JsonValueKind.True,
+                e.TryGetProperty("id_parent", out var p) && p.ValueKind == JsonValueKind.Number ? p.GetInt32() : null));
+        var terminals = new Dictionary<int, (string Name, string? System)>();
+        foreach (var e in terms.EnumerateArray())
+            terminals[e.GetProperty("id").GetInt32()] = (e.GetProperty("name").GetString() ?? "Terminal",
+                e.TryGetProperty("star_system_name", out var s) && s.ValueKind == JsonValueKind.String ? s.GetString() : null);
+        var best = new Dictionary<int, Best>();
+        foreach (var e in prices.EnumerateArray())
+        {
+            var id = e.GetProperty("id_commodity").GetInt32();
+            var price = e.GetProperty("price_sell").GetDouble();
+            if (best.TryGetValue(id, out var cur) && cur.Price >= price) continue;
+            var t = e.TryGetProperty("id_terminal", out var ti) && ti.ValueKind == JsonValueKind.Number && terminals.TryGetValue(ti.GetInt32(), out var tt) ? tt : ("Terminal", null);
+            best[id] = new Best(price, t.Item1, t.Item2);
+        }
+        return new PriceBook(commodities, best);
+    }
+
+    private static string Key(string s) => Regex.Replace(Regex.Replace(s.ToUpperInvariant(), @"\((RAW|ORE)\)", ""), "[^A-Z]", "");
+
+    /// <summary>Minerai raffiné correspondant au nom lu (« CORUNDUM (RAW) » → Corundum).</summary>
+    public Commodity? Refined(string ocrName)
+    {
+        var key = Key(ocrName);
+        if (key.Length < 3 || key.StartsWith("INERT")) return null;
+        var refined = _commodities.Where(c => !c.IsRaw && !Regex.IsMatch(c.Name, @"\((raw|ore)\)", RegexOptions.IgnoreCase)).ToList();
+        var exact = refined.FirstOrDefault(c => Key(c.Name) == key);
+        if (exact != null) return exact;
+        // Lecture imparfaite : nom le plus proche (au plus 2 lettres d'écart)
+        var near = refined.Select(c => (c, d: Distance(Key(c.Name), key))).Where(x => x.d <= Math.Max(1, key.Length / 5)).OrderBy(x => x.d).FirstOrDefault();
+        return near.c;
+    }
+
+    public Best? BestPrice(Commodity c) => _best.TryGetValue(c.Id, out var b) ? b : null;
+
+    private static int Distance(string a, string b)
+    {
+        var d = new int[a.Length + 1, b.Length + 1];
+        for (var i = 0; i <= a.Length; i++) d[i, 0] = i;
+        for (var j = 0; j <= b.Length; j++) d[0, j] = j;
+        for (var i = 1; i <= a.Length; i++)
+        for (var j = 1; j <= b.Length; j++)
+            d[i, j] = Math.Min(Math.Min(d[i - 1, j] + 1, d[i, j - 1] + 1), d[i - 1, j - 1] + (a[i - 1] == b[j - 1] ? 0 : 1));
+        return d[a.Length, b.Length];
+    }
+}
+
+/// <summary>Valeur du caillou une fois raffiné, ligne par ligne.</summary>
+public sealed record RockLine(string Name, int? Quality, double Scu, double? Value, string? Where);
+public sealed record RockValuation(RockReading Reading, List<RockLine> Lines, double Total, string Method, double YieldPct);
+
+public static class RockValuer
+{
+    /// <summary>Rendement de base selon la méthode, comme le calculateur du site (UEX ne donne pas de %).</summary>
+    public static readonly (string Name, double Yield)[] Methods =
+    {
+        ("Dinyx Solventation", 90), ("Ferron Exchange", 90), ("Pyrometric Chromalysis", 90),
+        ("Electrostarolysis", 75), ("Gaskin Process", 75), ("Thermonatic Deposition", 75),
+        ("Cormack", 60), ("Kazen Winnowing", 60), ("XCR Reaction", 60)
+    };
+
+    public static double YieldOf(string method) => Methods.FirstOrDefault(m => m.Name == method).Yield is var y and > 0 ? y : 90;
+
+    public static RockValuation Value(RockReading r, PriceBook prices, string method)
+    {
+        var yield = YieldOf(method);
+        var lines = new List<RockLine>();
+        double total = 0;
+        foreach (var m in r.Materials.OrderByDescending(x => x.Percent))
+        {
+            var scu = (r.Scu ?? 0) * m.Percent / 100;
+            var refined = prices.Refined(m.Name);
+            var best = refined != null ? prices.BestPrice(refined) : null;
+            double? value = best != null ? scu * yield / 100 * best.Price : null;
+            if (value is double v) total += v;
+            var name = refined?.Name ?? CultureInfo.GetCultureInfo("fr-FR").TextInfo.ToTitleCase(m.Name.ToLowerInvariant());
+            lines.Add(new RockLine(name, m.Quality, scu, value,
+                best != null ? $"{best.Terminal}{(best.System != null ? " · " + best.System : "")} · {best.Price.ToString("N0", CultureInfo.GetCultureInfo("fr-FR"))}/SCU" : null));
+        }
+        return new RockValuation(r, lines, total, method, yield);
+    }
+}

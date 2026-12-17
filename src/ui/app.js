@@ -22,7 +22,7 @@
     let settingsDirty = false;
     let oreSystem = '';
     let seenRefinery = 0;
-    const pending = { read: null, zone: null, refinery: null };
+    const pending = { read: null, zone: null, refinery: null, value: null, valueZone: null };
     let statsData = null;
     let statsPeriod = 'week';
 
@@ -43,6 +43,7 @@
         $$('[data-role="read-key"]').forEach((k) => { k.textContent = s.readLabel; });
         $$('[data-role="zone-key"]').forEach((k) => { k.textContent = s.zoneLabel; });
         $$('[data-role="refinery-key"]').forEach((k) => { k.textContent = s.refineryLabel; });
+        $$('[data-role="value-key"]').forEach((k) => { k.textContent = s.valueLabel; });
         $('[data-role="consent"]').hidden = s.shareStats === true || s.shareStats === false;
         $('[data-role="share-toggle"]').checked = s.shareStats === true;
         $('[data-role="side-keys"]').innerHTML = `<kbd>${esc(s.readLabel)}</kbd> lire · <kbd>${esc(s.zoneLabel)}</kbd> cibler`;
@@ -240,6 +241,18 @@
         pending.zone = { key: s.zoneKey, mods: s.zoneModifiers, label: s.zoneLabel };
         pending.refinery = { key: s.refineryKey, mods: s.refineryModifiers, label: s.refineryLabel };
         $('[data-key="refinery"]').value = s.refineryLabel;
+        pending.value = { key: s.valueKey, mods: s.valueModifiers, label: s.valueLabel };
+        pending.valueZone = { key: s.valueZoneKey, mods: s.valueZoneModifiers, label: s.valueZoneLabel };
+        $('[data-key="value"]').value = s.valueLabel;
+        $('[data-key="valueZone"]').value = s.valueZoneLabel;
+        $('[data-role="value-auto"]').checked = s.valueAuto;
+        $('[data-role="refine-method"]').innerHTML = (state.refineMethods || []).map((m) =>
+            `<option value="${esc(m.name)}"${m.name === s.refineMethod ? ' selected' : ''}>${esc(m.name)} (rendement ≈ ${m.yieldPct} %)</option>`).join('');
+        const rz = state.resultZones || [];
+        $('[data-role="result-zones"]').textContent = rz.length
+            ? `Panneau ciblé pour : ${rz.join(', ')}. Le panneau n’est pas au même endroit dans chaque vaisseau : ciblez-le une fois par vaisseau.`
+            : `Pas encore ciblé : scannez un caillou en jeu, puis appuyez sur ${s.valueZoneLabel} et entourez le panneau RESULTS.`;
+        $('[data-role="clear-result-zones"]').hidden = !rz.length;
         $('[data-key="read"]').value = s.readLabel;
         $('[data-key="zone"]').value = s.zoneLabel;
         $$('[data-role="position"] button').forEach((b) => b.classList.toggle('is-on', b.dataset.value === s.overlayPosition));
@@ -275,14 +288,16 @@
     });
     $('[data-role="seconds"]').addEventListener('input', (e) => { $('[data-role="seconds-label"]').textContent = `${e.target.value} s`; settingsDirty = true; });
     $('[data-role="start-minimized"]').addEventListener('change', () => { settingsDirty = true; });
+    $('[data-role="value-auto"]').addEventListener('change', (e) => send('saveSettings', { valueAuto: e.target.checked }));
+    $('[data-role="refine-method"]').addEventListener('change', (e) => send('saveSettings', { refineMethod: e.target.value }));
     // Le mode diagnostic s'applique tout de suite (sans « Enregistrer »)
     $('[data-role="diagnostic"]').addEventListener('change', (e) => send('setDiagnostic', { on: e.target.checked }));
 
     $('[data-role="settings"]').addEventListener('submit', (e) => {
         e.preventDefault();
-        const keys = [pending.read, pending.zone, pending.refinery].map((k) => `${k.key}:${k.mods}`);
+        const keys = [pending.read, pending.zone, pending.refinery, pending.value, pending.valueZone].map((k) => `${k.key}:${k.mods}`);
         if (new Set(keys).size < keys.length) {
-            toast('Les trois touches doivent être différentes.', 'error');
+            toast('Chaque action doit avoir sa propre touche.', 'error');
             return;
         }
         settingsDirty = false;
@@ -290,6 +305,8 @@
             readKey: pending.read.key, readModifiers: pending.read.mods,
             zoneKey: pending.zone.key, zoneModifiers: pending.zone.mods,
             refineryKey: pending.refinery.key, refineryModifiers: pending.refinery.mods,
+            valueKey: pending.value.key, valueModifiers: pending.value.mods,
+            valueZoneKey: pending.valueZone.key, valueZoneModifiers: pending.valueZone.mods,
             overlayPosition: $('[data-role="position"] .is-on')?.dataset.value || 'top',
             overlaySeconds: Number($('[data-role="seconds"]').value),
             startMinimized: $('[data-role="start-minimized"]').checked,
@@ -311,6 +328,8 @@
         'open-site': () => send('openUrl', { url: 'https://parallax-solutions.org/espace/minage.html' }),
         'check-update': () => send('checkUpdate'),
         'read-refinery': () => send('readRefinery'),
+        'target-results': () => send('targetResults'),
+        'clear-result-zones': () => send('clearResultZones'),
         'close-modal': () => { $$('.modal-back').forEach((m) => { m.hidden = true; }); },
         'share-on': () => send('setShareStats', { on: true }),
         'share-off': () => send('setShareStats', { on: false }),

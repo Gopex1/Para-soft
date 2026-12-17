@@ -40,6 +40,13 @@ public sealed class Settings
     public int ZoneModifiers { get; set; } = HotkeyWindow.MOD_CONTROL;
     public int RefineryKey { get; set; } = (int)Keys.F10;
     public int RefineryModifiers { get; set; } = HotkeyWindow.MOD_CONTROL;
+    public int ValueKey { get; set; } = (int)Keys.F11;
+    public int ValueModifiers { get; set; } = HotkeyWindow.MOD_CONTROL;
+    public int ValueZoneKey { get; set; } = (int)Keys.F11;
+    public int ValueZoneModifiers { get; set; } = HotkeyWindow.MOD_CONTROL | HotkeyWindow.MOD_SHIFT;
+    public bool ValueAuto { get; set; } = true;                        // lecture auto du panneau RESULTS
+    public string RefineMethod { get; set; } = "Dinyx Solventation";
+    public List<ShipZone> ResultZones { get; set; } = new();          // panneau RESULTS, une zone par vaisseau
     public ZoneRect? Zone { get; set; }                    // ancienne zone unique (reprise dans Zones)
     public List<ShipZone> Zones { get; set; } = new();
     public const int MaxZones = 8;
@@ -66,6 +73,8 @@ public sealed class Settings
             {
                 var s = JsonSerializer.Deserialize<Settings>(File.ReadAllText(FilePath)) ?? new Settings();
                 s.Zones ??= new();
+                s.ResultZones ??= new();
+                s.RefineMethod ??= "Dinyx Solventation";
                 if (s.Zone != null && s.Zones.Count == 0) s.Zones.Add(new ShipZone { Zone = s.Zone });
                 s.Zone = null;
                 return s;

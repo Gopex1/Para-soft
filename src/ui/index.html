@@ -105,6 +105,7 @@
                     <span class="status-label">Touches en jeu</span>
                     <strong class="status-value"><kbd data-role="read-key">F9</kbd> lire</strong>
                     <span class="status-sub"><kbd data-role="zone-key">Ctrl + F9</kbd> cibler la zone</span>
+                    <span class="status-sub"><kbd data-role="value-key">Ctrl + F11</kbd> valeur du caillou</span>
                 </article>
                 <article class="status-card">
                     <span class="status-label">Données du jeu</span>
@@ -274,6 +275,35 @@
                             <span class="field-label">Lire l’écran de raffinage</span>
                             <input class="input key-input" type="text" readonly data-key="refinery">
                         </label>
+                        <label class="field">
+                            <span class="field-label">Valeur du caillou</span>
+                            <input class="input key-input" type="text" readonly data-key="value">
+                        </label>
+                        <label class="field">
+                            <span class="field-label">Cibler le panneau RESULTS</span>
+                            <input class="input key-input" type="text" readonly data-key="valueZone">
+                        </label>
+                    </div>
+                </article>
+
+                <article class="panel">
+                    <h2 class="panel-title">Valeur des cailloux</h2>
+                    <p class="hint">Quand vous scannez un caillou, le programme lit le panneau RESULTS du jeu et affiche à côté ce que rapporte le caillou une fois raffiné, au meilleur prix de revente (données UEX). Ces réglages s’appliquent tout de suite.</p>
+                    <label class="switch-row">
+                        <span>
+                            <strong>Lecture automatique</strong>
+                            <small>Toutes les 1,5 s, seulement quand le jeu est au premier plan et que le panneau a changé. Sinon, utilisez la touche.</small>
+                        </span>
+                        <input type="checkbox" class="switch" data-role="value-auto">
+                    </label>
+                    <label class="field method-field">
+                        <span class="field-label">Méthode de raffinage pour le calcul</span>
+                        <select class="input" data-role="refine-method"></select>
+                    </label>
+                    <p class="hint" data-role="result-zones"></p>
+                    <div class="row-actions">
+                        <button class="btn btn-ghost btn-small" type="button" data-action="target-results">Cibler le panneau RESULTS (dans 3 s)</button>
+                        <button class="link-btn" type="button" data-action="clear-result-zones" data-role="clear-result-zones" hidden>Tout effacer</button>
                     </div>
                 </article>
 

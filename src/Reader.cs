@@ -58,6 +58,54 @@ public static partial class Reader
         return texts;
     }
 
+    /// <summary>
+    /// Lit le texte d'un panneau (ex. RESULTS du scanner de minage). quick = 2 lectures (lecture auto),
+    /// sinon 4 (touche). Renvoie aussi une empreinte de l'image pour ne pas relire un panneau inchangé.
+    /// </summary>
+    public static async Task<(List<string>? Texts, long Hash)> ReadPanelAsync(Rectangle zone, bool quick, long skipIfHash = 0)
+    {
+        var engine = Engine ?? throw new InvalidOperationException(
+            "Le lecteur de texte de Windows n’est pas disponible. Ajoutez la langue « English (United States) » dans Paramètres Windows > Heure et langue.");
+        using var shot = Capture(zone);
+        var hash = Fingerprint(shot);
+        if (skipIfHash != 0 && hash == skipIfHash) return (null, hash);   // image inchangée : pas de lecture
+        if (!quick) Diagnostic.Save(shot);
+        var max = (int)OcrEngine.MaxImageDimension;
+        var factor = Math.Min(3.0, (max - 16) / (double)Math.Max(shot.Width, shot.Height));
+        using var big = Upscale(shot, factor);
+        var lum = Measure(big, Feature.Luminance);
+        var texts = new List<string>();
+        using (var inv = Gray(lum, big.Width, big.Height, invert: true))
+            texts.Add(await RecognizeLinesAsync(engine, inv));
+        texts.Add(await RecognizeLinesAsync(engine, big));
+        if (!quick)
+        {
+            using (var bin = Binarize(lum, big.Width, big.Height, 120)) texts.Add(await RecognizeLinesAsync(engine, bin));
+            var white = Measure(big, Feature.White);
+            using (var w = Gray(white, big.Width, big.Height, invert: true)) texts.Add(await RecognizeLinesAsync(engine, w));
+        }
+        return (texts, hash);
+    }
+
+    /// <summary>Empreinte grossière (image réduite à 16 × 16 niveaux de gris).</summary>
+    private static long Fingerprint(Bitmap bmp)
+    {
+        using var small = new Bitmap(16, 16, PixelFormat.Format32bppArgb);
+        using (var g = Graphics.FromImage(small))
+        {
+            g.InterpolationMode = InterpolationMode.Bilinear;
+            g.DrawImage(bmp, 0, 0, 16, 16);
+        }
+        long h = 17;
+        for (var y = 0; y < 16; y++)
+        for (var x = 0; x < 16; x++)
+        {
+            var c = small.GetPixel(x, y);
+            h = h * 31 + ((c.R + c.G + c.B) / 3 >> 4);   // 16 niveaux : ignore le léger scintillement
+        }
+        return h;
+    }
+
     private static Bitmap Gray(byte[] values, int w, int h, bool invert)
     {
         var bmp = new Bitmap(w, h, PixelFormat.Format32bppArgb);
