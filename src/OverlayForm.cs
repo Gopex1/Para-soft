@@ -13,6 +13,10 @@ public sealed class OverlayForm : Form
     private const uint SWP_NOSIZE = 0x1, SWP_NOMOVE = 0x2, SWP_NOACTIVATE = 0x10, SWP_SHOWWINDOW = 0x40;
 
     [DllImport("user32.dll")]
+    private static extern bool SetWindowDisplayAffinity(IntPtr hWnd, uint affinity);
+    private const uint WDA_EXCLUDEFROMCAPTURE = 0x11;
+
+    [DllImport("user32.dll")]
     private static extern bool SetWindowPos(IntPtr hWnd, IntPtr after, int x, int y, int cx, int cy, uint flags);
 
     private static readonly Color Background = Color.FromArgb(14, 15, 18);
@@ -26,7 +30,14 @@ public sealed class OverlayForm : Form
     private readonly Font _title = new("Segoe UI Semibold", 20f, FontStyle.Bold);
     private readonly Font _body = new("Segoe UI", 11.5f);
     private readonly Font _small = new("Segoe UI", 9.5f);
+    private readonly Font _bodyBold = new("Segoe UI Semibold", 14f, FontStyle.Bold);
     private Color _bar = Accent;
+
+    // Animation « analyse en cours » pendant la lecture
+    private readonly System.Windows.Forms.Timer _anim = new() { Interval = 30 };
+    private readonly System.Diagnostics.Stopwatch _clock = new();
+    private bool _working;
+    private string _workTitle = "", _workSub = "";
 
     public OverlayForm()
     {
@@ -37,7 +48,57 @@ public sealed class OverlayForm : Form
         BackColor = Background;
         Opacity = 0.93;
         DoubleBuffered = true;
-        _hide.Tick += (_, _) => { _hide.Stop(); Hide(); };
+        _hide.Tick += (_, _) => { _hide.Stop(); StopWorking(); Hide(); };
+        _anim.Tick += (_, _) => Invalidate();
+    }
+
+    /// <summary>Le bandeau n'apparaît jamais dans les captures d'écran : il ne gêne pas la lecture.</summary>
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        try { SetWindowDisplayAffinity(Handle, WDA_EXCLUDEFROMCAPTURE); } catch { /* Windows trop ancien */ }
+    }
+
+    /// <summary>Animation affichée dès l'appui sur la touche, jusqu'au résultat.</summary>
+    public void ShowWorking(string title, string subtitle, Settings settings)
+    {
+        _hide.Stop();
+        _lines.Clear();
+        _working = true;
+        _workTitle = title;
+        _workSub = subtitle;
+        _bar = Accent;
+        const int w = 420, h = 92;
+        var screen = GameScreen.Bounds();
+        Bounds = new Rectangle(screen.X + (screen.Width - w) / 2, OverlayY(screen, h, settings), w, h);
+        _clock.Restart();
+        _anim.Start();
+        Invalidate();
+        if (!Visible) Show();
+        SetWindowPos(Handle, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+        // Sécurité : jamais plus de 20 s
+        _hide.Interval = 20000;
+        _hide.Start();
+    }
+
+    private void StopWorking()
+    {
+        _working = false;
+        _anim.Stop();
+        _clock.Stop();
+    }
+
+    private static int OverlayY(Rectangle screen, int h, Settings settings) => settings.OverlayPosition switch
+    {
+        "middle" => screen.Y + (int)(screen.Height * 0.58),
+        "bottom" => screen.Bottom - h - (int)(screen.Height * 0.16),
+        _ => screen.Y + (int)(screen.Height * 0.08)
+    };
+
+    public new void Hide()
+    {
+        StopWorking();
+        base.Hide();
     }
 
     protected override bool ShowWithoutActivation => true;
@@ -56,6 +117,7 @@ public sealed class OverlayForm : Form
 
     public void ShowMessage(string title, IEnumerable<string>? lines, string? note, ResultKind kind, Settings settings)
     {
+        StopWorking();
         _lines.Clear();
         _bar = kind switch { ResultKind.Good => Good, ResultKind.Warn => Warn, _ => Accent };
         _lines.Add((title, _title, Color.White));
@@ -77,13 +139,7 @@ public sealed class OverlayForm : Form
         var h = (int)height + 14;
 
         var screen = GameScreen.Bounds();
-        var y = settings.OverlayPosition switch
-        {
-            "middle" => screen.Y + (int)(screen.Height * 0.58),
-            "bottom" => screen.Bottom - h - (int)(screen.Height * 0.16),
-            _ => screen.Y + (int)(screen.Height * 0.08)
-        };
-        Bounds = new Rectangle(screen.X + (screen.Width - w) / 2, y, w, h);
+        Bounds = new Rectangle(screen.X + (screen.Width - w) / 2, OverlayY(screen, h, settings), w, h);
 
         Invalidate();
         if (!Visible) Show();
@@ -97,6 +153,7 @@ public sealed class OverlayForm : Form
     {
         var g = e.Graphics;
         g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
+        if (_working) { PaintWorking(g); return; }
         using (var bar = new SolidBrush(_bar)) g.FillRectangle(bar, 0, 0, 5, Height);
         using (var border = new Pen(Color.FromArgb(60, 255, 255, 255))) g.DrawRectangle(border, 0, 0, Width - 1, Height - 1);
         float y = 10;
@@ -108,10 +165,59 @@ public sealed class OverlayForm : Form
         }
     }
 
+    /// <summary>Radar qui tourne, points qui défilent, barre de balayage.</summary>
+    private void PaintWorking(Graphics g)
+    {
+        var t = _clock.Elapsed.TotalSeconds;
+        g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+
+        // Barre gauche qui pulse
+        var pulse = (int)(150 + 105 * (0.5 + 0.5 * Math.Sin(t * 6)));
+        using (var bar = new SolidBrush(Color.FromArgb(pulse, Accent))) g.FillRectangle(bar, 0, 0, 5, Height);
+        using (var border = new Pen(Color.FromArgb(60, 255, 255, 255))) g.DrawRectangle(border, 0, 0, Width - 1, Height - 1);
+
+        // Radar : cercles + faisceau qui tourne
+        var c = new PointF(52, Height / 2f - 4);
+        const float r = 24;
+        using (var ring = new Pen(Color.FromArgb(70, Accent), 1.2f))
+        {
+            g.DrawEllipse(ring, c.X - r, c.Y - r, 2 * r, 2 * r);
+            g.DrawEllipse(ring, c.X - r * 0.55f, c.Y - r * 0.55f, r * 1.1f, r * 1.1f);
+        }
+        var angle = (float)(t * 300 % 360);
+        for (var i = 0; i < 12; i++)
+        {
+            using var sweep = new SolidBrush(Color.FromArgb(150 - i * 12, Accent));
+            g.FillPie(sweep, c.X - r, c.Y - r, 2 * r, 2 * r, angle - (i + 1) * 5, 5);
+        }
+        using (var dot = new SolidBrush(Color.White)) g.FillEllipse(dot, c.X - 2.5f, c.Y - 2.5f, 5, 5);
+
+        // Textes
+        var dots = new string('.', 1 + (int)(t * 3) % 3);
+        using (var white = new SolidBrush(Color.White)) g.DrawString(_workTitle + dots, _bodyBold, white, 92, 16);
+        using (var muted = new SolidBrush(Muted)) g.DrawString(_workSub, _small, muted, 93, 42);
+
+        // Barre de balayage (aller-retour)
+        var trackX = 93f; var trackW = Width - trackX - 22; var trackY = Height - 18f;
+        using (var track = new SolidBrush(Color.FromArgb(40, 255, 255, 255))) g.FillRectangle(track, trackX, trackY, trackW, 3);
+        var p = (float)(0.5 - 0.5 * Math.Cos(t * 2.6));
+        var segW = trackW * 0.28f;
+        var segX = trackX + p * (trackW - segW);
+        using (var seg = new System.Drawing.Drawing2D.LinearGradientBrush(new RectangleF(segX - 1, trackY, segW + 2, 3),
+                   Color.FromArgb(0, Accent), Accent, 0f))
+        {
+            var blend = new System.Drawing.Drawing2D.Blend { Factors = new[] { 0f, 1f, 0f }, Positions = new[] { 0f, 0.5f, 1f } };
+            seg.Blend = blend;
+            g.FillRectangle(seg, segX, trackY, segW, 3);
+        }
+    }
+
     protected override void Dispose(bool disposing)
     {
         if (disposing)
         {
+            _anim.Dispose();
+            _bodyBold.Dispose();
             _hide.Dispose();
             _title.Dispose();
             _body.Dispose();

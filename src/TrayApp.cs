@@ -448,6 +448,7 @@ public sealed class TrayApp : ApplicationContext
         try
         {
             await CountdownAsync(countdown, "Lecture");
+            _overlay.ShowWorking("Analyse de la signature", "Touche reçue · lecture de l’écran en cours", _settings);
             var screen = GameScreen.Bounds();
             // Chaque cockpit affiche la signature à un endroit différent : on essaie d'abord la zone
             // du vaisseau actuel (d'après le journal du jeu), puis les autres zones enregistrées.
@@ -591,7 +592,7 @@ public sealed class TrayApp : ApplicationContext
         try
         {
             await CountdownAsync(countdown, "Lecture de l’écran de raffinage");
-            _overlay.ShowMessage("Lecture de l’écran de raffinage…", new[] { "Gardez l’écran de l’ordre affiché un instant." }, null, ResultKind.Info, _settings);
+            _overlay.ShowWorking("Analyse de l’ordre de raffinage", "Gardez l’écran de l’ordre affiché un instant", _settings);
             var screen = GameScreen.Bounds();
             var texts = await Reader.ReadScreenTextsAsync(screen);
             await EnsureRefineryDataAsync();
