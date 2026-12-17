@@ -2,9 +2,9 @@ namespace ParallaxSignature;
 
 public sealed record OreMatch(OreSignature Ore, int Rocks, bool InSystem, int? Expected = null);
 public sealed record SharedMatch(string Type, int Signature, int Rocks, string[] Ores, bool InSystem);
-public sealed record Decoded(int Value, List<OreMatch> Exact, List<OreMatch> Near, List<SharedMatch> Shared)
+public sealed record Decoded(int Value, List<OreMatch> Exact, List<OreMatch> Near, List<SharedMatch> Shared, int? Debris = null)
 {
-    public bool Plausible => Exact.Count > 0 || Shared.Count > 0;
+    public bool Plausible => Exact.Count > 0 || Shared.Count > 0 || Debris != null;
 }
 
 /// <summary>
@@ -17,6 +17,8 @@ public static class Decoder
     private const int MaxRocks = 40;
     private const int NearMaxRocks = 15;
     private const double NearTolerance = 0.005;
+    /// <summary>Signature d'un débris de récupération (salvage) : tous les multiples de 2 000.</summary>
+    public const int DebrisSignature = 2000;
 
     public static Decoded Decode(int value, IReadOnlyList<OreSignature> table, string starSystem)
     {
@@ -60,6 +62,8 @@ public static class Decoder
         }
 
         exact = exact.OrderByDescending(m => m.InSystem).ThenBy(m => m.Rocks).ThenBy(m => m.Ore.Name).ToList();
-        return new Decoded(value, exact, near, shared);
+        int? debris = value % DebrisSignature == 0 && value / DebrisSignature is >= 1 and <= MaxRocks ? value / DebrisSignature : null;
+        if (debris != null) near.Clear();
+        return new Decoded(value, exact, near, shared, debris);
     }
 }

@@ -179,8 +179,9 @@
         $('[data-role="ore-systems"]').innerHTML = systems.map((x) =>
             `<button class="chip${oreSystem === x ? ' is-on' : ''}" type="button" data-ore-system="${esc(x)}">${esc(x || 'Tous')}</button>`).join('');
         const q = $('[data-role="ore-search"]').value.trim().toLowerCase();
-        const ores = state.data.ores.filter((o) =>
-            (!q || o.name.toLowerCase().includes(q)) && (!oreSystem || (o.systems || []).includes(oreSystem)));
+        const debris = { name: 'Débris (salvage)', systems: ['Tous'], signature: 2000 };
+        const ores = [...state.data.ores, debris].filter((o) =>
+            (!q || o.name.toLowerCase().includes(q)) && (!oreSystem || o === debris || (o.systems || []).includes(oreSystem)));
         $('[data-role="ores"]').innerHTML = ores.length
             ? ores.map((o) => `<tr>
                     <td class="name">${esc(o.name)}</td>

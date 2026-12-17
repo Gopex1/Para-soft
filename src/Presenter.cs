@@ -34,6 +34,24 @@ public static class Presenter
         var d = Decoder.Decode(v, SignatureData.Current, starSystem);
         var read = $"lu : {N(v)}";
 
+        // Débris de récupération (salvage) : tous les multiples de 2 000
+        if (d.Debris is int pieces)
+        {
+            var lines = new List<string> { $"{N(Decoder.DebrisSignature)} par débris · {read}" };
+            foreach (var o in d.Exact.Take(2))
+                lines.Add($"ou {o.Rocks} × {o.Ore.Name} (rochers)");
+            foreach (var s in d.Shared.Take(1))
+                lines.Add($"ou {(s.Type == "hand" ? "à pied" : "en véhicule")} : {s.Rocks} rocher{(s.Rocks > 1 ? "s" : "")}");
+            foreach (var a in alternatives ?? Array.Empty<int>())
+            {
+                var da = Decoder.Decode(a, SignatureData.Current, starSystem);
+                if (da.Exact.Count > 0) lines.Add($"ou {da.Exact[0].Rocks} × {da.Exact[0].Ore.Name} ({N(a)})");
+            }
+            var note = alternatives is { Length: > 0 } || raw is int ? $"Chiffres peu lisibles{(raw is int rd ? $" (lu {N(rd)})" : "")} : vérifiez le nombre." : unsure;
+            return new ResultView(T($"{pieces} débris (salvage)"), lines, note,
+                note == null ? ResultKind.Good : ResultKind.Warn, v, "Débris", pieces, now, source);
+        }
+
         // Chiffres peu lisibles : plusieurs minerais possibles
         if (alternatives is { Length: > 0 } && d.Exact.Count > 0)
         {
@@ -42,7 +60,8 @@ public static class Presenter
             foreach (var a in alternatives)
             {
                 var da = Decoder.Decode(a, SignatureData.Current, starSystem);
-                if (da.Exact.Count > 0) lines.Add($"ou {da.Exact[0].Rocks} × {da.Exact[0].Ore.Name} ({N(a)})");
+                if (da.Debris is int dp) lines.Add($"ou {dp} débris de salvage ({N(a)})");
+                else if (da.Exact.Count > 0) lines.Add($"ou {da.Exact[0].Rocks} × {da.Exact[0].Ore.Name} ({N(a)})");
             }
             return new ResultView(T($"{m0.Rocks} × {m0.Ore.Name} ?"), lines,
                 $"Chiffres peu lisibles{(raw is int r0 ? $" (lu {N(r0)})" : "")} : regardez le nombre à l’écran pour choisir.",

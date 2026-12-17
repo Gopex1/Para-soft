@@ -222,7 +222,7 @@ public static partial class Reader
         var len = strs.GroupBy(s => s.Length).OrderByDescending(g => g.Count()).ThenByDescending(g => g.Key).First().Key;
         var same = strs.Where(s => s.Length == len).ToList();
 
-        var dict = SignatureData.Current.Select(o => o.Signature).Where(s => s > 0).Distinct()
+        var dict = SignatureData.Current.Select(o => o.Signature).Append(Decoder.DebrisSignature).Where(s => s > 0).Distinct()
             .SelectMany(s => Enumerable.Range(1, 80).Select(r => s * r))
             .Where(v => v.ToString().Length == len && plausible(v)).Distinct();
         var scored = dict.Select(v =>
