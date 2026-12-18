@@ -134,10 +134,10 @@ public sealed class PriceBook
 
     public static async Task<PriceBook> LoadAsync()
     {
-        using var comDoc = await SiteApi.GetAsync("/rest/v1/sc_commodities?select=id,name,code,is_raw,id_parent,image_url,custom_image_url&limit=2000");
-        using var priceDoc = await SiteApi.GetAsync("/rest/v1/sc_prices?select=id_commodity,id_terminal,price_sell&price_sell=gt.0&limit=10000");
-        using var termDoc = await SiteApi.GetAsync("/rest/v1/sc_terminals?select=id,name,star_system_name&limit=5000");
-        var com = comDoc.RootElement; var prices = priceDoc.RootElement; var terms = termDoc.RootElement;
+        using var comDoc = await SiteApi.GetAsync("sc_commodities?select=id,name,code,is_raw,id_parent,image_url,custom_image_url&limit=2000");
+        // Meilleur prix par ressource, calculé par le site (une ligne par ressource)
+        using var priceDoc = await SiteApi.RpcAsync("best_sell_prices", new { });
+        var com = comDoc.RootElement; var prices = priceDoc.RootElement;
         var commodities = new List<Commodity>();
         foreach (var e in com.EnumerateArray())
             commodities.Add(new Commodity(e.GetProperty("id").GetInt32(), e.GetProperty("name").GetString() ?? "",
@@ -145,18 +145,12 @@ public sealed class PriceBook
                 e.TryGetProperty("is_raw", out var r) && r.ValueKind == JsonValueKind.True,
                 e.TryGetProperty("id_parent", out var p) && p.ValueKind == JsonValueKind.Number ? p.GetInt32() : null,
                 Str(e, "custom_image_url") ?? Str(e, "image_url")));
-        var terminals = new Dictionary<int, (string Name, string? System)>();
-        foreach (var e in terms.EnumerateArray())
-            terminals[e.GetProperty("id").GetInt32()] = (e.GetProperty("name").GetString() ?? "Terminal",
-                e.TryGetProperty("star_system_name", out var s) && s.ValueKind == JsonValueKind.String ? s.GetString() : null);
         var best = new Dictionary<int, Best>();
         foreach (var e in prices.EnumerateArray())
         {
-            var id = e.GetProperty("id_commodity").GetInt32();
-            var price = e.GetProperty("price_sell").GetDouble();
-            if (best.TryGetValue(id, out var cur) && cur.Price >= price) continue;
-            var t = e.TryGetProperty("id_terminal", out var ti) && ti.ValueKind == JsonValueKind.Number && terminals.TryGetValue(ti.GetInt32(), out var tt) ? tt : ("Terminal", null);
-            best[id] = new Best(price, t.Item1, t.Item2);
+            if (e.GetProperty("id_commodity").ValueKind != JsonValueKind.Number) continue;
+            best[e.GetProperty("id_commodity").GetInt32()] = new Best(e.GetProperty("price").GetDouble(),
+                Str(e, "terminal") ?? "Terminal", Str(e, "star_system"));
         }
         return new PriceBook(commodities, best);
     }

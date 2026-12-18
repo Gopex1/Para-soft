@@ -662,7 +662,7 @@ public sealed class TrayApp : ApplicationContext
     private async Task<PriceBook?> PricesAsync()
     {
         if (_prices != null && DateTime.UtcNow - _prices.LoadedAt < TimeSpan.FromHours(1)) return _prices;
-        try { _prices = await PriceBook.LoadAsync(); _prices.Preload(); }
+        try { _prices = await PriceBook.LoadAsync(); _prices.Preload(); Diagnostic.Log("Prix et images chargés"); }
         catch (Exception ex) { Diagnostic.Log("Prix indisponibles : " + ex.Message); }
         return _prices;
     }

@@ -150,12 +150,35 @@ public static partial class Reader
     }
 
     /// <summary>Copie d'une partie de l'écran (en mémoire uniquement).</summary>
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool SetWindowDisplayAffinity(IntPtr hWnd, uint affinity);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr hWnd);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool IsIconic(IntPtr hWnd);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr hWnd, out RECT rect);
+    private struct RECT { public int Left, Top, Right, Bottom; }
+
+    /// <summary>
+    /// Capture d'une partie de l'écran. Si la fenêtre du programme est ouverte par-dessus cette partie,
+    /// elle est rendue « transparente » pour la capture le temps de la prise : on lit le jeu derrière,
+    /// pas le programme. La fenêtre reste visible pour le joueur.
+    /// </summary>
     public static Bitmap Capture(Rectangle r)
     {
-        var bmp = new Bitmap(Math.Max(1, r.Width), Math.Max(1, r.Height), PixelFormat.Format32bppArgb);
-        using var g = Graphics.FromImage(bmp);
-        g.CopyFromScreen(r.X, r.Y, 0, 0, r.Size, CopyPixelOperation.SourceCopy);
-        return bmp;
+        var main = GameScreen.MainWindowHandle;
+        var hide = main != IntPtr.Zero && IsWindowVisible(main) && !IsIconic(main)
+                   && GetWindowRect(main, out var wr) && Rectangle.FromLTRB(wr.Left, wr.Top, wr.Right, wr.Bottom).IntersectsWith(r)
+                   && SetWindowDisplayAffinity(main, 0x11);
+        try
+        {
+            if (hide) Thread.Sleep(60);   // le temps que Windows applique le réglage à l'image affichée
+            var bmp = new Bitmap(Math.Max(1, r.Width), Math.Max(1, r.Height), PixelFormat.Format32bppArgb);
+            using var g = Graphics.FromImage(bmp);
+            g.CopyFromScreen(r.X, r.Y, 0, 0, r.Size, CopyPixelOperation.SourceCopy);
+            return bmp;
+        }
+        finally
+        {
+            if (hide) SetWindowDisplayAffinity(main, 0);
+        }
     }
 
     public static async Task<ReadResult> ReadScreenAsync(Rectangle zone, bool diagnostic, Func<int, bool>? plausible = null)
