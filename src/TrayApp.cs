@@ -23,6 +23,18 @@ public sealed class TrayApp : ApplicationContext
     };
     private readonly OverlayForm _overlay = new();
     private readonly ValuePanelForm _valuePanel = new();
+    // Télémétrie officielle du jeu
+    private readonly TelemetryClient _telemetry = new();
+    private readonly TelemetryPanelForm _telPanel = new();
+    private readonly TelemetryAlerts _alerts = new();
+    private readonly System.Windows.Forms.Timer _telTimer = new() { Interval = 250 };
+    private readonly System.Windows.Forms.Timer _raidTimer = new() { Interval = 15000 };
+    private int _telUiTick;
+    private List<string> _telFailed = new();
+    private List<string> _raidActive = new();
+    private string? _raidLastSent;
+    private DateTime _raidLastAt, _raidPauseUntil;
+    private bool _raidBusy;
     private readonly System.Windows.Forms.Timer _valueTimer = new() { Interval = 1500 };
     private PriceBook? _prices;
     private readonly System.Windows.Forms.Timer _elevationTimer = new() { Interval = 10000 };
@@ -120,6 +132,19 @@ public sealed class TrayApp : ApplicationContext
         _statsTimer.Start();
         _valueTimer.Tick += (_, _) => _ = AutoValueTickAsync();
         _valueTimer.Start();
+
+        // Télémétrie officielle du jeu (si activée)
+        _ = _telPanel.Handle;
+        _telemetry.StatusChanged += () =>
+        {
+            try { _window.BeginInvoke(new Action(() => { if (_telemetry.Status != TelemetryStatus.Connected) _alerts.Reset(); PushState(); })); }
+            catch { /* fenêtre fermée */ }
+        };
+        if (_settings.TelemetryEnabled) StartTelemetry();
+        _telTimer.Tick += (_, _) => TelemetryTick();
+        _telTimer.Start();
+        _raidTimer.Tick += (_, _) => _ = RaidShareTickAsync(false);
+        _raidTimer.Start();
 
         _ = RefreshDataAsync(false);
         _refresh.Tick += (_, _) => _ = RefreshDataAsync(false);
@@ -261,7 +286,8 @@ public sealed class TrayApp : ApplicationContext
             resultZones = _settings.ResultZones.OrderByDescending(z => z.LastUsed).Select(z => z.Ship == "" ? "Vaisseau non identifié" : z.Ship).ToArray(),
             refineMethods = RockValuer.Methods.Select(m => new { name = m.Name, yieldPct = m.Yield }).ToArray(),
             zones = _settings.Zones.OrderByDescending(z => z.LastUsed).Select(z => z.Ship == "" ? "Vaisseau non identifié" : z.Ship).ToArray(),
-            currentShip = _log.CurrentShip,
+            currentShip = CurrentShip(),
+            telemetry = TelemetryState(),
             ocr = Reader.Available,
             data = new
             {
@@ -396,6 +422,19 @@ public sealed class TrayApp : ApplicationContext
                     }
                 }
                 PushState();
+                break;
+            case "setTelemetry":
+                SetTelemetry(m.TryGetProperty("key", out var tk) ? tk.GetString() ?? "" : "", m.TryGetProperty("on", out var tOn) && tOn.ValueKind == JsonValueKind.True);
+                break;
+            case "openGameFolder":
+                {
+                    var folder = m.TryGetProperty("path", out var gp) ? gp.GetString() : null;
+                    if (folder != null && TelemetrySetup.ChannelFolders(LogWatcher.FindGameLog(_settings.GameLogPath) ?? _settings.GameLogPath).Contains(folder, StringComparer.OrdinalIgnoreCase))
+                        System.Diagnostics.Process.Start("explorer.exe", folder);
+                    break;
+                }
+            case "copyTelemetryLine":
+                try { Clipboard.SetText(TelemetrySetup.Line); Toast("Ligne copiée.", "success"); } catch { /* presse-papiers occupé */ }
                 break;
             case "openDiagnostic":
                 Directory.CreateDirectory(Diagnostic.Folder);
@@ -551,7 +590,7 @@ public sealed class TrayApp : ApplicationContext
             var screen = GameScreen.Bounds();
             // Chaque cockpit affiche la signature à un endroit différent : on essaie d'abord la zone
             // du vaisseau actuel (d'après le journal du jeu), puis les autres zones enregistrées.
-            var ship = _log.CurrentShip;
+            var ship = CurrentShip();
             var order = _settings.Zones
                 .OrderByDescending(z => z.Verified)            // zones vérifiées d'abord
                 .ThenByDescending(z => ship != null && z.Ship == ship)
@@ -636,6 +675,8 @@ public sealed class TrayApp : ApplicationContext
     private void Publish(ReadResult result, string? prefix)
     {
         var view = Presenter.Describe(result.Value, result.Votes, result.Tries, _settings.StarSystem, "jeu", prefix, result.Raw, result.Alternatives);
+        if (view.Value != null && view.Note == null && TelemetryShip() is { } tf)
+            view = view with { Note = $"Vaisseau : {(string.IsNullOrWhiteSpace(tf.ShipName) ? tf.ShipKey : tf.ShipName)} (reconnu par la télémétrie du jeu)" };
         string? preview = null;
         if (result.Preview != null)
         {
@@ -680,10 +721,10 @@ public sealed class TrayApp : ApplicationContext
                 selected = selector.Selected;
             }
             if (selected is not { } r) { Diagnostic.Log("Ciblage annulé"); return; }
-            Diagnostic.Log($"Ciblage · {GameScreen.Describe()} · vaisseau : {_log.CurrentShip ?? "inconnu"} · rectangle {r.Width}x{r.Height} en ({r.X},{r.Y})");
+            Diagnostic.Log($"Ciblage · {GameScreen.Describe()} · vaisseau : {CurrentShip() ?? "inconnu"} · rectangle {r.Width}x{r.Height} en ({r.X},{r.Y})");
             using (var sel = frame.Clone(r, frame.PixelFormat)) Diagnostic.Save(sel);
             var zone = new ZoneRect { X = r.X, Y = r.Y, Width = r.Width, Height = r.Height, ScreenWidth = screen.Width, ScreenHeight = screen.Height };
-            var ship = _log.CurrentShip ?? "";
+            var ship = CurrentShip() ?? "";
             // On lit d'abord : une zone sans nombre n'est pas enregistrée (elle remplacerait une bonne zone)
             using var crop = frame.Clone(r, frame.PixelFormat);
             var result = await Reader.ReadImagesAsync(new[] { crop }, Plausible);
@@ -767,7 +808,7 @@ public sealed class TrayApp : ApplicationContext
 
     private IEnumerable<ShipZone> ResultZonesInOrder()
     {
-        var ship = _log.CurrentShip;
+        var ship = CurrentShip();
         return _settings.ResultZones
             .OrderByDescending(z => ship != null && z.Ship == ship)
             .ThenByDescending(z => z.LastUsed);
@@ -887,7 +928,7 @@ public sealed class TrayApp : ApplicationContext
             }
             if (selected is not { } r) return;
             var zone = new ZoneRect { X = r.X, Y = r.Y, Width = r.Width, Height = r.Height, ScreenWidth = screen.Width, ScreenHeight = screen.Height };
-            var ship = _log.CurrentShip ?? "";
+            var ship = CurrentShip() ?? "";
             _settings.ResultZones.RemoveAll(z => (ship != "" && z.Ship == ship) || Overlap(z.Zone.ToScreen(screen), r) > 0.4);
             _settings.ResultZones.Add(new ShipZone { Ship = ship, Zone = zone, LastUsed = DateTime.UtcNow });
             while (_settings.ResultZones.Count > Settings.MaxZones)
@@ -1259,6 +1300,192 @@ public sealed class TrayApp : ApplicationContext
         }
     }
 
+    /* ============================================== télémétrie officielle du jeu */
+    private string? GameLogForSetup() => LogWatcher.FindGameLog(_settings.GameLogPath) ?? _settings.GameLogPath;
+
+    private void StartTelemetry() => _telemetry.Start(() => TelemetrySetup.GameLogs(GameLogForSetup()));
+
+    /// <summary>Image de télémétrie avec un vaisseau, si le choix automatique de la zone est actif.</summary>
+    private TelemetryFrame? TelemetryShip() =>
+        _settings.TelemetryEnabled && _settings.TelemetryAutoZone && _telemetry.Latest is { GameState: 3, HasVehicle: true } f && f.ShipKey != null ? f : null;
+
+    /// <summary>Vaisseau actuel : télémétrie du jeu si disponible, sinon le journal du jeu.</summary>
+    private string? CurrentShip() => TelemetryShip()?.ShipKey ?? _log.CurrentShip;
+
+    private object TelemetryState()
+    {
+        var folders = TelemetrySetup.ChannelFolders(GameLogForSetup());
+        return new
+        {
+            enabled = _settings.TelemetryEnabled,
+            autoZone = _settings.TelemetryAutoZone,
+            alerts = _settings.TelemetryAlerts,
+            panel = _settings.TelemetryPanel,
+            raidShare = _settings.RaidShare,
+            status = _settings.TelemetryEnabled ? _telemetry.Status.ToString() : "Off",
+            endpoint = _telemetry.Endpoint,
+            line = TelemetrySetup.Line,
+            folders = folders.Select(d => new { path = d, name = Path.GetFileName(d), on = TelemetrySetup.IsEnabledIn(d) }).ToArray(),
+            failed = _telFailed.ToArray(),
+            raids = _raidActive.ToArray()
+        };
+    }
+
+    private void SetTelemetry(string key, bool on)
+    {
+        switch (key)
+        {
+            case "enabled":
+                {
+                    var r = on ? TelemetrySetup.Enable(GameLogForSetup(), _settings) : TelemetrySetup.Disable(GameLogForSetup(), _settings);
+                    _settings.TelemetryEnabled = on;
+                    _telFailed = on ? r.Failed : new();
+                    _settings.Save();
+                    if (on)
+                    {
+                        StartTelemetry();
+                        if (r.Folders.Count == 0)
+                            Toast("Dossier de Star Citizen introuvable : indiquez le fichier Game.log dans les réglages (Journal du jeu).", "error");
+                        else if (r.Failed.Count > 0)
+                            Toast("Windows a refusé de modifier user.cfg : ajoutez la ligne à la main (voir Réglages).", "error");
+                        else
+                            Toast("Télémétrie activée. Relancez Star Citizen pour qu’elle démarre.", "success");
+                    }
+                    else
+                    {
+                        _telemetry.Stop();
+                        _telPanel.Hide();
+                        _alerts.Reset();
+                        if (_settings.RaidShare) _ = RaidShareStopAsync();
+                        Toast("Télémétrie désactivée (ligne retirée de user.cfg).", "success");
+                    }
+                    break;
+                }
+            case "autoZone": _settings.TelemetryAutoZone = on; break;
+            case "alerts": _settings.TelemetryAlerts = on; if (!on) _alerts.Reset(); break;
+            case "panel": _settings.TelemetryPanel = on; break;
+            case "raidShare":
+                _settings.RaidShare = on;
+                if (on) _ = RaidShareTickAsync(true); else _ = RaidShareStopAsync();
+                break;
+            default: return;
+        }
+        _settings.Save();
+        PushState();
+    }
+
+    private void TelemetryTick()
+    {
+        if (!_settings.TelemetryEnabled)
+        {
+            if (_telPanel.Visible) _telPanel.Hide();
+            return;
+        }
+        var f = _telemetry.Latest;
+        if (f != null && _settings.TelemetryAlerts && _alerts.Evaluate(f))
+        {
+            try { System.Media.SystemSounds.Exclamation.Play(); } catch { /* pas de son */ }
+        }
+        var alert = _settings.TelemetryAlerts ? _alerts.Current : null;
+        var game = GameScreen.GameWindow();
+        var foreground = game != IntPtr.Zero && GetForegroundWindow() == game;
+        if (foreground && f is { GameState: 3, MenuOpen: false })
+            _telPanel.ShowFrame(f, _settings.TelemetryPanel, alert?.Text, alert?.Major ?? false, GameScreen.Bounds());
+        else if (_telPanel.Visible) _telPanel.Hide();
+
+        // Fenêtre du programme : 2 fois par seconde, seulement quand elle est affichée
+        if (++_telUiTick % 2 == 0 && _window.Visible && _window.WindowState != FormWindowState.Minimized)
+            _window.Post("telemetry", TelemetryView(f));
+    }
+
+    private static string? QtLabel(int s) => s switch
+    {
+        1 => "arret", 2 => "pret", 3 => "chargement", 4 => "saut", 5 => "refroidissement", _ => null
+    };
+
+    private object TelemetryView(TelemetryFrame? f) => new
+    {
+        status = _telemetry.Status.ToString(),
+        frames = _telemetry.FrameCount,
+        endpoint = _telemetry.Endpoint,
+        ship = CurrentShip(),
+        frame = f == null ? null : new
+        {
+            game = f.GameState, menu = f.MenuOpen,
+            vehicle = f.HasVehicle,
+            shipName = f.ShipName, shipKey = f.ShipKey, manufacturer = f.Manufacturer,
+            landed = f.Landed, gear = f.Gear,
+            speed = f.Speed, hydrogen = f.Hydrogen, quantumFuel = f.QuantumFuel,
+            g = f.GCurrent, gMax = f.GMax, boost = f.BoostReserve,
+            altitude = f.RadarAltitude, vspeed = f.VerticalSpeed, heading = f.Heading,
+            shield = f.ShieldLevel, faces = f.ShieldFaces, hull = f.Hull,
+            mode = f.MasterMode, power = f.Power, assists = f.Assists,
+            qt = QtLabel(f.QtState), qtSpool = f.QtSpool, qtDest = f.QtDestination, qtEta = f.QtEta, qtDist = f.QtRemaining,
+            weapons = f.Weapons.Select(w => new { name = w.Name, powered = w.Powered }),
+            gimbals = f.GimbalsLocked, decoys = f.Decoys, noise = f.Noise,
+            health = f.HealthCur, healthMax = f.HealthMax, oxygen = f.OxygenCur, oxygenMax = f.OxygenMax,
+            hunger = f.HungerCur, hungerMax = f.HungerMax, thirst = f.ThirstCur, thirstMax = f.ThirstMax,
+            bodyTemp = f.BodyTemp, heart = f.HeartRate,
+            locomotion = f.Locomotion, role = f.CrewRole, op = f.OperatorMode,
+            place = f.Place, system = f.StarSystem, path = f.Location.Select(l => string.IsNullOrWhiteSpace(l.Name) ? l.Id : l.Name),
+            jurisdiction = f.Jurisdiction, armistice = f.Armistice,
+            extTemp = f.ExternalTemp, radiation = f.Radiation, breathable = f.Breathable,
+            contract = f.ContractTitle, objective = f.ContractObjective
+        }
+    };
+
+    /* --------------------------------------------- raids : équipage en direct */
+    /// <summary>Envoie au site le vaisseau, le lieu et l'état du saut quantique, seulement pendant un raid où le membre est inscrit.</summary>
+    private async Task RaidShareTickAsync(bool force)
+    {
+        if (_raidBusy || !_settings.RaidShare || !_settings.TelemetryEnabled || !AuthService.SignedIn) return;
+        if (!force && DateTime.UtcNow < _raidPauseUntil) return;
+        var f = _telemetry.Latest;
+        var inGame = f is { GameState: 3 };
+        var payload = new Dictionary<string, object?>
+        {
+            ["in_game"] = inGame,
+            ["ship"] = inGame && f!.HasVehicle ? (string.IsNullOrWhiteSpace(f.ShipName) ? f.ShipKey : f.ShipName) : null,
+            ["location"] = inGame ? f!.Place : null,
+            ["system"] = inGame ? f!.StarSystem : null,
+            ["qt_state"] = inGame && f!.HasVehicle ? QtLabel(f.QtState) : null,
+            ["qt_destination"] = inGame && f!.QtState == 4 ? f.QtDestination : null,
+            ["hull"] = inGame && f!.HasVehicle ? f.Hull : null
+        };
+        var key = JsonSerializer.Serialize(payload);
+        // Sans raid en cours, on ne revérifie qu'une fois par minute ; sinon envoi si changement, et au moins toutes les 45 s
+        var idle = _raidActive.Count == 0 ? 60 : 45;
+        if (!force && key == _raidLastSent && (DateTime.UtcNow - _raidLastAt).TotalSeconds < idle) return;
+        if (!force && _raidActive.Count == 0 && (DateTime.UtcNow - _raidLastAt).TotalSeconds < 60) return;
+        _raidBusy = true;
+        try
+        {
+            using var doc = await SiteApi.RpcAsync("raid_presence_update", new { p = payload });
+            var titles = doc.RootElement.ValueKind == JsonValueKind.Array
+                ? doc.RootElement.EnumerateArray().Select(e => e.TryGetProperty("title", out var t) ? t.GetString() ?? "" : "").ToList()
+                : new List<string>();
+            _raidLastSent = key;
+            _raidLastAt = DateTime.UtcNow;
+            if (!titles.SequenceEqual(_raidActive)) { _raidActive = titles; PushState(); }
+        }
+        catch (Exception ex)
+        {
+            Diagnostic.Log("Partage raid : " + ex.Message);
+            _raidPauseUntil = DateTime.UtcNow.AddMinutes(5);
+            _raidLastAt = DateTime.UtcNow;
+        }
+        finally { _raidBusy = false; }
+    }
+
+    private async Task RaidShareStopAsync()
+    {
+        _raidActive = new();
+        _raidLastSent = null;
+        if (!AuthService.SignedIn) return;
+        try { using var _ = await SiteApi.RpcAsync("raid_presence_update", new { p = new { stop = true } }); }
+        catch (Exception ex) { Diagnostic.Log("Partage raid (arrêt) : " + ex.Message); }
+    }
+
     private void Quit()
     {
         _window.Quitting = true;
@@ -1280,6 +1507,10 @@ public sealed class TrayApp : ApplicationContext
         _elevationTimer.Dispose();
         _joy.Dispose();
         _valuePanel.Dispose();
+        _telTimer.Dispose();
+        _raidTimer.Dispose();
+        _telemetry.Dispose();
+        _telPanel.Dispose();
         _stats.Save();
         if (_settings.ShareStats == true && AuthService.SignedIn)
         {

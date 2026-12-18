@@ -79,6 +79,8 @@
         renderRefinery();
         $('[data-role="elevation-banner"]').hidden = !state.elevation?.mismatch;
         if (!settingsDirty) renderSettings();
+        renderTelemetrySettings();
+        renderTelemetry(lastTel);
         $('[data-role="app-version"]').textContent = state.appVersion;
         $('[data-role="data-line"]').textContent = `Signatures : données du jeu ${state.data.version || '?'} (Star Citizen Wiki), ${state.data.count} minerais${state.data.updatedAt ? `, mises à jour le ${state.data.updatedAt}` : ', copie intégrée au programme'}.`;
     }
@@ -201,6 +203,168 @@
         oreSystem = chip.dataset.oreSystem;
         renderOres();
     });
+
+
+    /* ---------------- télémétrie du jeu ---------------- */
+    let lastTel = null;
+    const tpct = (v) => `${Math.round(Math.max(0, Math.min(1, v || 0)) * 100)} %`;
+    const tnum = (v, d = 0) => (v == null || isNaN(v) ? '—' : Number(v).toLocaleString('fr-FR', { maximumFractionDigits: d, minimumFractionDigits: d }));
+    const tmeter = (label, v, value, cls = '') => `<div class="meter"><span>${esc(label)}</span><div class="bar ${cls}"><i style="width:${Math.round(Math.max(0, Math.min(1, v || 0)) * 100)}%"></i></div><b>${esc(value)}</b></div>`;
+    const tpill = (text, on) => `<span class="pill${on === true ? ' on' : on === false ? '' : ''}">${esc(text)}</span>`;
+    const tkv = (pairs) => pairs.filter(([, v]) => v != null && v !== '').map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('');
+    const T_POWER = { moteurs: 'Moteurs', armes: 'Armes', generateurs_boucliers: 'Boucliers', refroidisseurs: 'Refroidisseurs', capteurs: 'Capteurs', survie: 'Survie' };
+    const T_ASSISTS = { couple: 'Couplé', limiteur_g: 'Limiteur G', croisiere: 'Croisière', limiteur_vitesse: 'Limiteur de vitesse', assistance_proximite: 'Assistance proximité', assistance_atterrissage: 'Assistance atterrissage', compensation_gravite: 'Compensation gravité' };
+    const T_MODES = { 1: 'Mode navigation', 2: 'Mode combat (SCM)', 3: 'Mode discrétion' };
+    const T_QT = { arret: ['Moteur coupé', 'warn'], pret: ['Prêt', 'good'], chargement: ['Alignement…', 'warn'], saut: ['En saut', 'info'], refroidissement: ['Refroidissement', 'warn'] };
+    const T_ROLES = { 1: 'pilote', 2: 'tireur', 3: 'équipage' };
+    const T_LOCO = { 1: 'À pied', 2: 'En EVA', 3: 'Assis' };
+    const T_MAKERS = { KLWE: 'Klaus & Werner', BEHR: 'Behring', GATS: 'Gallenson', ESPR: 'Esperia', AMRS: 'Amon & Reese', APAR: 'Apocalypse Arms', HRST: 'Hurston', MXOX: 'MaxOx', NAVY: 'Navy', JOKR: 'Joker', KRIG: 'Kruger', PRAR: 'Preacher', VNCL: 'Vanduul', TOAG: 'Thermyte', GMNI: 'Gemini' };
+    function weaponName(raw) {
+        const parts = String(raw || '').replace(/_\d{6,}$/, '').split('_');
+        const maker = T_MAKERS[parts[0]];
+        const rest = parts.slice(maker ? 1 : 0).join(' ').replace(/([a-z])([A-Z])/g, '$1 $2');
+        return maker ? `${rest} (${maker})` : rest;
+    }
+
+    function renderTelemetrySettings() {
+        const t = state.telemetry;
+        if (!t) return;
+        $$('[data-tel]').forEach((i) => { i.checked = !!t[i.dataset.tel]; i.disabled = i.dataset.tel !== 'enabled' && !t.enabled; });
+        const tag = $('[data-role="tel-tag"]');
+        const st = { Connected: ['Activée · connecté', 'good'], WaitingTelemetry: ['Activée · en attente du jeu', 'warn'], WaitingGame: ['Activée · jeu fermé', 'info'], Off: ['Désactivée', ''] }[t.enabled ? t.status : 'Off'];
+        tag.textContent = st[0];
+        tag.className = `tag ${st[1]}`;
+        const folders = (t.folders || []);
+        const lines = [];
+        if (!folders.length) lines.push('Dossier de Star Citizen introuvable : indiquez le fichier Game.log plus bas (Journal du jeu).');
+        else lines.push(`Versions du jeu : ${folders.map((f) => `${f.name} ${f.on ? '(ligne présente)' : '(ligne absente)'}`).join(', ')}.`);
+        if (t.enabled && t.status === 'Connected') lines.push(`Flux reçu du jeu sur ${t.endpoint || '127.0.0.1'}.`);
+        if (t.raidShare && t.raids?.length) lines.push(`Position partagée avec : ${t.raids.join(', ')}.`);
+        else if (t.raidShare) lines.push('Aucun raid en cours où vous êtes inscrit : rien n’est partagé.');
+        $('[data-role="tel-state"]').textContent = lines.join(' ');
+        const manual = $('[data-role="tel-manual"]');
+        manual.hidden = !(t.enabled && t.failed?.length);
+        $('[data-role="tel-folders"]').innerHTML = (t.failed || []).map((f) =>
+            `<button class="btn btn-ghost btn-small" type="button" data-open-folder="${esc(f)}">Ouvrir ${esc(f.split(/[\\/]/).pop())}</button>`).join('');
+        $('[data-role="tel-badge"]').hidden = !(t.enabled && t.status === 'Connected');
+    }
+    $$('[data-tel]').forEach((i) => i.addEventListener('change', (e) => send('setTelemetry', { key: e.target.dataset.tel, on: e.target.checked })));
+    document.addEventListener('click', (e) => {
+        const b = e.target.closest('[data-open-folder]');
+        if (b) send('openGameFolder', { path: b.dataset.openFolder });
+    });
+
+    function renderTelemetry(p) {
+        if (!state || !state.telemetry) return;
+        const t = state.telemetry;
+        const status = t.enabled ? (p?.status || t.status) : 'Off';
+        const f = status === 'Connected' ? p?.frame : null;
+        const badge = $('[data-role="tel-status"]');
+        badge.className = `tel-status ${status === 'Connected' ? 'is-live' : ''}`;
+        badge.textContent = { Connected: 'Connecté au jeu', WaitingTelemetry: 'En attente du jeu', WaitingGame: 'Jeu fermé', Off: 'Désactivée' }[status] || '';
+        $('[data-role="tel-badge"]').hidden = status !== 'Connected';
+        $('[data-role="tel-off"]').hidden = t.enabled;
+        const wait = $('[data-role="tel-wait"]');
+        wait.hidden = !t.enabled || !!f;
+        $('[data-role="tel-grid"]').hidden = !f;
+        if (t.enabled && !f) {
+            const [title, text] = status === 'WaitingGame'
+                ? ['Star Citizen n’est pas lancé', 'Les données apparaîtront ici dès que vous serez en jeu.']
+                : status === 'Connected'
+                    ? ['Connecté, en attente des données', 'Le jeu est en cours de chargement.']
+                    : ['En attente de la télémétrie du jeu', 'Le jeu tourne mais n’envoie rien. Si vous venez d’activer la télémétrie, quittez complètement Star Citizen (et le RSI Launcher) puis relancez-le. Vérifiez aussi dans Réglages que la ligne est bien présente pour la version du jeu que vous utilisez (LIVE ou PTU).'];
+            $('[data-role="tel-wait-title"]').textContent = title;
+            $('[data-role="tel-wait-text"]').textContent = text;
+        }
+        if (!f) return;
+
+        // Vaisseau
+        $('[data-role="t-ship"]').textContent = f.vehicle ? (f.shipName || f.shipKey) : (T_LOCO[f.locomotion] || 'Hors vaisseau');
+        $('[data-role="t-ship-sub"]').textContent = f.vehicle
+            ? [f.manufacturer, T_ROLES[f.role] ? `poste ${T_ROLES[f.role]}` : '', T_MODES[f.mode]].filter(Boolean).join(' · ')
+            : 'Pas dans un vaisseau';
+        $('[data-role="t-power"]').innerHTML = f.vehicle ? Object.entries(T_POWER).filter(([k]) => k in (f.power || {})).map(([k, l]) => tpill(l, !!f.power[k])).join('') : '';
+        const zoneNote = $('[data-role="t-zone"]');
+        const zones = state.zones || [];
+        if (f.vehicle && f.shipKey && t.autoZone) {
+            const has = zones.includes(f.shipKey);
+            zoneNote.hidden = false;
+            zoneNote.innerHTML = has
+                ? `Zone de signature utilisée : <strong>${esc(f.shipKey)}</strong> (choisie automatiquement)`
+                : `Pas encore de zone de signature pour le <strong>${esc(f.shipKey)}</strong> : ciblez-la une fois avec <kbd>${esc(state.settings.zoneLabel)}</kbd>.`;
+            zoneNote.classList.toggle('warn', !has);
+        } else zoneNote.hidden = true;
+
+        // Position
+        $('[data-role="t-place"]').textContent = f.place || '—';
+        $('[data-role="t-path"]').textContent = [...new Set([...(f.path || [])].slice(0, -1).map((x) => String(x).replace(/ System$/, '')))].reverse().join(' · ');
+        $('[data-role="t-pos"]').innerHTML = tkv([
+            ['Juridiction', f.jurisdiction],
+            ['Zone d’armistice', f.armistice ? 'Oui' : null],
+            ['Altitude sol', f.vehicle && f.altitude ? `${tnum(f.altitude)} m` : null],
+            ['Vitesse', f.vehicle ? `${tnum(f.speed)} m/s` : null],
+            ['Atmosphère', `${f.breathable ? 'Respirable' : 'Non respirable'} · ${tnum(f.extTemp, 0)} °C`],
+            ['Radiation', f.radiation > 0.01 ? tnum(f.radiation, 2) : null]
+        ]);
+
+        // Saut quantique
+        const qt = T_QT[f.qt];
+        const qtEl = $('[data-role="t-qt"]');
+        qtEl.textContent = f.vehicle ? (qt ? qt[0] : 'Pas de moteur quantique') : '—';
+        qtEl.className = `big ${qt ? qt[1] : ''}`;
+        $('[data-role="t-qt-sub"]').textContent = f.qt === 'saut' && f.qtDest
+            ? `Vers ${f.qtDest}${f.qtEta ? ` · arrivée dans ${Math.round(f.qtEta)} s` : ''}${f.qtDist ? ` · ${tnum(f.qtDist / 1e6, 1)} Mm` : ''}`
+            : f.qt === 'chargement' ? `Chargement ${tpct(f.qtSpool)}` : '';
+        $('[data-role="t-fuel"]').innerHTML = f.vehicle
+            ? (f.quantumFuel != null ? tmeter('Carburant Q.', f.quantumFuel, tpct(f.quantumFuel), f.quantumFuel < 0.1 ? 'warn' : '') : '')
+              + tmeter('Hydrogène', f.hydrogen, tpct(f.hydrogen), f.hydrogen < 0.15 ? 'warn' : '')
+            : '';
+
+        // État du vaisseau
+        $('[data-role="t-state"]').innerHTML = f.vehicle ? [
+            f.hull != null ? tmeter('Coque', f.hull, tpct(f.hull), f.hull < 0.25 ? 'red' : f.hull < 0.5 ? 'warn' : '') : '',
+            f.shield != null ? tmeter('Boucliers', f.shield, tpct(f.shield), 'blue') : '',
+            f.boost >= 0 ? tmeter('Boost', f.boost, tpct(f.boost)) : '',
+            f.g != null ? tmeter('Accélération', (f.g || 0) / 10, `${tnum(f.g, 1)} G`, f.g > 6 ? 'red' : 'warn') : ''
+        ].join('') : '<p class="hint">Montez dans un vaisseau pour voir son état.</p>';
+        $('[data-role="t-gmax"]').textContent = f.vehicle && f.gMax ? `Pic : ${tnum(f.gMax, 1)} G` : '';
+        const gear = { 1: 'Train rentré', 2: 'Train en sortie', 3: 'Train sorti', 4: 'Train en rentrée' }[f.gear];
+        $('[data-role="t-assists"]').innerHTML = f.vehicle ? [
+            f.landed ? tpill('Posé', true) : '',
+            gear ? tpill(gear, f.gear === 3) : '',
+            ...Object.entries(T_ASSISTS).filter(([k]) => k in (f.assists || {})).map(([k, l]) => tpill(l, !!f.assists[k]))
+        ].join('') : '';
+
+        // Pilote
+        const tgauge = (l, c, m, low) => (c != null && m ? tmeter(l, c / m, l === 'Oxygène' ? tpct(c / m) : tnum(c), c / m < low ? 'red' : '') : '');
+        $('[data-role="t-vitals"]').innerHTML = tgauge('Santé', f.health, f.healthMax, 0.3) + tgauge('Oxygène', f.oxygen, f.oxygenMax, 0.25)
+            + tgauge('Faim', f.hunger, f.hungerMax, 0.2) + tgauge('Soif', f.thirst, f.thirstMax, 0.2);
+        $('[data-role="t-vitals-kv"]').innerHTML = tkv([
+            ['Rythme cardiaque', f.heart ? `${tnum(f.heart)} bpm` : null],
+            ['Température', f.bodyTemp ? `${tnum(f.bodyTemp, 1)} °C` : null]
+        ]);
+
+        // Armes
+        const weapons = f.weapons || [];
+        const groups = new Map();
+        weapons.forEach((w) => {
+            const n = weaponName(w.name);
+            const g = groups.get(n) || { n: 0, powered: 0 };
+            g.n++; if (w.powered) g.powered++;
+            groups.set(n, g);
+        });
+        const wHtml = [...groups].map(([n, g]) => tpill(`${n}${g.n > 1 ? ` ×${g.n}` : ''}${g.powered === g.n ? ' · alimentées' : g.powered ? ` · ${g.powered} alimentée(s)` : ' · éteintes'}`, g.powered > 0));
+        if (f.decoys != null) wHtml.push(tpill(`Leurres ${f.decoys}`));
+        if (f.noise != null) wHtml.push(tpill(`Brouilleurs ${f.noise}`));
+        if (f.vehicle && weapons.length) wHtml.push(tpill(f.gimbals ? 'Cardans verrouillés' : 'Cardans libres', f.gimbals));
+        $('[data-role="t-weapons"]').innerHTML = wHtml.join('');
+        $('[data-role="t-weapons-card"]').hidden = !wHtml.length;
+
+        // Contrat
+        $('[data-role="t-contract-card"]').hidden = !f.contract;
+        $('[data-role="t-contract"]').textContent = f.contract || '';
+        $('[data-role="t-objective"]').textContent = f.objective || '';
+    }
 
     /* ---------------- raffinage ---------------- */
     function renderBadge() {
@@ -389,7 +553,10 @@
         quit: () => send('quit'),
         login: () => send('login'),
         logout: () => send('logout'),
-        'retry-auth': () => send('retryAuth')
+        'retry-auth': () => send('retryAuth'),
+        'tel-enable': () => send('setTelemetry', { key: 'enabled', on: true }),
+        'tel-copy': () => send('copyTelemetryLine'),
+        'go-reglages': () => go('reglages')
     };
     document.addEventListener('click', (e) => {
         const el = e.target.closest('[data-action]');
@@ -569,6 +736,7 @@
             }
         }
         else if (msg.type === 'toast') toast(p.text, p.kind);
+        else if (msg.type === 'telemetry') { lastTel = p; renderTelemetry(p); }
         else if (msg.type === 'update') renderUpdate(p);
         else if (msg.type === 'refineryCapture') openRefinery(p);
         else if (msg.type === 'refinerySaved') { if (p.ok) $('[data-role="refinery-modal"]').hidden = true; saving = false; }

@@ -40,6 +40,11 @@
                 Raffinage
                 <span class="side-badge" data-role="refinery-badge" hidden></span>
             </button>
+            <button class="side-link" type="button" data-page="telemetrie">
+                <svg viewBox="0 0 24 24"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg>
+                Télémétrie
+                <span class="side-live" data-role="tel-badge" hidden>EN DIRECT</span>
+            </button>
         </nav>
 
         <p class="side-section">Programme</p>
@@ -285,12 +290,123 @@
         </section>
 
         <!-- ---------- Réglages ---------- -->
+        <!-- ---------- Télémétrie ---------- -->
+        <section class="page" data-page="telemetrie">
+            <header class="page-head tel-head">
+                <div>
+                    <p class="eyebrow">Données officielles du jeu</p>
+                    <h1>Télémétrie en direct</h1>
+                    <p class="lead">Ce que Star Citizen envoie lui-même au programme, environ 20 fois par seconde. Rien n’est lu dans la mémoire ni sur le réseau du jeu.</p>
+                </div>
+                <span class="tel-status" data-role="tel-status"></span>
+            </header>
+
+            <article class="panel tel-empty" data-role="tel-off" hidden>
+                <h2 class="panel-title">Télémétrie désactivée</h2>
+                <p class="hint">Activez-la pour que le programme reconnaisse votre vaisseau et votre station, affiche l’état du vaisseau et vous prévienne en cas de problème. Le programme ajoute une ligne dans le fichier <code>user.cfg</code> du jeu (une copie de l’ancien fichier est gardée) ; il faudra relancer Star Citizen une fois.</p>
+                <div class="row-actions"><button class="btn btn-primary btn-small" type="button" data-action="tel-enable">Activer la télémétrie</button></div>
+            </article>
+
+            <article class="panel tel-empty" data-role="tel-wait" hidden>
+                <h2 class="panel-title" data-role="tel-wait-title"></h2>
+                <p class="hint" data-role="tel-wait-text"></p>
+            </article>
+
+            <div class="tgrid" data-role="tel-grid" hidden>
+                <article class="tcard">
+                    <h3>Vaisseau</h3>
+                    <div class="big" data-role="t-ship">—</div>
+                    <div class="sub" data-role="t-ship-sub"></div>
+                    <div class="pills" data-role="t-power"></div>
+                    <div class="tnote" data-role="t-zone"></div>
+                </article>
+                <article class="tcard">
+                    <h3>Position</h3>
+                    <div class="big" data-role="t-place">—</div>
+                    <div class="sub" data-role="t-path"></div>
+                    <dl class="kv" data-role="t-pos"></dl>
+                </article>
+                <article class="tcard">
+                    <h3>Saut quantique</h3>
+                    <div class="big" data-role="t-qt">—</div>
+                    <div class="sub" data-role="t-qt-sub"></div>
+                    <div data-role="t-fuel"></div>
+                </article>
+                <article class="tcard span2">
+                    <h3>État du vaisseau</h3>
+                    <div data-role="t-state"></div>
+                    <div class="sub" data-role="t-gmax"></div>
+                    <div class="pills" data-role="t-assists"></div>
+                </article>
+                <article class="tcard">
+                    <h3>Pilote</h3>
+                    <div data-role="t-vitals"></div>
+                    <dl class="kv" data-role="t-vitals-kv"></dl>
+                </article>
+                <article class="tcard span3" data-role="t-weapons-card">
+                    <h3>Armement et contre-mesures</h3>
+                    <div class="pills" data-role="t-weapons"></div>
+                </article>
+                <article class="tcard span3" data-role="t-contract-card" hidden>
+                    <h3>Contrat suivi</h3>
+                    <div class="big small" data-role="t-contract"></div>
+                    <div class="sub" data-role="t-objective"></div>
+                </article>
+            </div>
+        </section>
+
+        <!-- ---------- Réglages ---------- -->
         <section class="page" data-page="reglages">
             <header class="page-head">
                 <p class="eyebrow">Programme</p>
                 <h1>Réglages</h1>
             </header>
             <form class="settings" data-role="settings">
+                <article class="panel" data-role="tel-settings">
+                    <h2 class="panel-title">Télémétrie du jeu <span class="tag" data-role="tel-tag"></span></h2>
+                    <p class="hint">Star Citizen peut envoyer lui-même l’état du joueur et du vaisseau aux programmes de votre PC (fonction officielle du jeu, uniquement en local sur 127.0.0.1). Le programme s’en sert pour reconnaître votre vaisseau et votre station sans rien deviner. Ces réglages s’appliquent tout de suite.</p>
+                    <label class="switch-row">
+                        <span>
+                            <strong>Utiliser la télémétrie du jeu</strong>
+                            <small>Ajoute la ligne <code>server.game.telemetry.enabled = 1</code> dans le fichier user.cfg du jeu (une copie de l’ancien fichier est gardée). Relancez le jeu une fois. Désactiver retire la ligne.</small>
+                        </span>
+                        <input type="checkbox" class="switch" data-tel="enabled">
+                    </label>
+                    <label class="switch-row">
+                        <span>
+                            <strong>Choisir la zone de signature selon le vaisseau</strong>
+                            <small>La bonne zone est prise dès que vous montez dans un vaisseau déjà ciblé : plus besoin de recibler.</small>
+                        </span>
+                        <input type="checkbox" class="switch" data-tel="autoZone">
+                    </label>
+                    <label class="switch-row">
+                        <span>
+                            <strong>Alertes sonores</strong>
+                            <small>Oxygène bas, santé basse, coque endommagée, boucliers tombés, carburant bas. Un son et un message en bas à droite du jeu.</small>
+                        </span>
+                        <input type="checkbox" class="switch" data-tel="alerts">
+                    </label>
+                    <label class="switch-row">
+                        <span>
+                            <strong>Mini-panneau en jeu</strong>
+                            <small>En bas à droite : coque, boucliers, hydrogène, carburant quantique et oxygène, quand vous êtes dans un vaisseau.</small>
+                        </span>
+                        <input type="checkbox" class="switch" data-tel="panel">
+                    </label>
+                    <label class="switch-row">
+                        <span>
+                            <strong>Partager ma position pendant les raids</strong>
+                            <small>Seulement pendant un raid où vous êtes inscrit (de 30 min avant le départ à 1 h après la fin prévue) : vaisseau, lieu et saut quantique, visibles par l’équipage sur le site. Jamais en dehors. Rien n’est gardé plus de 6 h.</small>
+                        </span>
+                        <input type="checkbox" class="switch" data-tel="raidShare">
+                    </label>
+                    <p class="hint tel-state" data-role="tel-state"></p>
+                    <div class="tel-manual" data-role="tel-manual" hidden>
+                        <p class="hint"><strong>Windows a refusé de modifier le fichier.</strong> Ouvrez le dossier, puis ajoutez cette ligne à la fin de <code>user.cfg</code> avec le Bloc-notes (créez le fichier s’il n’existe pas) :</p>
+                        <p><code>server.game.telemetry.enabled = 1</code> <button class="link-btn" type="button" data-action="tel-copy">Copier la ligne</button></p>
+                        <div class="row-actions" data-role="tel-folders"></div>
+                    </div>
+                </article>
                 <article class="panel">
                     <h2 class="panel-title">Touches</h2>
                     <p class="hint">Cliquez dans une case, puis appuyez sur la touche (ou la combinaison) voulue. Vous pouvez aussi associer un <strong>bouton de joystick, HOTAS ou manette</strong> : cliquez sur « Bouton manette… » puis appuyez sur le bouton. La touche et le bouton marchent tous les deux. La touche clavier choisie est gardée pour le programme (le jeu ne la reçoit pas) ; le bouton de manette, lui, arrive aussi au jeu : choisissez-en un que Star Citizen n’utilise pas.</p>

@@ -70,6 +70,14 @@ public sealed class Settings
     public bool? ShareStats { get; set; }   // null = pas encore demandé
     public string? Handle { get; set; }     // pseudo en jeu, lu dans Game.log
 
+    // Télémétrie officielle du jeu
+    public bool TelemetryEnabled { get; set; }
+    public bool TelemetryEnvSet { get; set; }        // variable d'environnement posée par le programme
+    public bool TelemetryAutoZone { get; set; } = true;
+    public bool TelemetryAlerts { get; set; } = true;
+    public bool TelemetryPanel { get; set; }
+    public bool RaidShare { get; set; }
+
     public static string Folder =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ParallaxSignature");
     private static string FilePath => Path.Combine(Folder, "settings.json");
