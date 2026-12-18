@@ -156,6 +156,7 @@ public static partial class Reader
     /// <summary>Copie d'une partie de l'écran (en mémoire uniquement).</summary>
     [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool SetWindowDisplayAffinity(IntPtr hWnd, uint affinity);
     [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr hWnd);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool ShowWindow(IntPtr hWnd, int cmd);
     [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool IsIconic(IntPtr hWnd);
     [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr hWnd, out RECT rect);
     private struct RECT { public int Left, Top, Right, Bottom; }
@@ -173,15 +174,17 @@ public static partial class Reader
 
     public static Bitmap Capture(Rectangle r)
     {
-        var hidden = new List<IntPtr>();
-        IntPtr[] candidates;
-        lock (Shielded) candidates = Shielded.Append(GameScreen.MainWindowHandle).Distinct().ToArray();
-        foreach (var h in candidates)
-            if (h != IntPtr.Zero && IsWindowVisible(h) && !IsIconic(h)
-                && GetWindowRect(h, out var wr) && Rectangle.FromLTRB(wr.Left, wr.Top, wr.Right, wr.Bottom).IntersectsWith(r)
-                && SetWindowDisplayAffinity(h, 0x11))
-                hidden.Add(h);
-        var hide = hidden.Count > 0;
+        var hidden = new List<IntPtr>();     // fenêtre principale : rendue transparente pour la capture
+        var removed = new List<IntPtr>();    // bandeaux : retirés un instant de l'écran
+        IntPtr[] overlays;
+        lock (Shielded) overlays = Shielded.ToArray();
+        bool Covers(IntPtr h) => h != IntPtr.Zero && IsWindowVisible(h) && !IsIconic(h)
+            && GetWindowRect(h, out var wr) && Rectangle.FromLTRB(wr.Left, wr.Top, wr.Right, wr.Bottom).IntersectsWith(r);
+        var main = GameScreen.MainWindowHandle;
+        if (Covers(main) && SetWindowDisplayAffinity(main, 0x11)) hidden.Add(main);
+        foreach (var h in overlays)
+            if (h != main && Covers(h)) { ShowWindow(h, 0); removed.Add(h); }   // SW_HIDE
+        var hide = hidden.Count > 0 || removed.Count > 0;
         try
         {
             if (hide) Thread.Sleep(60);   // le temps que Windows applique le réglage à l'image affichée
@@ -193,6 +196,7 @@ public static partial class Reader
         finally
         {
             foreach (var h in hidden) SetWindowDisplayAffinity(h, 0);
+            foreach (var h in removed) ShowWindow(h, 4);   // SW_SHOWNOACTIVATE
         }
     }
 

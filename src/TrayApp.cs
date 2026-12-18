@@ -566,6 +566,15 @@ public sealed class TrayApp : ApplicationContext
             {
                 var rect = z.Zone.ToScreen(screen);
                 var r = await Reader.ReadScreenAsync(rect, _settings.Diagnostic, Plausible);
+                // Rien lu : la zone est peut-être trop serrée. On réessaie avec une zone élargie autour.
+                if (r.Value == null)
+                {
+                    var wide = Rectangle.Intersect(screen, Rectangle.Inflate(rect, Math.Max(rect.Width * 3 / 5, 60), Math.Max(rect.Height * 2 / 5, 16)));
+                    var r2 = await Reader.ReadScreenAsync(wide, _settings.Diagnostic, Plausible);
+                    Diagnostic.Log($"  zone élargie {wide.Width}x{wide.Height} en ({wide.X},{wide.Y}) → {(r2.Value?.ToString() ?? "rien lu")} · lectures : {r2.Detail}");
+                    if (r2.Value != null) { r.Preview?.Dispose(); r = r2; }
+                    else r2.Preview?.Dispose();
+                }
                 Diagnostic.Log($"  zone « {(z.Ship == "" ? "sans vaisseau" : z.Ship)} » {rect.Width}x{rect.Height} en ({rect.X},{rect.Y}) ciblée sur un écran {z.Zone.ScreenWidth}x{z.Zone.ScreenHeight} → "
                     + (r.Value is int lu ? $"{lu} ({r.Votes}/{r.Tries} lectures, {(Plausible(lu) ? "minerai connu" : "aucun minerai")})" : $"rien lu ({r.Tries} essais)")
                     + (r.Raw is int brut ? $" · corrigé depuis {brut}" : "")
@@ -679,7 +688,8 @@ public sealed class TrayApp : ApplicationContext
             }
             var verified = result.Value != null;
             // Rectangle tracé bien plus grand que le nombre : on le resserre autour du nombre (icône comprise)
-            if (verified && result.Value is int found)
+            // Désactivé : resserrer la zone faisait rater les nombres plus longs ou décalés
+            if (false && verified && result.Value is int found)
             {
                 var spot = await Reader.LocateNumberAsync(crop, found);
                 if (spot == null)
