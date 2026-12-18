@@ -360,3 +360,6 @@ select.input option { background: #0a0b0d; }
 .value-icon svg { width: 24px; height: 24px; fill: none; stroke: #f5c542; stroke-width: 1.6; stroke-linejoin: round; }
 .value-steps { margin: 0; padding-left: 20px; display: grid; gap: 6px; color: var(--color-text-secondary); }
 .value-card.is-set .value-steps { display: none; }
+
+.warn-banner { border-color: rgba(245, 158, 11, .5); background: linear-gradient(90deg, rgba(245, 158, 11, .14), transparent 70%), var(--color-surface); }
+.warn-banner strong { color: #f5b942; }

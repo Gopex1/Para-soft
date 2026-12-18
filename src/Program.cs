@@ -16,12 +16,13 @@ internal static class Program
     private static void Main(string[] args)
     {
         var afterUpdate = args.Contains("--after-update");
+        var restart = args.Contains("--restart");   // relance (ex. en administrateur) : l'ancienne instance se ferme
         using var mutex = new Mutex(false, MutexName);
         bool owned;
         try
         {
             // Après une mise à jour, l'ancienne version met quelques instants à se fermer
-            owned = mutex.WaitOne(afterUpdate ? 20000 : 0);
+            owned = mutex.WaitOne(afterUpdate || restart ? 20000 : 0);
         }
         catch (AbandonedMutexException)
         {

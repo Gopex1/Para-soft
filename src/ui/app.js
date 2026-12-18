@@ -75,6 +75,7 @@
         renderHistory();
         renderOres();
         renderRefinery();
+        $('[data-role="elevation-banner"]').hidden = !state.elevation?.mismatch;
         if (!settingsDirty) renderSettings();
         $('[data-role="app-version"]').textContent = state.appVersion;
         $('[data-role="data-line"]').textContent = `Signatures : données du jeu ${state.data.version || '?'} (Star Citizen Wiki), ${state.data.count} minerais${state.data.updatedAt ? `, mises à jour le ${state.data.updatedAt}` : ', copie intégrée au programme'}.`;
@@ -338,6 +339,7 @@
         'target-results': () => send('targetResults'),
         'clear-result-zones': () => send('clearResultZones'),
         'go-scanner': () => go('scanner'),
+        'restart-admin': () => send('restartAdmin'),
         'close-modal': () => { $$('.modal-back').forEach((m) => { m.hidden = true; }); },
         'share-on': () => send('setShareStats', { on: true }),
         'share-off': () => send('setShareStats', { on: false }),

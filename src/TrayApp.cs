@@ -17,6 +17,9 @@ public sealed class TrayApp : ApplicationContext
     private readonly ValuePanelForm _valuePanel = new();
     private readonly System.Windows.Forms.Timer _valueTimer = new() { Interval = 1500 };
     private PriceBook? _prices;
+    private readonly System.Windows.Forms.Timer _elevationTimer = new() { Interval = 10000 };
+    private bool? _gameAdmin;
+    private bool _elevationWarned;
     private ResultView? _lastShown;
     private bool _valueBusy;
     private long _valueHash;
@@ -121,6 +124,10 @@ public sealed class TrayApp : ApplicationContext
 
         if (afterUpdate)
             _tray.ShowBalloonTip(6000, "Parallax Signature mis à jour", $"Version {Updater.Current} installée.", ToolTipIcon.Info);
+
+        _elevationTimer.Tick += (_, _) => CheckElevation();
+        _elevationTimer.Start();
+        Diagnostic.Log($"Droits : programme {(Elevation.SelfIsAdmin ? "administrateur" : "normal")}");
 
         _ = InitAuthAsync();
         _authTimer.Tick += (_, _) => _ = RecheckAuthAsync();
@@ -242,6 +249,7 @@ public sealed class TrayApp : ApplicationContext
             },
             systems = Systems().ToList(),
             zoneSet = _settings.Zones.Count > 0,
+            elevation = new { gameAdmin = _gameAdmin == true, selfAdmin = Elevation.SelfIsAdmin, mismatch = _gameAdmin == true && !Elevation.SelfIsAdmin },
             resultZones = _settings.ResultZones.OrderByDescending(z => z.LastUsed).Select(z => z.Ship == "" ? "Vaisseau non identifié" : z.Ship).ToArray(),
             refineMethods = RockValuer.Methods.Select(m => new { name = m.Name, yieldPct = m.Yield }).ToArray(),
             zones = _settings.Zones.OrderByDescending(z => z.LastUsed).Select(z => z.Ship == "" ? "Vaisseau non identifié" : z.Ship).ToArray(),
@@ -409,6 +417,10 @@ public sealed class TrayApp : ApplicationContext
                 break;
             case "openUrl":
                 if (m.TryGetProperty("url", out var u) && u.GetString() is { } url && url.StartsWith("https://")) OpenUrl(url);
+                break;
+            case "restartAdmin":
+                if (Elevation.RestartAsAdmin()) Quit();
+                else Toast("Relance annulée : Windows n’a pas reçu la confirmation.", "error");
                 break;
             case "quit":
                 Quit();
@@ -1131,6 +1143,24 @@ public sealed class TrayApp : ApplicationContext
         catch { /* pas de navigateur */ }
     }
 
+    /// <summary>Toutes les 10 s : le jeu tourne-t-il en administrateur alors que le programme non ?</summary>
+    private void CheckElevation()
+    {
+        bool? game;
+        try { game = Elevation.GameIsAdmin(); } catch { game = null; }
+        if (game == _gameAdmin) return;
+        _gameAdmin = game;
+        Diagnostic.Log($"Droits : jeu {(game == null ? "non lancé" : game == true ? "administrateur" : "normal")} · programme {(Elevation.SelfIsAdmin ? "administrateur" : "normal")}");
+        PushState();
+        if (game == true && !Elevation.SelfIsAdmin && !_elevationWarned)
+        {
+            _elevationWarned = true;
+            _tray.ShowBalloonTip(10000, "Touches bloquées en jeu",
+                "Star Citizen tourne en administrateur : Windows bloque vos touches pour Parallax Signature quand le jeu est au premier plan. Ouvrez le programme et cliquez sur « Relancer en administrateur ».",
+                ToolTipIcon.Warning);
+        }
+    }
+
     private void Quit()
     {
         _window.Quitting = true;
@@ -1149,6 +1179,7 @@ public sealed class TrayApp : ApplicationContext
         _authTimer.Dispose();
         _statsTimer.Dispose();
         _valueTimer.Dispose();
+        _elevationTimer.Dispose();
         _valuePanel.Dispose();
         _stats.Save();
         if (_settings.ShareStats == true && AuthService.SignedIn)
