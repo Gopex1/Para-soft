@@ -553,7 +553,8 @@ public sealed class TrayApp : ApplicationContext
             // du vaisseau actuel (d'après le journal du jeu), puis les autres zones enregistrées.
             var ship = _log.CurrentShip;
             var order = _settings.Zones
-                .OrderByDescending(z => ship != null && z.Ship == ship)
+                .OrderByDescending(z => z.Verified)            // zones vérifiées d'abord
+                .ThenByDescending(z => ship != null && z.Ship == ship)
                 .ThenByDescending(z => z.LastUsed)
                 .ToList();
             Diagnostic.Log($"Lecture · {GameScreen.Describe()} · vaisseau d'après le journal : {ship ?? "inconnu"} · {order.Count} zone(s)");
@@ -688,10 +689,14 @@ public sealed class TrayApp : ApplicationContext
                 }
                 if (spot is Rectangle n && n.Width * n.Height * 6 < r.Width * r.Height)
                 {
+                    // Large à gauche et à droite : un nombre plus long (45,000 au lieu de 7,170)
+                    // ou décalé doit encore tenir dedans ; serré en hauteur seulement
                     var h = n.Height;
+                    var cx = n.Left + n.Width / 2;
+                    var half = Math.Max(n.Width / 2 + h * 4, h * 7);
                     var tight = Rectangle.FromLTRB(
-                        Math.Max(0, n.Left - (int)(h * 1.8)), Math.Max(0, n.Top - (int)(h * 0.7)),
-                        Math.Min(r.Width, n.Right + (int)(h * 0.8)), Math.Min(r.Height, n.Bottom + (int)(h * 0.7)));
+                        Math.Max(0, cx - half), Math.Max(0, n.Top - h),
+                        Math.Min(r.Width, cx + half), Math.Min(r.Height, n.Bottom + h));
                     var abs = new Rectangle(r.X + tight.X, r.Y + tight.Y, tight.Width, tight.Height);
                     Diagnostic.Log($"  zone resserrée autour du nombre : {abs.Width}x{abs.Height} en ({abs.X},{abs.Y})");
                     zone = new ZoneRect { X = abs.X, Y = abs.Y, Width = abs.Width, Height = abs.Height, ScreenWidth = screen.Width, ScreenHeight = screen.Height };
@@ -704,7 +709,7 @@ public sealed class TrayApp : ApplicationContext
                 _settings.Zones.RemoveAll(z => (ship != "" && z.Ship == ship) || Overlap(z.Zone.ToScreen(screen), r) > 0.4);
             else
                 _settings.Zones.RemoveAll(z => Overlap(z.Zone.ToScreen(screen), r) > 0.9);
-            _settings.Zones.Add(new ShipZone { Ship = ship, Zone = zone, LastUsed = DateTime.UtcNow });
+            _settings.Zones.Add(new ShipZone { Ship = ship, Zone = zone, LastUsed = DateTime.UtcNow, Verified = verified });
             while (_settings.Zones.Count > Settings.MaxZones)
                 _settings.Zones.Remove(_settings.Zones.OrderBy(z => z.LastUsed).First());
             _settings.Save();
@@ -759,7 +764,7 @@ public sealed class TrayApp : ApplicationContext
             _nextPriceTry = DateTime.UtcNow.AddMinutes(5);
             _ = PricesAsync();
         }
-        if (_valueBusy || !_settings.ValueAuto || _settings.ResultZones.Count == 0 || !AuthService.SignedIn || !Reader.Available) return;
+        if (_busy || _valueBusy || !_settings.ValueAuto || _settings.ResultZones.Count == 0 || !AuthService.SignedIn || !Reader.Available) return;
         var game = GameScreen.GameWindow();
         if (game == IntPtr.Zero || GetForegroundWindow() != game)
         {

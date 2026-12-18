@@ -145,7 +145,11 @@ public static partial class Reader
         ras.Seek(0);
         var decoder = await BitmapDecoder.CreateAsync(ras);
         using var soft = await decoder.GetSoftwareBitmapAsync(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied);
-        var result = await engine.RecognizeAsync(soft);
+        // Un seul passage du lecteur de Windows à la fois (lecture de signature, valeur des cailloux…)
+        await OcrGate.WaitAsync();
+        OcrResult result;
+        try { result = await engine.RecognizeAsync(soft); }
+        finally { OcrGate.Release(); }
         return string.Join("\n", result.Lines.Select(l => l.Text));
     }
 
@@ -161,6 +165,7 @@ public static partial class Reader
     /// elle est rendue « transparente » pour la capture le temps de la prise : on lit le jeu derrière,
     /// pas le programme. La fenêtre reste visible pour le joueur.
     /// </summary>
+    private static readonly SemaphoreSlim OcrGate = new(1, 1);
     private static readonly List<IntPtr> Shielded = new();
 
     /// <summary>Fenêtre du programme à rendre « transparente » pendant nos captures (bandeau, valeur…).</summary>
@@ -421,7 +426,11 @@ public static partial class Reader
         ras.Seek(0);
         var decoder = await BitmapDecoder.CreateAsync(ras);
         using var soft = await decoder.GetSoftwareBitmapAsync(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied);
-        var result = await engine.RecognizeAsync(soft);
+        // Un seul passage du lecteur de Windows à la fois (lecture de signature, valeur des cailloux…)
+        await OcrGate.WaitAsync();
+        OcrResult result;
+        try { result = await engine.RecognizeAsync(soft); }
+        finally { OcrGate.Release(); }
         return result.Text ?? "";
     }
 
@@ -472,7 +481,11 @@ public static partial class Reader
         ras.Seek(0);
         var decoder = await BitmapDecoder.CreateAsync(ras);
         using var soft = await decoder.GetSoftwareBitmapAsync(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied);
-        var result = await engine.RecognizeAsync(soft);
+        // Un seul passage du lecteur de Windows à la fois (lecture de signature, valeur des cailloux…)
+        await OcrGate.WaitAsync();
+        OcrResult result;
+        try { result = await engine.RecognizeAsync(soft); }
+        finally { OcrGate.Release(); }
         return result.Lines.Select(l => l.Words.Select(w => (w.Text ?? "",
             new Rectangle((int)w.BoundingRect.X, (int)w.BoundingRect.Y, (int)Math.Ceiling(w.BoundingRect.Width), (int)Math.Ceiling(w.BoundingRect.Height)))).ToList()).ToList();
     }

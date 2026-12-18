@@ -53,6 +53,7 @@ public sealed class HotkeyWindow : NativeWindow, IDisposable
     private readonly Dictionary<int, (uint vk, uint scan, int mods)> _bindings = new();
     private volatile (int id, uint vk, uint scan, int mods)[] _snapshot = Array.Empty<(int, uint, uint, int)>();
     private readonly HashSet<uint> _down = new();   // utilisé seulement par le fil du crochet
+    private readonly HashSet<uint> _swallowed = new();   // touches gardées pour le programme (le relâchement aussi)
     private IntPtr _hook;
     private HookProc? _proc;   // gardé en vie tant que le crochet existe
     private Thread? _hookThread;
@@ -135,7 +136,12 @@ public sealed class HotkeyWindow : NativeWindow, IDisposable
                 var extended = (k.flags & LLKHF_EXTENDED) != 0;
                 // Clé unique de la touche physique (code de position + touche étendue)
                 var phys = k.scanCode | (extended ? 0x10000u : 0);
-                if (msg == WM_KEYUP || msg == WM_SYSKEYUP) _down.Remove(phys);
+                if (msg == WM_KEYUP || msg == WM_SYSKEYUP)
+                {
+                    _down.Remove(phys);
+                    if (_swallowed.Remove(phys)) return (IntPtr)1;
+                }
+                else if ((msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN) && _swallowed.Contains(phys)) return (IntPtr)1;   // répétition
                 else if ((msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN) && _down.Add(phys))   // pas de répétition
                 {
                     int mods = (Held(0x11) ? MOD_CONTROL : 0) | (Held(0x12) ? MOD_ALT : 0) | (Held(0x10) ? MOD_SHIFT : 0);
@@ -146,6 +152,9 @@ public sealed class HotkeyWindow : NativeWindow, IDisposable
                         var match = b.scan != 0 ? !extended && k.scanCode == b.scan : k.vkCode == b.vk;
                         if (!match) continue;
                         PostMessage(_target, WM_APP_PAD, (IntPtr)b.id, IntPtr.Zero);   // traité par la fenêtre du programme
+                        // Comme avant : la touche choisie est gardée pour le programme et n'arrive pas au jeu
+                        // (le pavé numérique, lui, passe : ses chiffres servent souvent ailleurs)
+                        if (b.scan == 0) { _swallowed.Add(phys); return (IntPtr)1; }
                         break;
                     }
                 }

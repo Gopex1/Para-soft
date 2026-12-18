@@ -36,6 +36,7 @@ public sealed class ShipZone
     public string Ship { get; set; } = "";     // "" = vaisseau inconnu
     public ZoneRect Zone { get; set; } = new();
     public DateTime LastUsed { get; set; } = DateTime.UtcNow;
+    public bool Verified { get; set; } = true;  // false : ajoutée sans qu'un nombre y ait été lu
 }
 
 /// <summary>Réglages, enregistrés dans %AppData%\ParallaxSignature\settings.json.</summary>
