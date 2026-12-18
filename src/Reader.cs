@@ -218,7 +218,7 @@ public static partial class Reader
        façons de mesurer la « clarté » d'un pixel, chacune avec plusieurs seuils. */
     private enum Feature { White, Luminance, BlueGreen }
 
-    public static async Task<ReadResult> ReadImagesAsync(IEnumerable<Bitmap> sources, Func<int, bool>? plausible = null)
+    public static async Task<ReadResult> ReadImagesAsync(IEnumerable<Bitmap> sources, Func<int, bool>? plausible = null, bool badge = false)
     {
         var engine = Engine ?? throw new InvalidOperationException(
             "Le lecteur de texte de Windows n’est pas disponible. Ajoutez la langue « English (United States) » dans Paramètres Windows > Heure et langue.");
@@ -234,7 +234,7 @@ public static partial class Reader
                 foreach (var t in Thresholds(values, feature))
                 {
                     var bin = Binarize(values, up.Width, up.Height, t);
-                    var value = Parse(await RecognizeAsync(engine, bin));
+                    var value = Parse(await RecognizeAsync(engine, bin), badge);
                     reads.Add(value);
                     images.Add((bin, value));
                 }
@@ -301,6 +301,15 @@ public static partial class Reader
         ('5', '6'), ('6', '8'), ('3', '8'), ('0', '8'), ('8', '9'), ('5', '3'), ('6', '0'), ('9', '0'), ('1', '7'), ('5', '8'), ('3', '9')
     };
 
+    /// <summary>La lecture correspond-elle au nombre privé d'un seul chiffre « 1 » ?</summary>
+    private static bool DropsOne(string full, string read)
+    {
+        if (full.Length != read.Length + 1) return false;
+        for (var i = 0; i < full.Length; i++)
+            if (full[i] == '1' && full.Remove(i, 1) == read) return true;
+        return false;
+    }
+
     private static double DigitSim(char a, char b) =>
         a == b ? 1 : Confusable.Contains((a, b)) || Confusable.Contains((b, a)) ? 0.5 : 0;
 
@@ -309,6 +318,21 @@ public static partial class Reader
     {
         var strs = reads.Where(r => r.HasValue).Select(r => r!.Value.ToString()).ToList();
         if (strs.Count == 0) return (null, Array.Empty<int>(), 0);
+
+        // Un « 1 » très fin disparaît parfois : « 770 » pour « 7,170 ». Si toutes les lectures sont trop
+        // courtes d'un chiffre, on cherche le minerai qui redonne la lecture en retirant un seul « 1 ».
+        var dict1 = SignatureData.Current.Select(o => o.Signature).Append(Decoder.DebrisSignature).Where(sg => sg > 0).Distinct()
+            .SelectMany(sg => Enumerable.Range(1, 80).Select(k => sg * k)).Where(plausible).Distinct().ToList();
+        var missingOne = dict1
+            .Select(v => (v, hits: strs.Count(sr => DropsOne(v.ToString(), sr))))
+            .Where(x => x.hits > 0).OrderByDescending(x => x.hits).ToList();
+        var sameLen = strs.Any(sr => dict1.Any(v => v.ToString().Length == sr.Length));
+        if (!sameLen && missingOne.Count > 0)
+        {
+            var topM = missingOne[0];
+            var altsM = missingOne.Skip(1).Where(x => x.hits == topM.hits).Take(3).Select(x => x.v).ToArray();
+            return (topM.v, altsM, 0);
+        }
         var len = strs.GroupBy(s => s.Length).OrderByDescending(g => g.Count()).ThenByDescending(g => g.Key).First().Key;
         var same = strs.Where(s => s.Length == len).ToList();
 
@@ -417,8 +441,16 @@ public static partial class Reader
 
     private static async Task<string> RecognizeAsync(OcrEngine engine, Bitmap bmp)
     {
+        // Marge blanche autour du nombre : le lecteur de Windows lit nettement mieux un texte qui ne touche pas les bords
+        var margin = Math.Max(16, bmp.Height / 3);
+        using var padded = new Bitmap(bmp.Width + margin * 2, bmp.Height + margin * 2, PixelFormat.Format32bppArgb);
+        using (var g = Graphics.FromImage(padded))
+        {
+            g.Clear(Color.White);
+            g.DrawImageUnscaled(bmp, margin, margin);
+        }
         using var ms = new MemoryStream();
-        bmp.Save(ms, ImageFormat.Png);
+        padded.Save(ms, ImageFormat.Png);
         using var ras = new InMemoryRandomAccessStream();
         using (var writer = new DataWriter(ras.GetOutputStreamAt(0)))
         {
@@ -453,7 +485,7 @@ public static partial class Reader
         var crop = Rectangle.Intersect(new Rectangle(0, 0, region.Width, region.Height), Rectangle.Inflate(b, pad, pad));
         using var img = region.Clone(crop, region.PixelFormat);
         Diagnostic.Save(img);
-        var result = await ReadImagesAsync(new[] { img }, plausible);
+        var result = await ReadImagesAsync(new[] { img }, plausible, badge: true);
         return (result, new Rectangle(search.X + crop.X, search.Y + crop.Y, crop.Width, crop.Height));
     }
 
@@ -585,7 +617,7 @@ public static partial class Reader
     private static partial Regex Plain();
 
     /// <summary>Repère « 97,170 » (ou « 97170 ») dans le texte lu.</summary>
-    public static int? Parse(string text)
+    public static int? Parse(string text, bool badge = false)
     {
         // confusions classiques lettre / chiffre
         var t = text.Replace('O', '0').Replace('o', '0').Replace('D', '0').Replace('l', '1').Replace('I', '1').Replace('|', '1');
@@ -593,6 +625,19 @@ public static partial class Reader
         if (m.Success && int.TryParse(m.Groups[1].Value + m.Groups[2].Value, out var n) && n >= 1000) return n;
         m = Plain().Match(t);
         if (m.Success && int.TryParse(m.Groups[1].Value, out n) && n >= 1000) return n;
+        // Dans un cadre de signature, un nombre de 3 chiffres est un « 1 » perdu (« 770 » pour 7,170) : gardé pour la correction
+        if (badge)
+        {
+            var short3 = System.Text.RegularExpressions.Regex.Match(t, @"(?<!\d)(\d)[,.]?(\d{2})(?!\d)");
+            if (short3.Success && int.TryParse(short3.Groups[1].Value + short3.Groups[2].Value, out n) && n >= 100) return n;
+        }
+        // « 7,1 70 » : un espace lu en trop au milieu du nombre (chiffres « 1 » fins)
+        var compact = System.Text.RegularExpressions.Regex.Replace(t, @"(?<=[\d,.])\s+(?=\d)", "");
+        if (compact != t)
+        {
+            m = Separated().Match(compact);
+            if (m.Success && int.TryParse(m.Groups[1].Value + m.Groups[2].Value, out n) && n >= 1000) return n;
+        }
         return null;
     }
 }

@@ -565,12 +565,12 @@ public sealed class TrayApp : ApplicationContext
             foreach (var z in order)
             {
                 var rect = z.Zone.ToScreen(screen);
-                var r = await Reader.ReadScreenAsync(rect, _settings.Diagnostic, Plausible);
+                var r = await Task.Run(() => Reader.ReadScreenAsync(rect, _settings.Diagnostic, Plausible));
                 // Rien lu : la zone est peut-être trop serrée. On réessaie avec une zone élargie autour.
                 if (r.Value == null)
                 {
                     var wide = Rectangle.Intersect(screen, Rectangle.Inflate(rect, Math.Max(rect.Width * 3 / 5, 60), Math.Max(rect.Height * 2 / 5, 16)));
-                    var r2 = await Reader.ReadScreenAsync(wide, _settings.Diagnostic, Plausible);
+                    var r2 = await Task.Run(() => Reader.ReadScreenAsync(wide, _settings.Diagnostic, Plausible));
                     Diagnostic.Log($"  zone élargie {wide.Width}x{wide.Height} en ({wide.X},{wide.Y}) → {(r2.Value?.ToString() ?? "rien lu")} · lectures : {r2.Detail}");
                     if (r2.Value != null) { r.Preview?.Dispose(); r = r2; }
                     else r2.Preview?.Dispose();
@@ -578,7 +578,7 @@ public sealed class TrayApp : ApplicationContext
                 // Toujours rien : le cadre orange de la signature a pu bouger avec la tête ou le vaisseau
                 if (r.Value == null)
                 {
-                    var (r3, badge) = await Reader.ReadBadgeAroundAsync(rect, screen, Plausible);
+                    var (r3, badge) = await Task.Run(() => Reader.ReadBadgeAroundAsync(rect, screen, Plausible));
                     Diagnostic.Log(badge is Rectangle bb
                         ? $"  cadre orange trouvé {bb.Width}x{bb.Height} en ({bb.X},{bb.Y}) → {(r3?.Value?.ToString() ?? "rien lu")} · lectures : {r3?.Detail}"
                         : "  aucun cadre orange autour de la zone");
