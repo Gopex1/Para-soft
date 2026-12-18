@@ -363,3 +363,22 @@ select.input option { background: #0a0b0d; }
 
 .warn-banner { border-color: rgba(245, 158, 11, .5); background: linear-gradient(90deg, rgba(245, 158, 11, .14), transparent 70%), var(--color-surface); }
 .warn-banner strong { color: #f5b942; }
+
+/* Boutons de manette (Réglages) */
+.key-field { display: grid; gap: 6px; }
+.key-field .field-label { margin: 0; }
+.joy-row { display: flex; align-items: center; gap: 10px; min-height: 26px; }
+.joy-btn { display: inline-flex; align-items: center; gap: 7px; max-width: 100%; padding: 4px 10px; border: 1px dashed var(--color-border-subtle); border-radius: 6px; background: none; color: var(--color-text-muted); font: inherit; font-size: 12px; cursor: pointer; overflow: hidden; }
+.joy-btn span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.joy-btn svg { flex: none; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.joy-btn:hover { color: var(--color-text-secondary); border-color: var(--color-text-muted); }
+.joy-btn.is-set { border-style: solid; color: var(--color-text-primary, #fff); background: rgba(255, 255, 255, .04); }
+.joy-btn.is-capturing { border-style: solid; border-color: var(--color-primary); color: #fff; background: rgba(229, 9, 20, .12); }
+.joy-clear { font-size: 12px; }
+.settings .field-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px 22px; }
+.key-field { min-width: 0; }
+.key-field .input { width: 100%; box-sizing: border-box; }
+.joy-row { min-width: 0; }
+.joy-btn { flex: 1 1 auto; min-width: 0; }
+.joy-clear { flex: none; }
+@media (max-width: 1000px) { .settings .field-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

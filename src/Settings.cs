@@ -23,6 +23,13 @@ public sealed class ZoneRect
     }
 }
 
+/// <summary>Bouton de joystick / manette associé à une action.</summary>
+public sealed class JoyBinding
+{
+    public string Id { get; set; } = "";      // « VID_231D&PID_0200:12 »
+    public string Label { get; set; } = "";   // « VKB Gladiator · bouton 12 »
+}
+
 /// <summary>Zone ciblée pour un vaisseau : la signature n'est pas au même endroit selon le cockpit.</summary>
 public sealed class ShipZone
 {
@@ -44,7 +51,9 @@ public sealed class Settings
     public int ValueModifiers { get; set; } = HotkeyWindow.MOD_CONTROL;
     public int ValueZoneKey { get; set; } = (int)Keys.F11;
     public int ValueZoneModifiers { get; set; } = HotkeyWindow.MOD_CONTROL | HotkeyWindow.MOD_SHIFT;
-    public bool ValueAuto { get; set; } = true;                        // lecture auto du panneau RESULTS
+    public bool ValueAuto { get; set; } = true;
+    /// <summary>Boutons de joystick par action : read, zone, refinery, value, valueZone.</summary>
+    public Dictionary<string, JoyBinding> Joy { get; set; } = new();                        // lecture auto du panneau RESULTS
     public string RefineMethod { get; set; } = "Dinyx Solventation";
     public List<ShipZone> ResultZones { get; set; } = new();          // panneau RESULTS, une zone par vaisseau
     public ZoneRect? Zone { get; set; }                    // ancienne zone unique (reprise dans Zones)
@@ -74,6 +83,7 @@ public sealed class Settings
                 var s = JsonSerializer.Deserialize<Settings>(File.ReadAllText(FilePath)) ?? new Settings();
                 s.Zones ??= new();
                 s.ResultZones ??= new();
+                s.Joy ??= new();
                 s.RefineMethod ??= "Dinyx Solventation";
                 if (s.Zone != null && s.Zones.Count == 0) s.Zones.Add(new ShipZone { Zone = s.Zone });
                 s.Zone = null;

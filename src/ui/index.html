@@ -293,28 +293,63 @@
             <form class="settings" data-role="settings">
                 <article class="panel">
                     <h2 class="panel-title">Touches</h2>
-                    <p class="hint">Cliquez dans une case, puis appuyez sur la touche (ou la combinaison) voulue. Choisissez des touches que Star Citizen n’utilise pas.</p>
+                    <p class="hint">Cliquez dans une case, puis appuyez sur la touche (ou la combinaison) voulue. Vous pouvez aussi associer un <strong>bouton de joystick, HOTAS ou manette</strong> : cliquez sur « Bouton manette… » puis appuyez sur le bouton. La touche et le bouton marchent tous les deux. Le jeu reçoit aussi la touche ou le bouton : choisissez-en que Star Citizen n’utilise pas.</p>
                     <div class="field-grid">
-                        <label class="field">
-                            <span class="field-label">Lire la signature</span>
-                            <input class="input key-input" type="text" readonly data-key="read">
-                        </label>
-                        <label class="field">
-                            <span class="field-label">Cibler la zone</span>
-                            <input class="input key-input" type="text" readonly data-key="zone">
-                        </label>
-                        <label class="field">
-                            <span class="field-label">Lire l’écran de raffinage</span>
-                            <input class="input key-input" type="text" readonly data-key="refinery">
-                        </label>
-                        <label class="field">
-                            <span class="field-label">Valeur du caillou</span>
-                            <input class="input key-input" type="text" readonly data-key="value">
-                        </label>
-                        <label class="field">
-                            <span class="field-label">Cibler le panneau RESULTS</span>
-                            <input class="input key-input" type="text" readonly data-key="valueZone">
-                        </label>
+                        <div class="field key-field">
+                            <label class="field-label" for="key-read">Lire la signature</label>
+                            <input class="input key-input" id="key-read" type="text" readonly data-key="read">
+                            <div class="joy-row">
+                                <button class="joy-btn" type="button" data-joy="read" title="Associer un bouton de joystick, HOTAS ou manette">
+                                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9h12a4 4 0 0 1 4 4v1a3 3 0 0 1-5.2 2l-1.3-1.5h-7L7.2 16A3 3 0 0 1 2 14v-1a4 4 0 0 1 4-4zM7 11v3M5.5 12.5h3M15.5 12h.01M18 13.5h.01"/></svg>
+                                    <span data-joy-label="read">Bouton manette…</span>
+                                </button>
+                                <button class="link-btn joy-clear" type="button" data-joy-clear="read" hidden>Retirer</button>
+                            </div>
+                        </div>
+                        <div class="field key-field">
+                            <label class="field-label" for="key-zone">Cibler la zone</label>
+                            <input class="input key-input" id="key-zone" type="text" readonly data-key="zone">
+                            <div class="joy-row">
+                                <button class="joy-btn" type="button" data-joy="zone" title="Associer un bouton de joystick, HOTAS ou manette">
+                                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9h12a4 4 0 0 1 4 4v1a3 3 0 0 1-5.2 2l-1.3-1.5h-7L7.2 16A3 3 0 0 1 2 14v-1a4 4 0 0 1 4-4zM7 11v3M5.5 12.5h3M15.5 12h.01M18 13.5h.01"/></svg>
+                                    <span data-joy-label="zone">Bouton manette…</span>
+                                </button>
+                                <button class="link-btn joy-clear" type="button" data-joy-clear="zone" hidden>Retirer</button>
+                            </div>
+                        </div>
+                        <div class="field key-field">
+                            <label class="field-label" for="key-refinery">Lire l’écran de raffinage</label>
+                            <input class="input key-input" id="key-refinery" type="text" readonly data-key="refinery">
+                            <div class="joy-row">
+                                <button class="joy-btn" type="button" data-joy="refinery" title="Associer un bouton de joystick, HOTAS ou manette">
+                                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9h12a4 4 0 0 1 4 4v1a3 3 0 0 1-5.2 2l-1.3-1.5h-7L7.2 16A3 3 0 0 1 2 14v-1a4 4 0 0 1 4-4zM7 11v3M5.5 12.5h3M15.5 12h.01M18 13.5h.01"/></svg>
+                                    <span data-joy-label="refinery">Bouton manette…</span>
+                                </button>
+                                <button class="link-btn joy-clear" type="button" data-joy-clear="refinery" hidden>Retirer</button>
+                            </div>
+                        </div>
+                        <div class="field key-field">
+                            <label class="field-label" for="key-value">Valeur du caillou</label>
+                            <input class="input key-input" id="key-value" type="text" readonly data-key="value">
+                            <div class="joy-row">
+                                <button class="joy-btn" type="button" data-joy="value" title="Associer un bouton de joystick, HOTAS ou manette">
+                                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9h12a4 4 0 0 1 4 4v1a3 3 0 0 1-5.2 2l-1.3-1.5h-7L7.2 16A3 3 0 0 1 2 14v-1a4 4 0 0 1 4-4zM7 11v3M5.5 12.5h3M15.5 12h.01M18 13.5h.01"/></svg>
+                                    <span data-joy-label="value">Bouton manette…</span>
+                                </button>
+                                <button class="link-btn joy-clear" type="button" data-joy-clear="value" hidden>Retirer</button>
+                            </div>
+                        </div>
+                        <div class="field key-field">
+                            <label class="field-label" for="key-valueZone">Cibler le panneau RESULTS</label>
+                            <input class="input key-input" id="key-valueZone" type="text" readonly data-key="valueZone">
+                            <div class="joy-row">
+                                <button class="joy-btn" type="button" data-joy="valueZone" title="Associer un bouton de joystick, HOTAS ou manette">
+                                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9h12a4 4 0 0 1 4 4v1a3 3 0 0 1-5.2 2l-1.3-1.5h-7L7.2 16A3 3 0 0 1 2 14v-1a4 4 0 0 1 4-4zM7 11v3M5.5 12.5h3M15.5 12h.01M18 13.5h.01"/></svg>
+                                    <span data-joy-label="valueZone">Bouton manette…</span>
+                                </button>
+                                <button class="link-btn joy-clear" type="button" data-joy-clear="valueZone" hidden>Retirer</button>
+                            </div>
+                        </div>
                     </div>
                 </article>
 

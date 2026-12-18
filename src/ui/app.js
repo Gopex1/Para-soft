@@ -23,6 +23,8 @@
     let oreSystem = '';
     let seenRefinery = 0;
     const pending = { read: null, zone: null, refinery: null, value: null, valueZone: null };
+    let joyPending = {};          // boutons de manette modifiés (non encore enregistrés)
+    let joyWaiting = null;        // action qui attend un bouton
     let statsData = null;
     let statsPeriod = 'week';
 
@@ -247,6 +249,8 @@
         $('[data-key="value"]').value = s.valueLabel;
         $('[data-key="valueZone"]').value = s.valueZoneLabel;
         $('[data-role="value-auto"]').checked = s.valueAuto;
+        joyPending = {};
+        renderJoy();
         $('[data-role="refine-method"]').innerHTML = (state.refineMethods || []).map((m) =>
             `<option value="${esc(m.name)}"${m.name === s.refineMethod ? ' selected' : ''}>${esc(m.name)} (rendement ≈ ${m.yieldPct} %)</option>`).join('');
         const rz = state.resultZones || [];
@@ -269,6 +273,42 @@
         $('[data-role="start-minimized"]').checked = s.startMinimized;
         $('[data-role="diagnostic"]').checked = s.diagnostic;
     }
+
+    /* ---- boutons de manette ---- */
+    function joyLabelOf(which) {
+        if (which in joyPending) return joyPending[which]?.label || null;
+        return state?.settings?.joy?.[which] || null;
+    }
+    function renderJoy() {
+        $$('[data-joy]').forEach((b) => {
+            const which = b.dataset.joy;
+            const label = joyLabelOf(which);
+            const waiting = joyWaiting === which;
+            b.classList.toggle('is-set', !!label);
+            b.classList.toggle('is-capturing', waiting);
+            $(`[data-joy-label="${which}"]`).textContent = waiting ? 'Appuyez sur un bouton…' : (label || 'Bouton manette…');
+            b.title = waiting ? 'Appuyez sur un bouton de votre joystick, HOTAS ou manette (Échap ou clic pour annuler)' : (label || 'Associer un bouton de joystick, HOTAS ou manette');
+            $(`[data-joy-clear="${which}"]`).hidden = !label || waiting;
+        });
+    }
+    function stopJoyWait() {
+        if (!joyWaiting) return;
+        joyWaiting = null;
+        send('joyCancel');
+        renderJoy();
+    }
+    $$('[data-joy]').forEach((b) => b.addEventListener('click', () => {
+        if (joyWaiting === b.dataset.joy) { stopJoyWait(); return; }
+        joyWaiting = b.dataset.joy;
+        send('joyCapture', { which: joyWaiting });
+        renderJoy();
+    }));
+    $$('[data-joy-clear]').forEach((b) => b.addEventListener('click', () => {
+        joyPending[b.dataset.joyClear] = null;
+        settingsDirty = true;
+        renderJoy();
+    }));
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && joyWaiting) stopJoyWait(); });
 
     $$('.key-input').forEach((input) => {
         const which = input.dataset.key;
@@ -315,6 +355,7 @@
             refineryKey: pending.refinery.key, refineryModifiers: pending.refinery.mods,
             valueKey: pending.value.key, valueModifiers: pending.value.mods,
             valueZoneKey: pending.valueZone.key, valueZoneModifiers: pending.valueZone.mods,
+            joy: joyPending,
             overlayPosition: $('[data-role="position"] .is-on')?.dataset.value || 'top',
             overlaySeconds: Number($('[data-role="seconds"]').value),
             startMinimized: $('[data-role="start-minimized"]').checked,
@@ -535,6 +576,16 @@
         else if (msg.type === 'refineryDone') $('[data-role="choose-modal"]').hidden = true;
         else if (msg.type === 'stats') { statsData = p; renderStats(); }
         else if (msg.type === 'navigate') go(p.page);
+        else if (msg.type === 'joyCaptured') {
+            if (joyWaiting !== p.which) return;
+            joyWaiting = null;
+            // Le même bouton ne peut servir qu'à une action
+            Object.keys(pending).forEach((w) => { if (w !== p.which && joyLabelOf(w) === p.label) joyPending[w] = null; });
+            joyPending[p.which] = { id: p.id, label: p.label };
+            settingsDirty = true;
+            renderJoy();
+            toast(`${p.label} associé. Pensez à enregistrer.`, 'success');
+        }
     }
     if (host) host.addEventListener('message', (e) => receive(e.data));
     window.__parallaxReceive = receive; // utilisé pour les tests de rendu

@@ -13,6 +13,14 @@ public sealed class TrayApp : ApplicationContext
     private readonly Settings _settings = Settings.Load();
     private readonly NotifyIcon _tray = new();
     private readonly HotkeyWindow _hotkeys = new();
+    private readonly JoystickInput _joy = new();
+    private string? _joyCapture;   // action en attente d'un bouton (Réglages)
+
+    private static readonly (string Name, int Id)[] Actions =
+    {
+        ("read", HotkeyWindow.ReadId), ("zone", HotkeyWindow.ZoneId), ("refinery", HotkeyWindow.RefineryId),
+        ("value", HotkeyWindow.ValueId), ("valueZone", HotkeyWindow.ValueZoneId)
+    };
     private readonly OverlayForm _overlay = new();
     private readonly ValuePanelForm _valuePanel = new();
     private readonly System.Windows.Forms.Timer _valueTimer = new() { Interval = 1500 };
@@ -85,18 +93,17 @@ public sealed class TrayApp : ApplicationContext
         Shortcuts.Create(Shortcuts.StartMenuPath);
         if (File.Exists(Shortcuts.DesktopPath)) Shortcuts.Create(Shortcuts.DesktopPath);
 
-        _hotkeys.Pressed += id =>
+        _hotkeys.Pressed += id => OnAction(id, "Touche");
+        _joy.ButtonDown += (id, label) =>
         {
-            Diagnostic.Log("Touche reçue : " + id switch
+            if (_joyCapture is string which)
             {
-                HotkeyWindow.ReadId => "lecture", HotkeyWindow.ZoneId => "ciblage", HotkeyWindow.RefineryId => "raffinage",
-                HotkeyWindow.ValueId => "valeur du caillou", _ => "ciblage du panneau RESULTS"
-            });
-            if (id == HotkeyWindow.ReadId) _ = ReadAsync(0);
-            else if (id == HotkeyWindow.ZoneId) _ = TargetZoneAsync(0);
-            else if (id == HotkeyWindow.RefineryId) _ = ReadRefineryScreenAsync();
-            else if (id == HotkeyWindow.ValueId) _ = ReadValueAsync(manual: true);
-            else if (id == HotkeyWindow.ValueZoneId) _ = TargetResultsAsync(0);
+                _joyCapture = null;
+                _window.Post("joyCaptured", new { which, id, label });
+                return;
+            }
+            foreach (var (name, actionId) in Actions)
+                if (_settings.Joy.TryGetValue(name, out var b) && b.Id == id) { OnAction(actionId, "Bouton manette"); break; }
         };
         RegisterHotkeys();
 
@@ -243,6 +250,7 @@ public sealed class TrayApp : ApplicationContext
                 valueZoneKey = _settings.ValueZoneKey, valueZoneModifiers = _settings.ValueZoneModifiers,
                 valueZoneLabel = Settings.KeyLabel(_settings.ValueZoneKey, _settings.ValueZoneModifiers),
                 valueAuto = _settings.ValueAuto,
+                joy = Actions.ToDictionary(a => a.Name, a => _settings.Joy.TryGetValue(a.Name, out var jb) ? jb.Label : null),
                 refineMethod = _settings.RefineMethod,
                 shareStats = _settings.ShareStats,
                 handle = _settings.Handle
@@ -364,8 +372,18 @@ public sealed class TrayApp : ApplicationContext
                     _hotkeys.Register(HotkeyWindow.ReadId, 0, 0);   // touches libérées pendant la saisie
                     _hotkeys.Register(HotkeyWindow.ZoneId, 0, 0);
                     _hotkeys.Register(HotkeyWindow.RefineryId, 0, 0);
+                    _hotkeys.Register(HotkeyWindow.ValueId, 0, 0);
+                    _hotkeys.Register(HotkeyWindow.ValueZoneId, 0, 0);
                 }
                 else RegisterHotkeys();
+                break;
+            case "joyCapture":
+                _joyCapture = m.TryGetProperty("which", out var jw) ? jw.GetString() : null;
+                if (_joyCapture == null) break;
+                if (!_joy.Available) { _joyCapture = null; Toast("Windows ne donne pas accès aux manettes sur ce PC.", "error"); }
+                break;
+            case "joyCancel":
+                _joyCapture = null;
                 break;
             case "browseLog":
                 using (var dlg = new OpenFileDialog { Filter = "Game.log|Game.log|Fichiers journal|*.log", Title = "Choisir le fichier Game.log (dossier StarCitizen\\LIVE)" })
@@ -444,6 +462,15 @@ public sealed class TrayApp : ApplicationContext
         _settings.ValueZoneKey = Int("valueZoneKey", _settings.ValueZoneKey);
         _settings.ValueZoneModifiers = Int("valueZoneModifiers", _settings.ValueZoneModifiers);
         _settings.ValueAuto = Bool("valueAuto", _settings.ValueAuto);
+        // Boutons de manette : { joy: { read: { id, label } | null, … } }
+        if (m.TryGetProperty("joy", out var joyEl) && joyEl.ValueKind == JsonValueKind.Object)
+            foreach (var (name, _) in Actions)
+            {
+                if (!joyEl.TryGetProperty(name, out var jb)) continue;
+                if (jb.ValueKind == JsonValueKind.Object && jb.TryGetProperty("id", out var jid) && jid.GetString() is string idStr && idStr.Length > 0)
+                    _settings.Joy[name] = new JoyBinding { Id = idStr, Label = jb.TryGetProperty("label", out var jl) ? jl.GetString() ?? idStr : idStr };
+                else _settings.Joy.Remove(name);
+            }
         if (m.TryGetProperty("refineMethod", out var rmEl) && rmEl.GetString() is string rm && RockValuer.Methods.Any(x => x.Name == rm))
             _settings.RefineMethod = rm;
         _settings.RefineryModifiers = Int("refineryModifiers", _settings.RefineryModifiers);
@@ -477,6 +504,20 @@ public sealed class TrayApp : ApplicationContext
         _overlay.Hide();
         await Task.Delay(150);
         return true;
+    }
+
+    private void OnAction(int id, string source)
+    {
+        Diagnostic.Log($"{source} reçu : " + id switch
+        {
+            HotkeyWindow.ReadId => "lecture", HotkeyWindow.ZoneId => "ciblage", HotkeyWindow.RefineryId => "raffinage",
+            HotkeyWindow.ValueId => "valeur du caillou", _ => "ciblage du panneau RESULTS"
+        });
+        if (id == HotkeyWindow.ReadId) _ = ReadAsync(0);
+        else if (id == HotkeyWindow.ZoneId) _ = TargetZoneAsync(0);
+        else if (id == HotkeyWindow.RefineryId) _ = ReadRefineryScreenAsync();
+        else if (id == HotkeyWindow.ValueId) _ = ReadValueAsync(manual: true);
+        else if (id == HotkeyWindow.ValueZoneId) _ = TargetResultsAsync(0);
     }
 
     /// <summary>Lecture et ciblage réservés aux membres connectés.</summary>
@@ -1212,6 +1253,7 @@ public sealed class TrayApp : ApplicationContext
         _statsTimer.Dispose();
         _valueTimer.Dispose();
         _elevationTimer.Dispose();
+        _joy.Dispose();
         _valuePanel.Dispose();
         _stats.Save();
         if (_settings.ShareStats == true && AuthService.SignedIn)
