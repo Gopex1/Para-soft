@@ -445,7 +445,7 @@ public static partial class Reader
     /// </summary>
     public static async Task<(ReadResult? Result, Rectangle? Badge)> ReadBadgeAroundAsync(Rectangle zone, Rectangle screen, Func<int, bool>? plausible)
     {
-        var search = Rectangle.Intersect(screen, Rectangle.Inflate(zone, Math.Max(220, zone.Width * 2), Math.Max(160, zone.Height * 4)));
+        var search = Rectangle.Intersect(screen, Rectangle.Inflate(zone, Math.Max(320, zone.Width * 3), Math.Max(240, zone.Height * 6)));
         using var region = Capture(search);
         var box = FindBadge(region);
         if (box is not Rectangle b) return (null, null);
@@ -463,6 +463,7 @@ public static partial class Reader
         int w = bmp.Width, h = bmp.Height;
         var data = bmp.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
         var mask = new bool[w * h];
+        var white = new bool[w * h];
         try
         {
             var stride = data.Stride;
@@ -473,8 +474,9 @@ public static partial class Reader
             {
                 var i = y * stride + x * 4;
                 int bl = buf[i], g = buf[i + 1], r = buf[i + 2];
-                // fond orangé du cadre, ou texte blanc posé dessus (rempli ensuite par le rectangle)
-                mask[y * w + x] = r > 185 && r - bl > 70 && g > 85 && g < 200;
+                // fond orangé du cadre (pas le jaune des étiquettes « INCONNU » ni de l'icône de repère)
+                mask[y * w + x] = r > 185 && r - bl > 70 && g > 85 && g < 200 && (g - bl) * 100 < (r - bl) * 65;
+                white[y * w + x] = r > 190 && g > 190 && bl > 190;
             }
         }
         finally { bmp.UnlockBits(data); }
@@ -506,6 +508,12 @@ public static partial class Reader
             if (bh < 8 || bh > 90 || bw < bh * 2 || bw > bh * 9 || area < 120) continue;
             var fill = area / (double)(bw * bh);
             if (fill < 0.35) continue;   // un cadre plein, pas un texte orange fin
+            // Le cadre de signature contient un nombre écrit en blanc
+            var whites = 0;
+            for (var yy = minY; yy <= maxY; yy++)
+            for (var xx = minX; xx <= maxX; xx++)
+                if (white[yy * w + xx]) whites++;
+            if (whites < 8) continue;
             // Le plus grand, et à taille égale le plus proche du centre de la zone cherchée
             var dist = Math.Abs(minX + bw / 2 - w / 2) + Math.Abs(minY + bh / 2 - h / 2);
             var score = area * fill / (1 + dist / (double)Math.Max(w, h));
