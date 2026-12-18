@@ -457,7 +457,7 @@ public sealed class TrayApp : ApplicationContext
         var problems = RegisterHotkeys();
         StartLogWatcher();
         PushState();
-        if (problems.Count > 0) Toast($"{string.Join(", ", problems)} est déjà utilisé par un autre programme : choisissez une autre touche.", "error");
+        if (problems.Count > 0) Toast($"{string.Join(", ", problems)} ne peut pas être surveillé par Windows : relancez le programme ou choisissez une autre touche.", "error");
         else Toast("Réglages enregistrés.", "success");
     }
 

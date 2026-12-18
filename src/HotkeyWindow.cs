@@ -4,13 +4,9 @@ namespace ParallaxSignature;
 
 /// <summary>
 /// Touches globales (fonctionnent pendant que le jeu a le focus).
-/// Le programme écoute seulement la touche choisie : il n'envoie rien au jeu.
-///
-/// Les chiffres du pavé numérique (et sa virgule) changent de code selon le Verr. Num :
-/// Pavé 7 = « NumPad7 » avec Verr. Num, « Début » sans. Pour eux, on reconnaît la touche
-/// physique (code de position du clavier) avec un crochet clavier Windows standard,
-/// qui laisse passer la touche normalement : elle marche quel que soit le Verr. Num,
-/// sans bloquer les vraies touches Début, flèches, etc.
+/// Crochet clavier Windows standard (comme le « appuyer pour parler » de Discord) : le programme
+/// regarde seulement si la touche choisie est appuyée, n'envoie rien au jeu et laisse passer la touche.
+/// Les chiffres du pavé numérique sont reconnus par leur position (avec ou sans Verr. Num).
 /// </summary>
 public sealed class HotkeyWindow : NativeWindow, IDisposable
 {
@@ -53,46 +49,77 @@ public sealed class HotkeyWindow : NativeWindow, IDisposable
     };
     public static bool IsPadKey(int vk) => PadScan.ContainsKey(vk);
 
-    private readonly Dictionary<int, (uint scan, int mods)> _padBindings = new();
-    private readonly HashSet<uint> _down = new();
+    /// <summary>Touche par action : code de touche, ou position physique pour le pavé numérique.</summary>
+    private readonly Dictionary<int, (uint vk, uint scan, int mods)> _bindings = new();
+    private volatile (int id, uint vk, uint scan, int mods)[] _snapshot = Array.Empty<(int, uint, uint, int)>();
+    private readonly HashSet<uint> _down = new();   // utilisé seulement par le fil du crochet
     private IntPtr _hook;
     private HookProc? _proc;   // gardé en vie tant que le crochet existe
+    private Thread? _hookThread;
+    private uint _hookThreadId;
+    private IntPtr _target;    // fenêtre qui reçoit les touches (copie utilisable depuis le fil du crochet)
+
+    [DllImport("kernel32.dll")] private static extern uint GetCurrentThreadId();
+    [DllImport("user32.dll")] private static extern bool PostThreadMessage(uint threadId, uint msg, IntPtr w, IntPtr l);
+    [DllImport("user32.dll")] private static extern int GetMessage(out MSG msg, IntPtr hWnd, uint min, uint max);
+    [StructLayout(LayoutKind.Sequential)] private struct MSG { public IntPtr hwnd; public uint message; public IntPtr wParam, lParam; public uint time; public int x, y; }
+    private const uint WM_QUIT = 0x12;
 
     public event Action<int>? Pressed;
 
     public HotkeyWindow() => CreateHandle(new CreateParams());
 
-    /// <summary>Associe une touche à une action. key = 0 libère l'action.</summary>
+    /// <summary>
+    /// Associe une touche à une action. key = 0 libère l'action.
+    /// Les touches passent par un crochet clavier Windows standard (comme le « appuyer pour parler » de Discord) :
+    /// il voit la touche même quand le jeu a le focus, et la laisse passer au jeu.
+    /// </summary>
     public bool Register(int id, int modifiers, int key)
     {
-        UnregisterHotKey(Handle, id);
-        _padBindings.Remove(id);
-        bool ok = true;
-        if (key == 0) { }
-        else if (PadScan.TryGetValue(key, out var scan))
+        UnregisterHotKey(Handle, id);   // ancienne méthode (versions précédentes)
+        _bindings.Remove(id);
+        var ok = true;
+        if (key != 0)
         {
-            _padBindings[id] = (scan, modifiers);
+            _bindings[id] = ((uint)key, PadScan.TryGetValue(key, out var scan) ? scan : 0u, modifiers);
             ok = EnsureHook();
         }
-        else ok = RegisterHotKey(Handle, id, (uint)(modifiers | MOD_NOREPEAT), (uint)key);
-        if (_padBindings.Count == 0) RemoveHook();
+        _snapshot = _bindings.Select(kv => (kv.Key, kv.Value.vk, kv.Value.scan, kv.Value.mods)).ToArray();
+        if (_bindings.Count == 0) RemoveHook();
         return ok;
     }
 
+    /// <summary>
+    /// Le crochet tourne sur son propre fil : il répond toujours tout de suite, même quand
+    /// le programme est occupé à lire l'écran (sinon Windows finit par l'ignorer).
+    /// </summary>
     private bool EnsureHook()
     {
-        if (_hook != IntPtr.Zero) return true;
-        _proc = HookCallback;
-        _hook = SetWindowsHookEx(WH_KEYBOARD_LL, _proc, GetModuleHandle(null), 0);
+        if (_hookThread != null) return _hook != IntPtr.Zero;
+        _target = Handle;
+        using var ready = new ManualResetEventSlim();
+        _hookThread = new Thread(() =>
+        {
+            _hookThreadId = GetCurrentThreadId();
+            _proc = HookCallback;
+            _hook = SetWindowsHookEx(WH_KEYBOARD_LL, _proc, GetModuleHandle(null), 0);
+            ready.Set();
+            if (_hook == IntPtr.Zero) return;
+            while (GetMessage(out _, IntPtr.Zero, 0, 0) > 0) { }
+            UnhookWindowsHookEx(_hook);
+            _hook = IntPtr.Zero;
+        }) { IsBackground = true, Name = "Touches Parallax" };
+        _hookThread.Start();
+        ready.Wait(3000);
         return _hook != IntPtr.Zero;
     }
 
     private void RemoveHook()
     {
-        if (_hook == IntPtr.Zero) return;
-        UnhookWindowsHookEx(_hook);
-        _hook = IntPtr.Zero;
-        _down.Clear();
+        if (_hookThread == null) return;
+        PostThreadMessage(_hookThreadId, WM_QUIT, IntPtr.Zero, IntPtr.Zero);
+        _hookThread.Join(1000);
+        _hookThread = null;
     }
 
     private static bool Held(int vk) => (GetAsyncKeyState(vk) & 0x8000) != 0;
@@ -103,18 +130,25 @@ public sealed class HotkeyWindow : NativeWindow, IDisposable
         {
             var k = Marshal.PtrToStructure<KBDLLHOOKSTRUCT>(lParam);
             int msg = wParam.ToInt32();
-            bool pad = (k.flags & LLKHF_EXTENDED) == 0 && (k.flags & LLKHF_INJECTED) == 0;
-            if (pad && (msg == WM_KEYUP || msg == WM_SYSKEYUP)) _down.Remove(k.scanCode);
-            else if (pad && (msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN) && _down.Add(k.scanCode))
+            if ((k.flags & LLKHF_INJECTED) == 0)
             {
-                int mods = (Held(0x11) ? MOD_CONTROL : 0) | (Held(0x12) ? MOD_ALT : 0) | (Held(0x10) ? MOD_SHIFT : 0);
-                foreach (var (id, b) in _padBindings)
-                    if (b.scan == k.scanCode && b.mods == mods)
+                var extended = (k.flags & LLKHF_EXTENDED) != 0;
+                // Clé unique de la touche physique (code de position + touche étendue)
+                var phys = k.scanCode | (extended ? 0x10000u : 0);
+                if (msg == WM_KEYUP || msg == WM_SYSKEYUP) _down.Remove(phys);
+                else if ((msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN) && _down.Add(phys))   // pas de répétition
+                {
+                    int mods = (Held(0x11) ? MOD_CONTROL : 0) | (Held(0x12) ? MOD_ALT : 0) | (Held(0x10) ? MOD_SHIFT : 0);
+                    foreach (var b in _snapshot)
                     {
-                        // Hors du crochet : il doit rendre la main tout de suite
-                        BeginInvokeOnUi(id);
+                        if (b.mods != mods) continue;
+                        // Pavé numérique : la position physique (marche avec ou sans Verr. Num)
+                        var match = b.scan != 0 ? !extended && k.scanCode == b.scan : k.vkCode == b.vk;
+                        if (!match) continue;
+                        PostMessage(_target, WM_APP_PAD, (IntPtr)b.id, IntPtr.Zero);   // traité par la fenêtre du programme
                         break;
                     }
+                }
             }
         }
         return CallNextHookEx(_hook, nCode, wParam, lParam);
@@ -123,7 +157,6 @@ public sealed class HotkeyWindow : NativeWindow, IDisposable
     private const int WM_APP_PAD = 0x8000 + 41;
     [DllImport("user32.dll")]
     private static extern bool PostMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
-    private void BeginInvokeOnUi(int id) => PostMessage(Handle, WM_APP_PAD, (IntPtr)id, IntPtr.Zero);
 
     protected override void WndProc(ref Message m)
     {
