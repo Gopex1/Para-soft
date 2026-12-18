@@ -161,12 +161,22 @@ public static partial class Reader
     /// elle est rendue « transparente » pour la capture le temps de la prise : on lit le jeu derrière,
     /// pas le programme. La fenêtre reste visible pour le joueur.
     /// </summary>
+    private static readonly List<IntPtr> Shielded = new();
+
+    /// <summary>Fenêtre du programme à rendre « transparente » pendant nos captures (bandeau, valeur…).</summary>
+    public static void Shield(IntPtr handle) { lock (Shielded) if (!Shielded.Contains(handle)) Shielded.Add(handle); }
+
     public static Bitmap Capture(Rectangle r)
     {
-        var main = GameScreen.MainWindowHandle;
-        var hide = main != IntPtr.Zero && IsWindowVisible(main) && !IsIconic(main)
-                   && GetWindowRect(main, out var wr) && Rectangle.FromLTRB(wr.Left, wr.Top, wr.Right, wr.Bottom).IntersectsWith(r)
-                   && SetWindowDisplayAffinity(main, 0x11);
+        var hidden = new List<IntPtr>();
+        IntPtr[] candidates;
+        lock (Shielded) candidates = Shielded.Append(GameScreen.MainWindowHandle).Distinct().ToArray();
+        foreach (var h in candidates)
+            if (h != IntPtr.Zero && IsWindowVisible(h) && !IsIconic(h)
+                && GetWindowRect(h, out var wr) && Rectangle.FromLTRB(wr.Left, wr.Top, wr.Right, wr.Bottom).IntersectsWith(r)
+                && SetWindowDisplayAffinity(h, 0x11))
+                hidden.Add(h);
+        var hide = hidden.Count > 0;
         try
         {
             if (hide) Thread.Sleep(60);   // le temps que Windows applique le réglage à l'image affichée
@@ -177,7 +187,7 @@ public static partial class Reader
         }
         finally
         {
-            if (hide) SetWindowDisplayAffinity(main, 0);
+            foreach (var h in hidden) SetWindowDisplayAffinity(h, 0);
         }
     }
 

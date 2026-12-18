@@ -57,7 +57,7 @@ public sealed class ValuePanelForm : Form
     protected override void OnHandleCreated(EventArgs e)
     {
         base.OnHandleCreated(e);
-        try { SetWindowDisplayAffinity(Handle, 0x11); } catch { /* Windows trop ancien */ }
+        Reader.Shield(Handle);   // visible en partage d'écran, masquée seulement pendant nos captures
     }
 
     /// <summary>Affiche la valeur à droite de la zone (ou à gauche si l'écran manque de place).</summary>

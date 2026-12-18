@@ -54,11 +54,14 @@ public sealed class OverlayForm : Form
         _anim.Tick += (_, _) => Invalidate();
     }
 
-    /// <summary>Le bandeau n'apparaît jamais dans les captures d'écran : il ne gêne pas la lecture.</summary>
+    /// <summary>
+    /// Le bandeau reste visible dans les partages d'écran (Discord, OBS) ; il n'est masqué que
+    /// pendant les captures du programme, s'il passe sur la zone lue.
+    /// </summary>
     protected override void OnHandleCreated(EventArgs e)
     {
         base.OnHandleCreated(e);
-        try { SetWindowDisplayAffinity(Handle, WDA_EXCLUDEFROMCAPTURE); } catch { /* Windows trop ancien */ }
+        Reader.Shield(Handle);
     }
 
     /// <summary>Animation affichée dès l'appui sur la touche, jusqu'au résultat.</summary>
