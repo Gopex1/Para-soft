@@ -425,6 +425,58 @@ public static partial class Reader
         return result.Text ?? "";
     }
 
+    /// <summary>
+    /// Où se trouve le nombre dans l'image (pour resserrer une zone tracée trop grande).
+    /// Renvoie le rectangle du nombre en pixels de l'image, ou null.
+    /// </summary>
+    public static async Task<Rectangle?> LocateNumberAsync(Bitmap src, int value)
+    {
+        var engine = Engine;
+        if (engine == null) return null;
+        var digits = value.ToString();
+        var scale = Math.Min(Math.Max(1.0, Math.Min(4.0, 260.0 / src.Height)), 2400.0 / src.Width);
+        scale = Math.Max(1.0, scale);
+        using var up = Upscale(src, scale);
+        foreach (var feature in new[] { Feature.White, Feature.Luminance, Feature.BlueGreen })
+        {
+            var values = Measure(up, feature);
+            foreach (var t in Thresholds(values, feature))
+            {
+                using var bin = Binarize(values, up.Width, up.Height, t);
+                var lines = await RecognizeWordsAsync(engine, bin);
+                foreach (var words in lines)
+                {
+                    var withDigits = words.Where(w => w.Text.Any(char.IsDigit)).ToList();
+                    var joined = new string(string.Concat(withDigits.Select(w => w.Text)).Where(char.IsDigit).ToArray());
+                    if (!joined.Contains(digits)) continue;
+                    var r = withDigits.Select(w => w.Rect).Aggregate(Rectangle.Union);
+                    return new Rectangle((int)(r.X / scale), (int)(r.Y / scale), Math.Max(1, (int)Math.Ceiling(r.Width / scale)), Math.Max(1, (int)Math.Ceiling(r.Height / scale)));
+                }
+            }
+        }
+        return null;
+    }
+
+    private static async Task<List<List<(string Text, Rectangle Rect)>>> RecognizeWordsAsync(OcrEngine engine, Bitmap bmp)
+    {
+        using var ms = new MemoryStream();
+        bmp.Save(ms, ImageFormat.Png);
+        using var ras = new InMemoryRandomAccessStream();
+        using (var writer = new DataWriter(ras.GetOutputStreamAt(0)))
+        {
+            writer.WriteBytes(ms.ToArray());
+            await writer.StoreAsync();
+            await writer.FlushAsync();
+            writer.DetachStream();
+        }
+        ras.Seek(0);
+        var decoder = await BitmapDecoder.CreateAsync(ras);
+        using var soft = await decoder.GetSoftwareBitmapAsync(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied);
+        var result = await engine.RecognizeAsync(soft);
+        return result.Lines.Select(l => l.Words.Select(w => (w.Text ?? "",
+            new Rectangle((int)w.BoundingRect.X, (int)w.BoundingRect.Y, (int)Math.Ceiling(w.BoundingRect.Width), (int)Math.Ceiling(w.BoundingRect.Height)))).ToList()).ToList();
+    }
+
     [GeneratedRegex(@"(?<!\d)(\d{1,3})\s?[,.]\s?(\d{3})(?!\d)")]
     private static partial Regex Separated();
 

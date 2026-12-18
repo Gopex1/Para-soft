@@ -636,6 +636,27 @@ public sealed class TrayApp : ApplicationContext
                 Diagnostic.Log($"  relecture en direct {i + 1} → " + (result.Value?.ToString() ?? "rien lu") + $" · lectures : {result.Detail}");
             }
             var verified = result.Value != null;
+            // Rectangle tracé bien plus grand que le nombre : on le resserre autour du nombre (icône comprise)
+            if (verified && result.Value is int found)
+            {
+                var spot = await Reader.LocateNumberAsync(crop, found);
+                if (spot == null)
+                {
+                    using var again = Reader.Capture(zone.ToScreen(screen));
+                    spot = await Reader.LocateNumberAsync(again, found);
+                }
+                if (spot is Rectangle n && n.Width * n.Height * 6 < r.Width * r.Height)
+                {
+                    var h = n.Height;
+                    var tight = Rectangle.FromLTRB(
+                        Math.Max(0, n.Left - (int)(h * 1.8)), Math.Max(0, n.Top - (int)(h * 0.7)),
+                        Math.Min(r.Width, n.Right + (int)(h * 0.8)), Math.Min(r.Height, n.Bottom + (int)(h * 0.7)));
+                    var abs = new Rectangle(r.X + tight.X, r.Y + tight.Y, tight.Width, tight.Height);
+                    Diagnostic.Log($"  zone resserrée autour du nombre : {abs.Width}x{abs.Height} en ({abs.X},{abs.Y})");
+                    zone = new ZoneRect { X = abs.X, Y = abs.Y, Width = abs.Width, Height = abs.Height, ScreenWidth = screen.Width, ScreenHeight = screen.Height };
+                    r = abs;
+                }
+            }
             // Zone vérifiée : remplace la zone du même vaisseau et celles au même endroit.
             // Zone non vérifiée : ajoutée sans rien effacer (les bonnes zones restent).
             if (verified)
