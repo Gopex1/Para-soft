@@ -142,7 +142,7 @@ public sealed partial class LogWatcher : IDisposable
     [GeneratedRegex("Added notification \"(?<msg>[^\"]*)\"")]
     private static partial Regex NotificationRe();
 
-    [GeneratedRegex(@"(?<n>\d+)\s+Refinery Work Orders? ha(?:s|ve) been Completed at (?<station>.+?)\s*:?\s*$", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"(?<n>\d+|an?|one)\s+Refinery Work Orders? ha(?:s|ve) been Completed at (?<station>.+?)\s*:?\s*$", RegexOptions.IgnoreCase)]
     private static partial Regex RefineryRe();
 
     [GeneratedRegex(@"Player\[(?<name>[^\]\s]+)\]")]
