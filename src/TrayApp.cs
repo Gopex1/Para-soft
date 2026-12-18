@@ -575,6 +575,16 @@ public sealed class TrayApp : ApplicationContext
                     if (r2.Value != null) { r.Preview?.Dispose(); r = r2; }
                     else r2.Preview?.Dispose();
                 }
+                // Toujours rien : le cadre orange de la signature a pu bouger avec la tête ou le vaisseau
+                if (r.Value == null)
+                {
+                    var (r3, badge) = await Reader.ReadBadgeAroundAsync(rect, screen, Plausible);
+                    Diagnostic.Log(badge is Rectangle bb
+                        ? $"  cadre orange trouvé {bb.Width}x{bb.Height} en ({bb.X},{bb.Y}) → {(r3?.Value?.ToString() ?? "rien lu")} · lectures : {r3?.Detail}"
+                        : "  aucun cadre orange autour de la zone");
+                    if (r3?.Value != null) { r.Preview?.Dispose(); r = r3; }
+                    else r3?.Preview?.Dispose();
+                }
                 Diagnostic.Log($"  zone « {(z.Ship == "" ? "sans vaisseau" : z.Ship)} » {rect.Width}x{rect.Height} en ({rect.X},{rect.Y}) ciblée sur un écran {z.Zone.ScreenWidth}x{z.Zone.ScreenHeight} → "
                     + (r.Value is int lu ? $"{lu} ({r.Votes}/{r.Tries} lectures, {(Plausible(lu) ? "minerai connu" : "aucun minerai")})" : $"rien lu ({r.Tries} essais)")
                     + (r.Raw is int brut ? $" · corrigé depuis {brut}" : "")

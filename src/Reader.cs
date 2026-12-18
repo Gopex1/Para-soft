@@ -439,6 +439,82 @@ public static partial class Reader
     }
 
     /// <summary>
+    /// Le cadre orange de la signature (casque, véhicule) bouge avec la tête et le vaisseau :
+    /// on le cherche par sa couleur autour de la zone, puis on lit seulement ce cadre.
+    /// Renvoie le résultat, ou null si aucun cadre orange n'est trouvé.
+    /// </summary>
+    public static async Task<(ReadResult? Result, Rectangle? Badge)> ReadBadgeAroundAsync(Rectangle zone, Rectangle screen, Func<int, bool>? plausible)
+    {
+        var search = Rectangle.Intersect(screen, Rectangle.Inflate(zone, Math.Max(220, zone.Width * 2), Math.Max(160, zone.Height * 4)));
+        using var region = Capture(search);
+        var box = FindBadge(region);
+        if (box is not Rectangle b) return (null, null);
+        var pad = Math.Max(3, b.Height / 3);
+        var crop = Rectangle.Intersect(new Rectangle(0, 0, region.Width, region.Height), Rectangle.Inflate(b, pad, pad));
+        using var img = region.Clone(crop, region.PixelFormat);
+        Diagnostic.Save(img);
+        var result = await ReadImagesAsync(new[] { img }, plausible);
+        return (result, new Rectangle(search.X + crop.X, search.Y + crop.Y, crop.Width, crop.Height));
+    }
+
+    /// <summary>Plus grand rectangle plein orangé (fond du cadre de signature), proche du centre.</summary>
+    private static Rectangle? FindBadge(Bitmap bmp)
+    {
+        int w = bmp.Width, h = bmp.Height;
+        var data = bmp.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+        var mask = new bool[w * h];
+        try
+        {
+            var stride = data.Stride;
+            var buf = new byte[stride * h];
+            Marshal.Copy(data.Scan0, buf, 0, buf.Length);
+            for (var y = 0; y < h; y++)
+            for (var x = 0; x < w; x++)
+            {
+                var i = y * stride + x * 4;
+                int bl = buf[i], g = buf[i + 1], r = buf[i + 2];
+                // fond orangé du cadre, ou texte blanc posé dessus (rempli ensuite par le rectangle)
+                mask[y * w + x] = r > 185 && r - bl > 70 && g > 85 && g < 200;
+            }
+        }
+        finally { bmp.UnlockBits(data); }
+
+        var seen = new bool[w * h];
+        var queue = new Queue<int>();
+        Rectangle? best = null;
+        double bestScore = 0;
+        for (var start = 0; start < mask.Length; start++)
+        {
+            if (!mask[start] || seen[start]) continue;
+            int minX = w, minY = h, maxX = 0, maxY = 0, area = 0;
+            seen[start] = true;
+            queue.Enqueue(start);
+            while (queue.Count > 0)
+            {
+                var p = queue.Dequeue();
+                int px = p % w, py = p / w;
+                area++;
+                if (px < minX) minX = px; if (px > maxX) maxX = px;
+                if (py < minY) minY = py; if (py > maxY) maxY = py;
+                void Visit(int q) { if (!seen[q] && mask[q]) { seen[q] = true; queue.Enqueue(q); } }
+                if (px > 0) Visit(p - 1);
+                if (px < w - 1) Visit(p + 1);
+                if (py > 0) Visit(p - w);
+                if (py < h - 1) Visit(p + w);
+            }
+            int bw = maxX - minX + 1, bh = maxY - minY + 1;
+            if (bh < 8 || bh > 90 || bw < bh * 2 || bw > bh * 9 || area < 120) continue;
+            var fill = area / (double)(bw * bh);
+            if (fill < 0.35) continue;   // un cadre plein, pas un texte orange fin
+            // Le plus grand, et à taille égale le plus proche du centre de la zone cherchée
+            var dist = Math.Abs(minX + bw / 2 - w / 2) + Math.Abs(minY + bh / 2 - h / 2);
+            var score = area * fill / (1 + dist / (double)Math.Max(w, h));
+            if (score > bestScore) { bestScore = score; best = new Rectangle(minX, minY, bw, bh); }
+        }
+        return best;
+    }
+
+    /// <summary>
     /// Où se trouve le nombre dans l'image (pour resserrer une zone tracée trop grande).
     /// Renvoie le rectangle du nombre en pixels de l'image, ou null.
     /// </summary>
