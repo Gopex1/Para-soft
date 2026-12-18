@@ -626,25 +626,34 @@ public sealed class TrayApp : ApplicationContext
             // On lit d'abord : une zone sans nombre n'est pas enregistrée (elle remplacerait une bonne zone)
             using var crop = frame.Clone(r, frame.PixelFormat);
             var result = await Reader.ReadImagesAsync(new[] { crop }, Plausible);
-            Diagnostic.Log("  lecture de la zone ciblée → " + (result.Value?.ToString() ?? "rien lu"));
-            if (result.Value == null)
+            Diagnostic.Log("  lecture de la zone ciblée → " + (result.Value?.ToString() ?? "rien lu") + $" · lectures : {result.Detail}");
+            // Rien sur l'image figée : on relit l'écran en direct quelques fois (le nombre a pu clignoter)
+            for (var i = 0; i < 3 && result.Value == null; i++)
             {
                 result.Preview?.Dispose();
-                _overlay.ShowMessage("Zone non enregistrée",
-                    new[] { "Aucun nombre vu dans ce rectangle.", "Passez en mode scan, attendez qu’une signature s’affiche (ex. 45,000),", "puis entourez seulement ce nombre." },
-                    null, ResultKind.Warn, _settings);
-                Toast("Zone non enregistrée : aucune signature n’était visible dans le rectangle.", "error");
-                return;
+                await Task.Delay(250);
+                result = await Reader.ReadScreenAsync(zone.ToScreen(screen), _settings.Diagnostic, Plausible);
+                Diagnostic.Log($"  relecture en direct {i + 1} → " + (result.Value?.ToString() ?? "rien lu") + $" · lectures : {result.Detail}");
             }
-            // Remplace la zone du même vaisseau, et toute zone presque au même endroit
-            _settings.Zones.RemoveAll(z => (ship != "" && z.Ship == ship) || Overlap(z.Zone.ToScreen(screen), r) > 0.4);
+            var verified = result.Value != null;
+            // Zone vérifiée : remplace la zone du même vaisseau et celles au même endroit.
+            // Zone non vérifiée : ajoutée sans rien effacer (les bonnes zones restent).
+            if (verified)
+                _settings.Zones.RemoveAll(z => (ship != "" && z.Ship == ship) || Overlap(z.Zone.ToScreen(screen), r) > 0.4);
+            else
+                _settings.Zones.RemoveAll(z => Overlap(z.Zone.ToScreen(screen), r) > 0.9);
             _settings.Zones.Add(new ShipZone { Ship = ship, Zone = zone, LastUsed = DateTime.UtcNow });
             while (_settings.Zones.Count > Settings.MaxZones)
                 _settings.Zones.Remove(_settings.Zones.OrderBy(z => z.LastUsed).First());
             _settings.Save();
             if (r.Width * r.Height > 250_000)
                 Toast("Zone enregistrée, mais très grande : un rectangle serré autour du nombre se lit mieux et plus vite.", "error");
-            Publish(result, "Zone enregistrée");
+            if (verified) { Publish(result, "Zone enregistrée"); return; }
+            result.Preview?.Dispose();
+            PushState();
+            _overlay.ShowMessage("Zone ajoutée, nombre non lu",
+                new[] { "Le programme n’a pas réussi à lire de nombre dans ce rectangle.", "Essayez votre touche de lecture sur une signature.", "Si rien ne marche : mode diagnostic, puis envoyez le .zip." },
+                null, ResultKind.Warn, _settings);
         }
         catch (Exception ex)
         {
