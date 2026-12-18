@@ -12,11 +12,14 @@ public sealed record RockReading(int? Mass, double? Scu, bool ScuEstimated, List
 public static class RockParser
 {
     // Le jeu barre ses zéros : le lecteur les prend souvent pour @, Ø, O ou 8.
-    private static string Clean(string s) => s.Replace('@', '0').Replace('Ø', '0').Replace('ø', '0').Replace('°', '0');
+    // Le jeu barre ses zéros : le lecteur les prend souvent pour @, Ø, O ou 8.
+    // En français, chaque ligne montre aussi le prix du jeu « (2672AUEC/SCU) » : on le retire.
+    private static readonly Regex InlinePrice = new(@"\(\s*[0-9.,]+\s*A?UEC[^)\d]*\)?", RegexOptions.IgnoreCase);
+    private static string Clean(string s) => InlinePrice.Replace(s.Replace('@', '0').Replace('Ø', '0').Replace('ø', '0').Replace('°', '0'), " ");
 
-    private static readonly Regex MassRe = new(@"MAS+\W*([0-9OoQ@]{1,6})", RegexOptions.IgnoreCase);
-    private static readonly Regex CompRe = new(@"COMP\W*([0-9][0-9.,]*)\s*([mk]?)\s*S\s*C\s*U", RegexOptions.IgnoreCase);
-    private static readonly Regex MatRe = new(@"([0-9][0-9.,]{0,6})[ \t]*%[ \t]*([A-Z][A-Z ()'\-]{2,40}?)[ \t]*([0-9]{1,4})?[ \t]*$", RegexOptions.IgnoreCase | RegexOptions.Multiline);
+    private static readonly Regex MassRe = new(@"MAS+E?\W*([0-9OoQ@]{1,6})", RegexOptions.IgnoreCase);
+    private static readonly Regex CompRe = new(@"COMP(?:OSITION)?\W*([0-9][0-9.,]*)\s*([mk]?)\s*S\s*C\s*U", RegexOptions.IgnoreCase);
+    private static readonly Regex MatRe = new(@"([0-9][0-9.,]{0,6})[ \t]*%[ \t]*([A-ZÀ-Ÿ][A-ZÀ-Ÿa-zà-ÿ ()'\-]{1,40}?)[ \t]*([0-9]{1,4})?[ \t]*$", RegexOptions.IgnoreCase | RegexOptions.Multiline);
 
     /// <summary>Volume (mSCU) par unité de masse, relevé en jeu (Corundum : 422,18 mSCU pour 242, 619,29 pour 355).</summary>
     public const double MilliScuPerMass = 1.7445;
@@ -37,7 +40,7 @@ public static class RockParser
             foreach (Match mm in MatRe.Matches(t))
             {
                 var name = Regex.Replace(mm.Groups[2].Value.Trim(), @"\s+", " ").ToUpperInvariant();
-                if (name.StartsWith("COMP") || name.Length < 3) continue;
+                if (name.StartsWith("COMP") || name.Length < 2) continue;
                 var list = mats.TryGetValue(name, out var l) ? l : mats[name] = new();
                 list.Add((PctToken(mm.Groups[1].Value), int.TryParse(mm.Groups[3].Value, out var q) ? q : null));
             }
@@ -56,15 +59,8 @@ public static class RockParser
 
         int? massV = masses.Count > 0 ? masses.GroupBy(x => x).OrderByDescending(g => g.Count()).First().Key : null;
         double? scu = comps.Count > 0 ? comps.GroupBy(x => Math.Round(x, 4)).OrderByDescending(g => g.Count()).First().Key : null;
-        var estimated = false;
-        var fromMass = massV is int mv ? mv * MilliScuPerMass / 1000 : (double?)null;
-        // Volume illisible ou incohérent avec la masse : on l'estime depuis la masse
-        if (fromMass is double fm && (scu is not double sv || sv < fm * 0.5 || sv > fm * 2))
-        {
-            scu = fm;
-            estimated = true;
-        }
-        return new RockReading(massV, scu, estimated, materials);
+        // Le volume dépend de la densité de chaque caillou : il n'est pas déduit de la masse
+        return new RockReading(massV, scu, false, materials);
     }
 
     private static double? Num(string s)
@@ -162,6 +158,7 @@ public sealed class PriceBook
     public string? ImageFor(string name)
     {
         var key = Key(name);
+        if (French.TryGetValue(key, out var en)) key = en;
         if (key.Length < 3) return null;
         var same = _commodities.Where(c => Key(c.Name) == key).OrderByDescending(c => c.IsRaw || Regex.IsMatch(c.Name, @"\((raw|ore)\)", RegexOptions.IgnoreCase)).ToList();
         return same.Select(c => c.Image).FirstOrDefault(i => i != null);
@@ -174,17 +171,40 @@ public sealed class PriceBook
             _ = ImageCache.GetAsync(url!);
     }
 
-    private static string Key(string s) => Regex.Replace(Regex.Replace(s.ToUpperInvariant(), @"\((RAW|ORE)\)", ""), "[^A-Z]", "");
+    private static string Key(string s)
+    {
+        var plain = new string(s.Normalize(System.Text.NormalizationForm.FormD)
+            .Where(ch => CharUnicodeInfo.GetUnicodeCategory(ch) != UnicodeCategory.NonSpacingMark).ToArray());
+        return Regex.Replace(Regex.Replace(plain.ToUpperInvariant(), @"\((RAW|ORE|BRUT|M|B)\)", ""), "[^A-Z]", "");
+    }
+
+    /// <summary>Noms du jeu en français → nom anglais des données UEX.</summary>
+    private static readonly Dictionary<string, string> French = new()
+    {
+        ["OR"] = "GOLD", ["CUIVRE"] = "COPPER", ["FER"] = "IRON", ["TITANE"] = "TITANIUM", ["TUNGSTENE"] = "TUNGSTEN",
+        ["ETAIN"] = "TIN", ["DIAMANT"] = "DIAMOND", ["CORINDON"] = "CORUNDUM", ["GLACE"] = "ICE", ["SILICIUM"] = "SILICON",
+        ["ALUMINIUM"] = "ALUMINUM", ["BERYL"] = "BERYL", ["QUARTZ"] = "QUARTZ"
+    };
+
+    /// <summary>Matériaux inertes (« INERT MATERIALS », « MATÉRIAUX INERTES », souvent coupé à l'écran).</summary>
+    public static bool IsInert(string name)
+    {
+        var k = Key(name);
+        return k.Contains("INERT") || k.EndsWith("TES") && k.Length <= 6 && !k.StartsWith("BEXA");
+    }
 
     /// <summary>Minerai raffiné correspondant au nom lu (« CORUNDUM (RAW) » → Corundum).</summary>
     public Commodity? Refined(string ocrName)
     {
+        if (IsInert(ocrName)) return null;
         var key = Key(ocrName);
-        if (key.Length < 3 || key.StartsWith("INERT")) return null;
+        if (French.TryGetValue(key, out var en)) key = en;
+        if (key.Length < 2) return null;
         var refined = _commodities.Where(c => !c.IsRaw && !Regex.IsMatch(c.Name, @"\((raw|ore)\)", RegexOptions.IgnoreCase)).ToList();
         var exact = refined.FirstOrDefault(c => Key(c.Name) == key);
         if (exact != null) return exact;
         // Lecture imparfaite : nom le plus proche (au plus 2 lettres d'écart)
+        if (key.Length < 4) return null;   // nom trop court pour deviner sans risque
         var near = refined.Select(c => (c, d: Distance(Key(c.Name), key))).Where(x => x.d <= Math.Max(1, key.Length / 5)).OrderBy(x => x.d).FirstOrDefault();
         return near.c;
     }
@@ -231,7 +251,7 @@ public static class RockValuer
             var best = refined != null ? prices.BestPrice(refined) : null;
             double? value = best != null ? scu * yield / 100 * best.Price : null;
             if (value is double v) total += v;
-            var name = refined?.Name ?? CultureInfo.GetCultureInfo("fr-FR").TextInfo.ToTitleCase(m.Name.ToLowerInvariant());
+            var name = refined?.Name ?? (PriceBook.IsInert(m.Name) ? "Matériaux inertes" : CultureInfo.GetCultureInfo("fr-FR").TextInfo.ToTitleCase(m.Name.ToLowerInvariant()));
             lines.Add(new RockLine(name, m.Quality, scu, value,
                 best != null ? $"{best.Terminal}{(best.System != null ? " · " + best.System : "")} · {best.Price.ToString("N0", CultureInfo.GetCultureInfo("fr-FR"))}/SCU" : null,
                 prices.ImageFor(refined?.Name ?? m.Name)));

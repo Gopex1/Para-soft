@@ -623,26 +623,28 @@ public sealed class TrayApp : ApplicationContext
             using (var sel = frame.Clone(r, frame.PixelFormat)) Diagnostic.Save(sel);
             var zone = new ZoneRect { X = r.X, Y = r.Y, Width = r.Width, Height = r.Height, ScreenWidth = screen.Width, ScreenHeight = screen.Height };
             var ship = _log.CurrentShip ?? "";
-            // Remplace la zone du même vaisseau, et toute zone presque au même endroit
-            _settings.Zones.RemoveAll(z => (ship != "" && z.Ship == ship) || Overlap(z.Zone.ToScreen(screen), r) > 0.4);
-            _settings.Zones.Add(new ShipZone { Ship = ship, Zone = zone, LastUsed = DateTime.UtcNow });
-            while (_settings.Zones.Count > Settings.MaxZones)
-                _settings.Zones.Remove(_settings.Zones.OrderBy(z => z.LastUsed).First());
-            _settings.Save();
-
+            // On lit d'abord : une zone sans nombre n'est pas enregistrée (elle remplacerait une bonne zone)
             using var crop = frame.Clone(r, frame.PixelFormat);
             var result = await Reader.ReadImagesAsync(new[] { crop }, Plausible);
             Diagnostic.Log("  lecture de la zone ciblée → " + (result.Value?.ToString() ?? "rien lu"));
             if (result.Value == null)
             {
                 result.Preview?.Dispose();
-                _overlay.ShowMessage("Zone enregistrée",
-                    new[] { "Aucun nombre lu sur cette image : normal si la signature n’était pas affichée.", "Sinon, ciblez à nouveau avec un rectangle plus serré." },
-                    null, ResultKind.Info, _settings);
-                Toast("Zone enregistrée.", "success");
-                PushState();
+                _overlay.ShowMessage("Zone non enregistrée",
+                    new[] { "Aucun nombre vu dans ce rectangle.", "Passez en mode scan, attendez qu’une signature s’affiche (ex. 45,000),", "puis entourez seulement ce nombre." },
+                    null, ResultKind.Warn, _settings);
+                Toast("Zone non enregistrée : aucune signature n’était visible dans le rectangle.", "error");
+                return;
             }
-            else Publish(result, "Zone enregistrée");
+            // Remplace la zone du même vaisseau, et toute zone presque au même endroit
+            _settings.Zones.RemoveAll(z => (ship != "" && z.Ship == ship) || Overlap(z.Zone.ToScreen(screen), r) > 0.4);
+            _settings.Zones.Add(new ShipZone { Ship = ship, Zone = zone, LastUsed = DateTime.UtcNow });
+            while (_settings.Zones.Count > Settings.MaxZones)
+                _settings.Zones.Remove(_settings.Zones.OrderBy(z => z.LastUsed).First());
+            _settings.Save();
+            if (r.Width * r.Height > 250_000)
+                Toast("Zone enregistrée, mais très grande : un rectangle serré autour du nombre se lit mieux et plus vite.", "error");
+            Publish(result, "Zone enregistrée");
         }
         catch (Exception ex)
         {
