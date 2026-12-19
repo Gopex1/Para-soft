@@ -396,7 +396,7 @@
         if (tab) { telTab = tab.dataset.tab; renderTelemetry(lastTel); return; }
         const view = e.target.closest('[data-view]');
         if (view) { telView = view.dataset.view; renderTelemetry(lastTel); return; }
-        const pick = e.target.closest('.mcard.pick');
+        const pick = e.target.closest('[data-role="ov-pick"] .mcard.pick');
         if (pick) {
             const id = pick.dataset.card;
             const list = [...(state.telemetry.overlay?.cards || [])];
@@ -607,6 +607,8 @@
         'tel-enable': () => send('setTelemetry', { key: 'enabled', on: true }),
         'tel-copy': () => send('copyTelemetryLine'),
         'place-cards': () => send('placeCards'),
+        'corpo-pick': () => { const p = $('[data-role="corpo-picker"]'); p.hidden = !p.hidden; renderCorpoPicker(); },
+        'corpo-reset': () => { state.settings.corpoCards = ['sante', 'coque', 'saut']; send('setCorpoCards', { cards: state.settings.corpoCards }); renderCorpoPicker(); renderCorpo(); },
         'place-save': () => send('placeCardsDone', { save: true }),
         'place-cancel': () => send('placeCardsDone', { save: false }),
         'place-reset': () => send('resetCardPositions'),
@@ -790,8 +792,10 @@
             const line1 = !live ? (r.st[0] === 'Hors ligne' ? `Vu ${ago(r.updated_at, now)}` : r.st[0] === 'Menus' ? 'Dans les menus du jeu' : r.telemetry ? 'Programme lancé' : 'Programme lancé, télémétrie désactivée')
                 : r.ship ? `${r.ship}${r.qt_state === 'saut' && r.qt_destination ? ` · En saut → ${r.qt_destination}` : ''}` : ({ 1: 'À pied', 2: 'En EVA', 3: 'Assis' }[r.locomotion] || 'En jeu');
             const line2 = live ? [r.location, r.system].filter(Boolean).filter((x, i, a) => a.indexOf(x) === i).join(', ') : '';
+            const chosen = state?.settings?.corpoCards || ['sante', 'coque', 'saut'];
+            const picked = live && r.cards ? chosen.map((id) => r.cards[id] && { id, label: r.cards[id].l, icon: r.cards[id].i, color: r.cards[id].c, text: r.cards[id].t, ratio: r.cards[id].r }).filter(Boolean) : null;
             const g = (id, label, icon, color, v, text) => v == null ? '' : cardHtml({ id, label, icon, color: v < 0.25 ? 'r' : v < 0.5 ? 'o' : color, text: text ?? `${Math.round(v * 100)} %`, ratio: v }, 'mini');
-            const cards = !live ? '' : r.ship
+            const cards = !live ? '' : picked ? picked.map((c) => cardHtml(c, 'mini')).join('') : r.ship
                 ? g('h', 'Santé', 'heart', 'g', r.health, r.health != null ? `${Math.round(r.health * 100)}` : null)
                   + g('c', 'Coque', 'hull', 'g', r.hull) + (r.qt_state ? cardHtml({ id: 'q', label: 'Saut Q.', icon: 'qt', color: r.qt_state === 'pret' ? 'g' : r.qt_state === 'saut' ? 'b' : 'o', text: CQT[r.qt_state] || r.qt_state, ratio: r.qt_state === 'pret' || r.qt_state === 'saut' ? 1 : 0.5 }, 'mini') : g('s', 'Boucliers', 'shield', 'b', r.shield))
                 : g('h', 'Santé', 'heart', 'g', r.health, r.health != null ? `${Math.round(r.health * 100)}` : null)
@@ -806,8 +810,42 @@
     }
     document.addEventListener('click', (e) => {
         const b = e.target.closest('[data-cf]');
-        if (b) { corpoFilter = b.dataset.cf; renderCorpo(); }
+        if (b) { corpoFilter = b.dataset.cf; renderCorpo(); return; }
+        const tab = e.target.closest('[data-cptab]');
+        if (tab) { cpTab = tab.dataset.cptab; renderCorpoPicker(); return; }
+        const card = e.target.closest('[data-role="cp-grid"] .mcard.pick');
+        if (card) {
+            const list = [...(state.settings.corpoCards || ['sante', 'coque', 'saut'])];
+            const i = list.indexOf(card.dataset.card);
+            if (i >= 0) list.splice(i, 1);
+            else if (list.length < 12) list.push(card.dataset.card);
+            else { toast('12 cartes au maximum.', 'error'); return; }
+            state.settings.corpoCards = list;
+            send('setCorpoCards', { cards: list });
+            renderCorpoPicker();
+            renderCorpo();
+        }
     });
+
+    // Choix des cartes affichées pour chaque membre
+    let cpTab = 'perso';
+    function renderCorpoPicker() {
+        const box = $('[data-role="corpo-picker"]');
+        if (box.hidden || !state?.telemetry) return;
+        const t = state.telemetry;
+        const chosen = state.settings.corpoCards || ['sante', 'coque', 'saut'];
+        $('[data-role="cp-count"]').textContent = `${chosen.length} / 12`;
+        $('[data-role="cp-tabs"]').innerHTML = (t.categories || []).map((c) =>
+            `<button type="button" class="${c.id === cpTab ? 'on' : ''}" data-cptab="${c.id}">${esc(c.label)}</button>`).join('');
+        // Exemple de valeur : la mienne si je suis en jeu
+        const mine = new Map((lastTel?.cards || []).map((c) => [c.id, c]));
+        $('[data-role="cp-grid"]').innerHTML = (t.catalog || []).filter((c) => c.cat === cpTab).map((c) => {
+            const idx = chosen.indexOf(c.id);
+            const v = mine.get(c.id);
+            return cardHtml({ ...c, text: v?.text ?? '—', ratio: v?.ratio ?? null, color: v?.color || c.color }, 'mini', idx >= 0 ? 'sel' : 'off')
+                .replace('<div class="mcard', `<div data-order="${idx >= 0 ? idx + 1 : ''}" class="mcard pick`);
+        }).join('');
+    }
     $$('[data-role="live-toggle"]').forEach((i) => i.addEventListener('change', (e) => send('setShareLive', { on: e.target.checked })));
     setInterval(() => {
         if (!document.hidden && state?.auth?.state === 'ok') send('corpoLoad');

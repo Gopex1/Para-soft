@@ -77,7 +77,8 @@ public sealed class Settings
     public bool TelemetryAlerts { get; set; } = true;
     public bool TelemetryPanel { get; set; }
     public bool RaidShare { get; set; }
-    public bool ShareLive { get; set; } = true;        // Corpo en direct : partager son état (vie, vaisseau, lieu)
+    public bool ShareLive { get; set; } = true;
+    public List<string>? CorpoCards { get; set; }   // cartes affichées pour chaque membre dans Corpo en direct (null = par défaut)        // Corpo en direct : partager son état (vie, vaisseau, lieu)
     public List<string>? TelemetryCards { get; set; }      // cartes affichées en jeu (null = sélection par défaut)
     public string TelemetryStyle { get; set; } = "mini-fond";   // mini-fond, mini-transparent, jauge-fond, jauge-transparent
     public string TelemetryCorner { get; set; } = "bas-gauche"; // bas-gauche, bas-droite, haut-gauche, haut-droite

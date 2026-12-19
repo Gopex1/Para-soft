@@ -295,6 +295,7 @@ public sealed class TrayApp : ApplicationContext
                 refineMethod = _settings.RefineMethod,
                 shareStats = _settings.ShareStats,
                 shareLive = _settings.ShareLive,
+                corpoCards = _settings.CorpoCards ?? new List<string> { "sante", "coque", "saut" },
                 handle = _settings.Handle
             },
             systems = Systems().ToList(),
@@ -338,6 +339,14 @@ public sealed class TrayApp : ApplicationContext
                 break;
             case "readRefinery":
                 _ = ReadRefineryScreenAsync(3);
+                break;
+            case "setCorpoCards":
+                if (m.TryGetProperty("cards", out var cc) && cc.ValueKind == JsonValueKind.Array)
+                {
+                    _settings.CorpoCards = cc.EnumerateArray().Select(e => e.GetString() ?? "").Where(id => id.Length is > 0 and < 120).Distinct().Take(12).ToList();
+                    _settings.Save();
+                    PushState();
+                }
                 break;
             case "corpoLoad":
                 _ = LoadCorpoAsync();
@@ -1248,7 +1257,17 @@ public sealed class TrayApp : ApplicationContext
             ["hull"] = inVehicle ? f!.Hull : null,
             ["shield"] = inVehicle ? f!.ShieldLevel : null,
             ["qt_state"] = inVehicle ? QtLabel(f!.QtState) : null,
-            ["qt_destination"] = inVehicle && f!.QtState == 4 ? f.QtDestination : null
+            ["qt_destination"] = inVehicle && f!.QtState == 4 ? f.QtDestination : null,
+            // Toutes les cartes de la télémétrie (le solde n'est jamais envoyé) : chacun choisit lesquelles voir
+            ["cards"] = f == null ? null : TelemetryCards.Evaluate(f)
+                .Where(c => c.Value != null && c.Def.Id != "solde")
+                .GroupBy(c => c.Def.Id).Select(g => g.First())
+                .ToDictionary(c => c.Def.Id, c => (object)new Dictionary<string, object?>
+                {
+                    ["l"] = c.Def.Label, ["i"] = c.Def.Icon, ["k"] = c.Def.Cat, ["s"] = c.Def.Section,
+                    ["c"] = c.Value!.Color ?? c.Def.Color, ["t"] = c.Value.Text,
+                    ["r"] = c.Value.Ratio is float r ? Math.Round(r, 2) : null
+                })
         };
         // Valeurs arrondies : on n'envoie que si quelque chose a vraiment changé, et au moins toutes les 60 s
         var key = JsonSerializer.Serialize(p.ToDictionary(kv => kv.Key, kv => kv.Value is float x ? (object)Math.Round(x, 2) : kv.Value));
@@ -1499,6 +1518,7 @@ public sealed class TrayApp : ApplicationContext
             icons = TelemetryCards.Icons,
             colors = TelemetryCards.Colors,
             categories = TelemetryCards.Categories.Select(c => new { id = c.Id, label = c.Label }),
+            catalog = TelemetryCards.All.Where(c => c.Id != "solde").Select(c => new { id = c.Id, cat = c.Cat, sec = c.Section, label = c.Label, icon = c.Icon, color = c.Color }),
             passManual = !string.IsNullOrWhiteSpace(_settings.TelemetryPassphrase),
             folders = folders.Select(d => new { path = d, name = Path.GetFileName(d), on = TelemetrySetup.IsEnabledIn(d) }).ToArray(),
             failed = _telFailed.ToArray(),

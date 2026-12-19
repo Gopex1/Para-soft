@@ -311,7 +311,15 @@
                     <button type="button" data-cf="jeu" class="on">En jeu <i data-role="cf-jeu">0</i></button>
                     <button type="button" data-cf="tous">Tous <i data-role="cf-tous">0</i></button>
                 </div>
+                <button class="btn btn-ghost btn-small" type="button" data-action="corpo-pick">Choisir les cartes</button>
             </div>
+            <article class="panel corpo-picker" data-role="corpo-picker" hidden>
+                <h2 class="panel-title">Cartes affichées pour chaque membre <span class="tag" data-role="cp-count"></span></h2>
+                <p class="hint">Cliquez pour ajouter ou retirer une carte (12 au maximum). Elles s’affichent dans l’ordre choisi. Une carte n’apparaît que si le membre a cette donnée en ce moment (par exemple la coque seulement dans un vaisseau). Ce choix ne concerne que votre affichage.</p>
+                <div class="tabs" data-role="cp-tabs"></div>
+                <div class="mgrid" data-role="cp-grid"></div>
+                <div class="row-actions"><button class="btn btn-primary btn-small" type="button" data-action="corpo-pick">Terminé</button><button class="link-btn" type="button" data-action="corpo-reset">Revenir aux cartes par défaut</button></div>
+            </article>
             <div class="mates" data-role="corpo-list"></div>
             <p class="hint source">La vie, le vaisseau et le lieu viennent de la télémétrie officielle du jeu : un membre sans télémétrie activée apparaît « En ligne » sans détails. Visible seulement par les membres de la corpo.</p>
         </section>
