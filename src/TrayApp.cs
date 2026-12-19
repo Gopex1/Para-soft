@@ -137,6 +137,11 @@ public sealed class TrayApp : ApplicationContext
             _settings.Handle = handle;
             _settings.Save();
         };
+        _log.InjuriesChanged += () =>
+        {
+            _window.Post("injuries", InjuryView());
+            _ = PresenceTickAsync(true);
+        };
         StartLogWatcher();
         _statsTimer.Tick += (_, _) => _ = FlushStatsAsync();
         _statsTimer.Start();
@@ -306,6 +311,7 @@ public sealed class TrayApp : ApplicationContext
             zones = _settings.Zones.OrderByDescending(z => z.LastUsed).Select(z => z.Ship == "" ? "Vaisseau non identifié" : z.Ship).ToArray(),
             currentShip = CurrentShip(),
             telemetry = TelemetryState(),
+            injuries = InjuryView(),
             ocr = Reader.Available,
             data = new
             {
@@ -347,6 +353,9 @@ public sealed class TrayApp : ApplicationContext
                     _settings.Save();
                     PushState();
                 }
+                break;
+            case "clearInjury":
+                _log.ClearInjuries(m.TryGetProperty("zone", out var cz) && cz.ValueKind == JsonValueKind.String ? cz.GetString() : null);
                 break;
             case "corpoLoad":
                 _ = LoadCorpoAsync();
@@ -1269,6 +1278,18 @@ public sealed class TrayApp : ApplicationContext
                     ["r"] = c.Value.Ratio is float r ? Math.Round(r, 2) : null
                 })
         };
+        // Blessures (lues dans le journal du jeu, indépendamment de la télémétrie)
+        if (_log.Watching)
+        {
+            var cards = p["cards"] as Dictionary<string, object> ?? new Dictionary<string, object>();
+            var (text, color) = InjurySummary();
+            cards["blessures"] = new Dictionary<string, object?>
+            {
+                ["l"] = "Blessures", ["i"] = "heart", ["k"] = "perso", ["s"] = "Santé", ["c"] = color, ["t"] = text, ["r"] = null,
+                ["z"] = _log.Injuries.ToDictionary(kv => kv.Key, kv => kv.Value.Tier)
+            };
+            p["cards"] = cards;
+        }
         // Valeurs arrondies : on n'envoie que si quelque chose a vraiment changé, et au moins toutes les 60 s
         var key = JsonSerializer.Serialize(p.ToDictionary(kv => kv.Key, kv => kv.Value is float x ? (object)Math.Round(x, 2) : kv.Value));
         if (!force && key == _presenceLast && DateTime.UtcNow - _presenceAt < TimeSpan.FromSeconds(60)) return;
@@ -1653,6 +1674,28 @@ public sealed class TrayApp : ApplicationContext
         }
         PushState();
     }
+
+    /* ------------------------------------------------------- blessures */
+    private static readonly Dictionary<string, string> ZoneLabels = new()
+    {
+        ["head"] = "Tête", ["torso"] = "Torse", ["leftArm"] = "Bras gauche", ["rightArm"] = "Bras droit", ["leftLeg"] = "Jambe gauche", ["rightLeg"] = "Jambe droite"
+    };
+
+    /// <summary>Texte court (« T2 Bras gauche », « 2 blessures », « Aucune ») et couleur de la blessure la plus grave.</summary>
+    private (string Text, string Color) InjurySummary()
+    {
+        var inj = _log.Injuries;
+        if (inj.Count == 0) return ("Aucune", "g");
+        var worst = inj.OrderBy(kv => kv.Value.Tier).First();
+        var color = worst.Value.Tier == 1 ? "r" : "o";
+        return (inj.Count == 1 ? $"T{worst.Value.Tier} {ZoneLabels[worst.Key]}" : $"{inj.Count} blessures", color);
+    }
+
+    private object InjuryView() => new
+    {
+        available = _log.Watching,
+        zones = _log.Injuries.ToDictionary(kv => kv.Key, kv => new { t = kv.Value.Tier, at = kv.Value.At.ToString("o") })
+    };
 
     private object TelemetryView(TelemetryFrame? f) => new
     {

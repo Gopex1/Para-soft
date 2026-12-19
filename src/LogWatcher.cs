@@ -31,6 +31,39 @@ public sealed partial class LogWatcher : IDisposable
     /// <summary>Dernier vaisseau piloté par le joueur (d'après ses actions de navigation), ex. « DRAK Golem ».</summary>
     public string? CurrentShip { get; private set; }
 
+    /* ------------------------------------------------------- blessures */
+    /// <summary>Blessure d'une zone du corps : niveau de soin demandé (1 = le plus grave, 3 = le plus léger) et heure du jeu.</summary>
+    public sealed record Injury(int Tier, DateTime At);
+    public static readonly string[] InjuryZones = { "head", "torso", "leftArm", "rightArm", "leftLeg", "rightLeg" };
+    private readonly Dictionary<string, Injury> _injuries = new();
+    private bool _injuriesDirty;
+    /// <summary>Blessures en cours (zone → blessure), d'après les notifications du casque et les soins au lit médical.</summary>
+    public IReadOnlyDictionary<string, Injury> Injuries => _injuries;
+    /// <summary>Les blessures ont changé (nouvelle blessure, soin au lit médical, effacement à la main).</summary>
+    public event Action? InjuriesChanged;
+
+    /// <summary>Efface une zone (ou toutes si null), par exemple après un soin au medgun que le jeu ne note pas.</summary>
+    public void ClearInjuries(string? zone, bool notify = true)
+    {
+        var changed = zone == null ? _injuries.Count > 0 : _injuries.Remove(zone);
+        if (zone == null) _injuries.Clear();
+        if (!changed) return;
+        _injuriesDirty = true;
+        if (notify) { _injuriesDirty = false; SaveState(); InjuriesChanged?.Invoke(); }
+    }
+
+    /// <summary>« Left arm », « Jambe droite »… → clé de zone.</summary>
+    public static string? ZoneOf(string text)
+    {
+        var t = text.ToLowerInvariant();
+        bool left = t.Contains("left") || t.Contains("gauche"), right = t.Contains("right") || t.Contains("droit");
+        if (t.Contains("head") || t.Contains("tête") || t.Contains("tete")) return "head";
+        if (t.Contains("torso") || t.Contains("torse") || t.Contains("chest") || t.Contains("poitrine") || t.Contains("abdomen") || t.Contains("body") || t.Contains("corps")) return "torso";
+        if (t.Contains("arm") || t.Contains("bras")) return left ? "leftArm" : right ? "rightArm" : null;
+        if (t.Contains("leg") || t.Contains("jambe")) return left ? "leftLeg" : right ? "rightLeg" : null;
+        return null;
+    }
+
     /// <summary>« 3 Refinery Work Orders have been Completed at CRU-L1 Ambitious Dream Station », heure du jeu.</summary>
     public event Action<string, int, string, DateTime>? RefineryCompleted;
     /// <summary>Statistique : jour, nom, valeur à ajouter.</summary>
@@ -65,8 +98,11 @@ public sealed partial class LogWatcher : IDisposable
 
     public void Stop() => _timer.Enabled = false;
 
+    /// <summary>Le journal du jeu a été trouvé et il est lu.</summary>
+    public bool Watching => _timer.Enabled && _path != null;
+
     /* ------------------------------------------------------------ lecture */
-    private sealed record SavedState(string? SessionKey, long Position);
+    private sealed record SavedState(string? SessionKey, long Position, Dictionary<string, Injury>? Injuries = null);
 
     private void LoadState()
     {
@@ -79,6 +115,7 @@ public sealed partial class LogWatcher : IDisposable
             if (s == null) return;
             _sessionKey = s.SessionKey;
             _position = s.Position;
+            if (s.Injuries != null) foreach (var kv in s.Injuries) if (InjuryZones.Contains(kv.Key)) _injuries[kv.Key] = kv.Value;
         }
         catch { /* état illisible : on repart du début de la partie */ }
     }
@@ -88,7 +125,7 @@ public sealed partial class LogWatcher : IDisposable
         try
         {
             Directory.CreateDirectory(Settings.Folder);
-            File.WriteAllText(StatePath, JsonSerializer.Serialize(new SavedState(_sessionKey, _position)));
+            File.WriteAllText(StatePath, JsonSerializer.Serialize(new SavedState(_sessionKey, _position, new Dictionary<string, Injury>(_injuries))));
         }
         catch { /* sans importance */ }
     }
@@ -116,6 +153,7 @@ public sealed partial class LogWatcher : IDisposable
                 _shipsThisSession.Clear();
                 _playerEntityId = null;
                 _newSession = true;
+                // Les blessures restent d'une partie à l'autre (le jeu les garde, même après une mort)
             }
             if (fs.Length == _position) return;
 
@@ -128,6 +166,7 @@ public sealed partial class LogWatcher : IDisposable
             _partial = lines[^1];
             foreach (var line in lines.Take(lines.Length - 1)) ProcessLine(line.TrimEnd('\r'));
             SaveState();
+            if (_injuriesDirty) { _injuriesDirty = false; InjuriesChanged?.Invoke(); }
         }
         catch (IOException) { /* fichier momentanément indisponible */ }
         catch (UnauthorizedAccessException) { /* idem */ }
@@ -166,6 +205,13 @@ public sealed partial class LogWatcher : IDisposable
     [GeneratedRegex(@"<Actor Death> CActor::Kill: '(?<victim>[^']+)' \[\d+\].*?killed by '(?<killer>[^']+)'")]
     private static partial Regex ActorDeathRe();
 
+    // « Moderate Injury Detected - Left arm - Tier 2 Treatment Required » / « Blessure mineure détectée - Jambe droite - Traitement de niveau 3 requis »
+    [GeneratedRegex(@"(?:Injury Detected|Blessure\s.*?d[ée]tect[ée]e)\s*-\s*(?<zone>.+?)\s*-\s*(?:Tier|Traitement de niveau|Niveau)\s*(?<t>[123])", RegexOptions.IgnoreCase)]
+    private static partial Regex InjuryRe();
+
+    [GeneratedRegex(@"<MED BED HEAL> Actor: (?<actor>[^\s(]+).*?head: (?<head>\w+) torso: (?<torso>\w+) leftArm: (?<leftArm>\w+) rightArm: (?<rightArm>\w+) leftLeg: (?<leftLeg>\w+) rightLeg: (?<rightLeg>\w+)")]
+    private static partial Regex MedBedRe();
+
     private static readonly HashSet<string> Systems = new(StringComparer.OrdinalIgnoreCase) { "Stanton", "Pyro", "Nyx" };
 
     private void ProcessLine(string line)
@@ -198,6 +244,13 @@ public sealed partial class LogWatcher : IDisposable
         if (line.Contains("SHUDEvent_OnNotification", StringComparison.Ordinal) && NotificationRe().Match(line) is { Success: true } nm)
         {
             var msg = nm.Groups["msg"].Value.Trim().TrimEnd(':').Trim();
+            if (InjuryRe().Match(msg) is { Success: true } im && ZoneOf(im.Groups["zone"].Value) is { } zone)
+            {
+                // Une blessure qui s'aggrave (T3 → T2) remplace la précédente
+                _injuries[zone] = new Injury(int.Parse(im.Groups["t"].Value, CultureInfo.InvariantCulture), at);
+                _injuriesDirty = true;
+                return;
+            }
             if (RefineryRe().Match(msg) is { Success: true } rm)
             {
                 var n = int.TryParse(rm.Groups["n"].Value, out var c) ? c : 1;
@@ -208,6 +261,15 @@ public sealed partial class LogWatcher : IDisposable
             else if (Has(msg, "Contract Complete", "Contrat terminé", "Contrat réussi", "Contrat accompli")) Emit(day, "missions_completed", 1);
             else if (Has(msg, "Contract Failed", "Contrat échoué", "Contract Abandoned", "Contrat abandonné")) Emit(day, "missions_failed", 1);
             else if (Has(msg, "Jurisdiction", "Juridiction")) Emit(day, "jurisdictions", 1);
+            return;
+        }
+
+        // Soin au lit médical : le jeu indique chaque zone soignée
+        if (line.Contains("<MED BED HEAL>", StringComparison.Ordinal) && MedBedRe().Match(line) is { Success: true } mb)
+        {
+            if (Handle == null || mb.Groups["actor"].Value.Equals(Handle, StringComparison.OrdinalIgnoreCase))
+                foreach (var z in InjuryZones)
+                    if (mb.Groups[z].Value.Equals("true", StringComparison.OrdinalIgnoreCase) && _injuries.Remove(z)) _injuriesDirty = true;
             return;
         }
 

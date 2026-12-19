@@ -516,3 +516,22 @@ select.input option { background: #0a0b0d; }
 .mate.hp-dead { background: linear-gradient(135deg, rgba(229, 9, 20, .38), rgba(229, 9, 20, .14)); border-color: rgba(229, 9, 20, .6); }
 .mate.hp-low .mcard, .mate.hp-crit .mcard, .mate.hp-dead .mcard { background: rgba(10, 11, 13, .72); }
 .dead2 { background: rgba(229, 9, 20, .18); color: #ff6b72; }
+
+/* Blessures */
+.injbox { display: grid; grid-template-columns: auto 1fr; gap: 22px; align-items: center; padding: 16px 18px; margin-bottom: 24px; border: 1px solid var(--color-border-subtle); border-radius: 10px; background: var(--color-surface); }
+.inj-fig { display: block; filter: drop-shadow(0 2px 6px rgba(0, 0, 0, .5)); }
+.zgrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.ztile { display: grid; gap: 2px; padding: 9px 12px; border: 1px solid var(--color-border-subtle); border-radius: 8px; font-size: 13px; }
+.ztile span { font: 600 10px var(--font-heading); letter-spacing: .14em; text-transform: uppercase; color: var(--color-text-muted); }
+.ztile small { color: var(--color-text-muted); }
+.ztile .link, .injbox .link { justify-self: start; padding: 0; border: 0; background: none; color: var(--color-text-secondary); font-size: 12px; text-decoration: underline; cursor: pointer; }
+.injbox .hint { margin: 10px 0 4px; }
+.inj-ok { color: #4ADE80; }
+.mate.has-fig { grid-template-columns: 1fr auto; align-items: start; }
+.mate .info { display: grid; gap: 12px; align-content: start; min-width: 0; }
+.mate .mrow { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.mate:not(.has-fig) .mrow { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.fig { display: grid; justify-items: center; gap: 6px; align-content: start; padding: 8px 10px; border: 1px solid var(--color-border-subtle); border-radius: 10px; background: rgba(0, 0, 0, .25); min-width: 92px; }
+.fig small { font-size: 10px; letter-spacing: .12em; text-transform: uppercase; color: var(--color-text-muted); }
+.inj { display: grid; gap: 3px; font-size: 11px; text-align: left; width: 100%; }
+.inj b { font-weight: 700; }

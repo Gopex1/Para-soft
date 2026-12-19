@@ -339,7 +339,7 @@
             return;
         }
         overlay.hidden = true;
-        box.innerHTML = sections.map((sec) =>
+        box.innerHTML = (telTab === 'perso' ? injuryBlock() : '') + sections.map((sec) =>
             `<p class="sec">${esc(sec)}</p><div class="${telView === 'cartes' ? 'ggrid' : 'mgrid'}">${mine.filter((c) => c.sec === sec).map((c) => cardHtml(c, telView)).join('')}</div>`).join('');
     }
 
@@ -761,6 +761,54 @@
     let corpo = null;
     let corpoFilter = 'jeu';
     const fresh = (r, now) => now - new Date(r.updated_at).getTime() < 120000;
+    /* ---------------- blessures : bonhomme vu de face (sa droite à gauche de l'image) ---------------- */
+    const INJ_ZONES = [['head', 'Tête'], ['torso', 'Torse'], ['rightArm', 'Bras droit'], ['leftArm', 'Bras gauche'], ['rightLeg', 'Jambe droite'], ['leftLeg', 'Jambe gauche']];
+    const INJ_COL = { 1: '#E50914', 2: '#F97316', 3: '#FDBA74' };
+    const INJ_WORD = { 1: 'grave', 2: 'moyenne', 3: 'légère' };
+    const INJ_SHAPES = {
+        head: '<circle cx="60" cy="24" r="20"/>',
+        torso: '<path d="M40 50 H80 Q95 50 95 66 V132 H25 V66 Q25 50 40 50Z"/>',
+        leftArm: '<path d="M100 58 Q113 62 113 84 V142 Q113 152 106 152 Q99 152 99 142 V66Z"/>',
+        rightArm: '<path d="M20 58 Q7 62 7 84 V142 Q7 152 14 152 Q21 152 21 142 V66Z"/>',
+        leftLeg: '<path d="M61.5 132 H90 V212 Q92 216 92 222 Q92 226 84 226 H63 Q61 226 61 222Z"/>',
+        rightLeg: '<path d="M58.5 132 H30 V212 Q28 216 28 222 Q28 226 36 226 H57 Q59 226 59 222Z"/>'
+    };
+    // zones : { leftArm: 2, ... } (niveau de soin : 1 grave, 2 moyenne, 3 légère)
+    function injuryFig(zones, width = 70) {
+        const z = zones || {};
+        return `<svg class="inj-fig" viewBox="0 0 120 230" width="${width}" aria-hidden="true">${INJ_ZONES.map(([k]) =>
+            INJ_SHAPES[k].replace('/>', ` fill="${INJ_COL[z[k]] || '#22C55E'}" stroke="#0b0d10" stroke-width="3"/>`)).join('')}</svg>`;
+    }
+    function injuryList(zones) {
+        const hurt = INJ_ZONES.filter(([k]) => zones && zones[k]).sort((a, b) => zones[a[0]] - zones[b[0]]);
+        return hurt.length
+            ? hurt.map(([k, label]) => `<div><b style="color:${INJ_COL[zones[k]]}">T${zones[k]}</b> ${label}</div>`).join('')
+            : '<div class="inj-ok">Aucune</div>';
+    }
+
+    // Bloc « Blessures » de l'onglet Personnage
+    function injuryBlock() {
+        const inj = state?.injuries;
+        if (!inj || !inj.available) return '';
+        const z = Object.fromEntries(Object.entries(inj.zones || {}).map(([k, v]) => [k, v.t]));
+        const tiles = INJ_ZONES.map(([k, label]) => {
+            const t = z[k];
+            const at = t && inj.zones[k].at ? new Date(inj.zones[k].at).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) : '';
+            return `<div class="ztile"><span>${label}</span>${t
+                ? `<div><b style="color:${INJ_COL[t]}">T${t}</b> · ${INJ_WORD[t]}${at ? ` <small>· depuis ${at}</small>` : ''}</div><button type="button" class="link" data-heal="${k}">Soigné</button>`
+                : '<b class="inj-ok">Sain</b>'}</div>`;
+        }).join('');
+        const any = Object.keys(z).length > 0;
+        return `<p class="sec">Blessures</p><div class="injbox">${injuryFig(z, 92)}<div><div class="zgrid">${tiles}</div>
+            <p class="hint">${any ? 'Une zone redevient saine après un soin au lit médical. Le jeu garde les blessures même après une mort. Un soin au medgun n’est pas noté par le jeu : cliquez alors sur « Soigné ». ' : ''}Lu dans le journal du jeu, en anglais comme en français.</p>
+            ${Object.keys(z).length > 1 ? '<button type="button" class="link" data-heal="*">Tout marquer comme soigné</button>' : ''}</div></div>`;
+    }
+    document.addEventListener('click', (e) => {
+        const b = e.target.closest('[data-heal]');
+        if (!b) return;
+        send('clearInjury', b.dataset.heal === '*' ? {} : { zone: b.dataset.heal });
+    });
+
     function corpoStatus(r, now) {
         if (!r.online || !fresh(r, now)) return ['Hors ligne', 'off2'];
         if (r.in_game) return ['En jeu', 'on2'];
@@ -793,7 +841,7 @@
                 : r.ship ? `${r.ship}${r.qt_state === 'saut' && r.qt_destination ? ` · En saut → ${r.qt_destination}` : ''}` : ({ 1: 'À pied', 2: 'En EVA', 3: 'Assis' }[r.locomotion] || 'En jeu');
             const line2 = live ? [r.location, r.system].filter(Boolean).filter((x, i, a) => a.indexOf(x) === i).join(', ') : '';
             const chosen = state?.settings?.corpoCards || ['sante', 'coque', 'saut'];
-            const picked = live && r.cards ? chosen.map((id) => r.cards[id] && { id, label: r.cards[id].l, icon: r.cards[id].i, color: r.cards[id].c, text: r.cards[id].t, ratio: r.cards[id].r }).filter(Boolean) : null;
+            const picked = live && r.cards ? chosen.filter((id) => id !== 'blessures').map((id) => r.cards[id] && { id, label: r.cards[id].l, icon: r.cards[id].i, color: r.cards[id].c, text: r.cards[id].t, ratio: r.cards[id].r }).filter(Boolean) : null;
             const g = (id, label, icon, color, v, text) => v == null ? '' : cardHtml({ id, label, icon, color: v < 0.25 ? 'r' : v < 0.5 ? 'o' : color, text: text ?? `${Math.round(v * 100)} %`, ratio: v }, 'mini');
             const cards = !live ? '' : picked ? picked.map((c) => cardHtml(c, 'mini')).join('') : r.ship
                 ? g('h', 'Santé', 'heart', 'g', r.health, r.health != null ? `${Math.round(r.health * 100)}` : null)
@@ -807,11 +855,13 @@
             const hpCls = hp == null ? '' : dead ? 'hp-dead' : hp < 0.2 ? 'hp-crit' : hp < 0.5 ? 'hp-low' : '';
             const pill = dead ? '<span class="st2 dead2">Mort</span>' : `<span class="st2 ${r.st[1]}">${r.st[0]}</span>`;
             const GRADES = { membre: 'Membre', officier: 'Officier', direction: 'Direction' };
-            return `<article class="mate ${r.st[0] === 'Hors ligne' ? 'off' : ''} ${hpCls}">
+            const bz = live && r.cards?.blessures ? (r.cards.blessures.z || {}) : null;
+            const fig = bz ? `<div class="fig">${injuryFig(bz)}<small>Blessures</small><div class="inj">${injuryList(bz)}</div></div>` : '';
+            return `<article class="mate ${r.st[0] === 'Hors ligne' ? 'off' : ''} ${hpCls} ${fig ? 'has-fig' : ''}"><div class="info">
                 <div class="mh">${av}<div><strong>${esc(name)}</strong><small>${esc(GRADES[r.profiles?.grade] || r.profiles?.grade || '')}</small></div>${pill}</div>
                 <div class="loc">${esc(line1)}${line2 ? `<br><span>${esc(line2)}</span>` : ''}</div>
                 ${cards ? `<div class="mrow">${cards}</div>` : ''}
-            </article>`;
+            </div>${fig}</article>`;
         }).join('') : `<p class="hint">${corpoFilter === 'jeu' ? 'Personne n’est en jeu en ce moment.' : 'Aucun membre ne partage son état pour l’instant.'}</p>`;
     }
     document.addEventListener('click', (e) => {
@@ -919,6 +969,7 @@
         else if (msg.type === 'refineryDone') $('[data-role="choose-modal"]').hidden = true;
         else if (msg.type === 'stats') { statsData = p; renderStats(); }
         else if (msg.type === 'corpo') { corpo = p; renderCorpo(); }
+        else if (msg.type === 'injuries') { if (state) state.injuries = p; renderTelemetry(lastTel); }
         else if (msg.type === 'navigate') go(p.page);
         else if (msg.type === 'joyCaptured') {
             if (joyWaiting !== p.which) return;
