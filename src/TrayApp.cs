@@ -835,6 +835,13 @@ public sealed class TrayApp : ApplicationContext
             _ = PricesAsync();
         }
         if (_busy || _valueBusy || !_settings.ValueAuto || _settings.ResultZones.Count == 0 || !AuthService.SignedIn || !Reader.Available) return;
+        // Télémétrie du jeu : assis à un poste autre que le minage, le panneau RESULTS n'existe pas, on ne le cherche pas.
+        // (À pied, sans télémétrie ou mode inconnu : lecture comme avant.)
+        if (!MiningPanelPossible())
+        {
+            if (_valuePanel.Visible && !_valuePanel.ShowingManual) _valuePanel.Hide();
+            return;
+        }
         var game = GameScreen.GameWindow();
         if (game == IntPtr.Zero || GetForegroundWindow() != game)
         {
@@ -1317,6 +1324,12 @@ public sealed class TrayApp : ApplicationContext
     /// <summary>Image de télémétrie avec un vaisseau, si le choix automatique de la zone est actif.</summary>
     private TelemetryFrame? TelemetryShip() =>
         _settings.TelemetryEnabled && _settings.TelemetryAutoZone && _telemetry.Latest is { GameState: 3, HasVehicle: true } f && f.ShipKey != null ? f : null;
+
+    private const int OperatorModeMining = 7;   // ACTOR_OPERATOR_MODE_MINING
+
+    /// <summary>Faux seulement si la télémétrie dit que le joueur est assis à un poste qui n'est pas le minage.</summary>
+    private bool MiningPanelPossible() =>
+        !(_settings.TelemetryEnabled && _telemetry.Latest is { GameState: 3, Locomotion: 3, OperatorMode: int op } && op > 0 && op != OperatorModeMining);
 
     /// <summary>Vaisseau actuel : télémétrie du jeu si disponible, sinon le journal du jeu.</summary>
     private string? CurrentShip() => TelemetryShip()?.ShipKey ?? _log.CurrentShip;
