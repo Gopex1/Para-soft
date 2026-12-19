@@ -1598,6 +1598,18 @@ public sealed class TrayApp : ApplicationContext
         PushState();
     }
 
+    // Mort puis réapparition : la santé tombe à 0, puis revient pleine. Le corps est neuf, les blessures disparaissent.
+    // (Une réanimation au medpen ne rend qu'une partie de la santé : les blessures restent.)
+    private bool _wasDead;
+    private void CheckRespawn(TelemetryFrame? f)
+    {
+        if (f is not { GameState: 3 } || f.HealthCur is not { } cur || f.HealthMax is not { } max || max <= 0) return;
+        var ratio = cur / max;
+        if (ratio <= 0.001f) { _wasDead = true; return; }
+        if (_wasDead && ratio >= 0.98f) _log.ClearInjuries(null);
+        _wasDead = false;
+    }
+
     private void TelemetryTick()
     {
         if (!_settings.TelemetryEnabled)
@@ -1606,6 +1618,7 @@ public sealed class TrayApp : ApplicationContext
             return;
         }
         var f = _telemetry.Latest;
+        CheckRespawn(f);
         if (f != null && _settings.TelemetryAlerts && _alerts.Evaluate(f))
         {
             try { System.Media.SystemSounds.Exclamation.Play(); } catch { /* pas de son */ }

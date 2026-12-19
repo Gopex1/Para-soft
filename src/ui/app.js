@@ -809,7 +809,7 @@
         }).join('');
         const any = Object.keys(z).length > 0;
         return `<p class="sec">Blessures</p><div class="injbox">${injuryFig(z, 92)}<div><div class="zgrid">${tiles}</div>
-            <p class="hint">${any ? 'Une zone redevient saine après un soin au lit médical. Le jeu garde les blessures même après une mort. Un soin au medgun n’est pas noté par le jeu : cliquez alors sur « Soigné ». ' : ''}Lu dans le journal du jeu, en anglais comme en français.</p>
+            <p class="hint">${any ? 'Une zone redevient saine après un soin au lit médical, et tout redevient sain quand vous réapparaissez après une mort (télémétrie activée). Un soin au medgun n’est pas noté par le jeu : cliquez alors sur « Soigné ». ' : ''}Lu dans le journal du jeu, en anglais comme en français.</p>
             ${Object.keys(z).length > 1 ? '<button type="button" class="link" data-heal="*">Tout marquer comme soigné</button>' : ''}</div></div>`;
     }
     document.addEventListener('click', (e) => {
