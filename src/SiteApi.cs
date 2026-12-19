@@ -40,6 +40,27 @@ public static class SiteApi
         return JsonDocument.Parse(string.IsNullOrWhiteSpace(text) ? "null" : text);
     }
 
+    /// <summary>Ajoute ou met à jour des lignes (droits du membre), clé de conflit donnée.</summary>
+    public static async Task UpsertAsync(string table, string onConflict, IEnumerable<System.Text.Json.Nodes.JsonObject> rows)
+    {
+        using var req = await RequestAsync(HttpMethod.Post, $"/rest/v1/{table}?on_conflict={Uri.EscapeDataString(onConflict)}");
+        req.Headers.Add("Prefer", "resolution=merge-duplicates,return=minimal");
+        req.Content = new StringContent(new System.Text.Json.Nodes.JsonArray(rows.Select(r => (System.Text.Json.Nodes.JsonNode?)r.DeepClone()).ToArray()).ToJsonString(), Encoding.UTF8, "application/json");
+        using var res = await Http.SendAsync(req);
+        if (!res.IsSuccessStatusCode)
+        {
+            var text = await res.Content.ReadAsStringAsync();
+            var message = "Le site a refusé l’enregistrement.";
+            try
+            {
+                using var err = JsonDocument.Parse(text);
+                if (err.RootElement.TryGetProperty("message", out var m) && m.GetString() is { Length: > 0 } msg) message = msg;
+            }
+            catch { /* réponse illisible */ }
+            throw new SiteException(message);
+        }
+    }
+
     /// <summary>Lecture d'une table (droits du membre).</summary>
     public static async Task<JsonDocument> GetAsync(string pathAndQuery)
     {

@@ -35,6 +35,7 @@
         $('.main').scrollTop = 0;
         if (page === 'raffinage' && state) { seenRefinery = state.refinery.length; renderBadge(); }
         if (page === 'stats') send('statsLoad');
+        if (page === 'corpo') send('corpoLoad');
     }
     $$('.side-link[data-page]').forEach((b) => b.addEventListener('click', () => go(b.dataset.page)));
 
@@ -80,6 +81,7 @@
         $('[data-role="elevation-banner"]').hidden = !state.elevation?.mismatch;
         if (!settingsDirty) renderSettings();
         renderTelemetrySettings();
+        $$('[data-role="live-toggle"]').forEach((i) => { i.checked = !!state.settings?.shareLive; });
         renderTelemetry(lastTel);
         $('[data-role="app-version"]').textContent = state.appVersion;
         $('[data-role="data-line"]').textContent = `Signatures : données du jeu ${state.data.version || '?'} (Star Citizen Wiki), ${state.data.count} minerais${state.data.updatedAt ? `, mises à jour le ${state.data.updatedAt}` : ', copie intégrée au programme'}.`;
@@ -693,26 +695,43 @@
     });
 
     /* ---------------- stats ---------------- */
+    const hm = (sec) => { const h = Math.floor(sec / 3600); const m = Math.round((sec % 3600) / 60); return h >= 100 ? `${nf.format(h)} h` : `${h} h ${String(m).padStart(2, '0')}`; };
+    // Tuiles : fun stats du site (f) et compteurs du programme (p)
     const KPIS = [
-        ['playtime_min', 'Temps de jeu', (v) => `${Math.floor(v / 60)} h ${String(Math.round(v % 60)).padStart(2, '0')}`],
-        ['sessions', 'Sessions'],
-        ['quantum_jumps', 'Sauts quantiques'],
-        ['missions_completed', 'Missions réussies'],
-        ['missions_accepted', 'Missions acceptées'],
-        ['ship_kills_npc', 'Vaisseaux PNJ abattus'],
-        ['ship_kills_player', 'Vaisseaux joueurs abattus'],
-        ['ships_lost', 'Vaisseaux perdus'],
-        ['fps_kills_npc', 'PNJ éliminés à pied'],
-        ['fps_kills_player', 'Joueurs éliminés à pied'],
-        ['deaths', 'Morts'],
-        ['refinery_orders', 'Raffinages terminés']
+        ['f', 'play_seconds', 'Temps de jeu', hm],
+        ['f', 'sessions', 'Sessions'],
+        ['f', 'days_played', 'Jours joués'],
+        ['f', 'best_streak', 'Plus longue série', (v) => `${nf.format(v)} jour${v > 1 ? 's' : ''}`, 'all'],
+        ['f', 'fav_ship_name', 'Vaisseau favori', null, 'all'],
+        ['f', 'contracts_ok', 'Contrats réussis'],
+        ['f', 'contracts_fail', 'Contrats échoués'],
+        ['f', 'quantum', 'Sauts quantiques'],
+        ['f', 'ships_destroyed', 'Vaisseaux détruits'],
+        ['f', 'ships_lost', 'Vaisseaux perdus'],
+        ['f', 'crashes', 'Crashs'],
+        ['f', 'deaths', 'Morts'],
+        ['f', 'prison', 'Séjours à Klescher'],
+        ['f', 'crimestat', 'CrimeStat reçus'],
+        ['p', 'missions_accepted', 'Missions acceptées'],
+        ['p', 'refinery_orders', 'Raffinages terminés']
     ];
     function renderStats() {
         const data = statsData?.[statsPeriod] || {};
-        $('[data-role="kpis"]').innerHTML = KPIS.map(([k, label, fmt]) => {
-            const v = Number(data[k] || 0);
-            return `<article class="kpi"><span class="status-label">${esc(label)}</span><strong>${esc(fmt ? fmt(v) : nf.format(Math.round(v)))}</strong></article>`;
+        const fun = (statsPeriod === 'all' ? statsData?.funAll : statsData?.funWeek) || {};
+        $('[data-role="kpis"]').innerHTML = KPIS.filter((k) => !k[4] || k[4] === statsPeriod).map(([src, k, label, fmt]) => {
+            const raw = src === 'f' ? fun[k] : data[k];
+            const text = typeof raw === 'string' ? raw : (fmt ? fmt(Number(raw || 0)) : nf.format(Math.round(Number(raw || 0))));
+            return `<article class="kpi"><span class="status-label">${esc(label)}</span><strong>${esc(text || '—')}</strong></article>`;
         }).join('');
+        const sync = statsData?.sync;
+        const syncEl = $('[data-role="stats-sync"]');
+        syncEl.hidden = !sync || !sync.sessions;
+        if (sync && sync.sessions) {
+            const site = sync.sessions - (sync.from_program || 0);
+            const ago = sync.last_import ? Math.max(0, Math.round((Date.now() - new Date(sync.last_import).getTime()) / 60000)) : null;
+            syncEl.innerHTML = `<b>Synchronisé avec le site</b> · ${nf.format(sync.sessions)} session${sync.sessions > 1 ? 's' : ''} (${nf.format(site)} importée${site > 1 ? 's' : ''} sur le site, ${nf.format(sync.from_program || 0)} ajoutée${(sync.from_program || 0) > 1 ? 's' : ''} par le programme)`
+                + (ago != null ? ` · dernière mise à jour ${ago < 1 ? 'à l’instant' : ago < 60 ? `il y a ${ago} min` : ago < 1440 ? `il y a ${Math.round(ago / 60)} h` : `il y a ${Math.round(ago / 1440)} j`}` : '');
+        }
         const bars = (prefix, el) => {
             const rows = Object.entries(data).filter(([k]) => k.startsWith(prefix)).map(([k, v]) => [k.slice(prefix.length), Number(v)]).sort((a, b) => b[1] - a[1]).slice(0, 8);
             const max = Math.max(1, ...rows.map((r) => r[1]));
@@ -724,7 +743,7 @@
         bars('ship:', '[data-role="stat-ships"]');
         const share = state?.settings?.shareStats;
         $('[data-role="stats-note"]').textContent = share === true
-            ? 'Partagé avec la corpo : visible sur votre profil du site et dans le classement. Envoi toutes les 5 minutes.'
+            ? 'Partagé avec la corpo : chaque session de jeu est ajoutée aux fun stats de votre profil du site (toutes les 5 minutes et à la fermeture du jeu), ainsi que vos anciennes sessions du dossier logbackups.'
             : 'Non partagé : les totaux restent sur votre PC et ne sont pas affichés ici tant que le partage est désactivé.';
     }
     $('[data-role="stats-period"]').addEventListener('click', (e) => {
@@ -735,6 +754,64 @@
         renderStats();
     });
     $('[data-role="share-toggle"]').addEventListener('change', (e) => send('setShareStats', { on: e.target.checked }));
+
+    /* ---------------- corpo en direct ---------------- */
+    let corpo = null;
+    let corpoFilter = 'jeu';
+    const fresh = (r, now) => now - new Date(r.updated_at).getTime() < 120000;
+    function corpoStatus(r, now) {
+        if (!r.online || !fresh(r, now)) return ['Hors ligne', 'off2'];
+        if (r.in_game) return ['En jeu', 'on2'];
+        if (r.menu) return ['Menus', 'menu2'];
+        return ['En ligne', 'menu2'];
+    }
+    const ago = (iso, now) => {
+        const m = Math.round((now - new Date(iso).getTime()) / 60000);
+        return m < 1 ? 'à l’instant' : m < 60 ? `il y a ${m} min` : m < 1440 ? `il y a ${Math.round(m / 60)} h` : `il y a ${Math.round(m / 1440)} j`;
+    };
+    const CQT = { arret: 'Moteur coupé', pret: 'Prêt', chargement: 'Alignement', saut: 'En saut', refroidissement: 'Refroid.' };
+    function renderCorpo() {
+        if (!corpo) return;
+        const now = Date.now();
+        const rows = (corpo.rows || []).map((r) => ({ ...r, st: corpoStatus(r, now) }));
+        const playing = rows.filter((r) => r.st[0] === 'En jeu');
+        $('[data-role="cf-jeu"]').textContent = playing.length;
+        $('[data-role="cf-tous"]').textContent = rows.length;
+        const badge = $('[data-role="corpo-badge"]');
+        badge.hidden = !playing.length;
+        badge.textContent = playing.length;
+        $$('[data-cf]').forEach((b) => b.classList.toggle('on', b.dataset.cf === corpoFilter));
+        const order = { 'En jeu': 0, Menus: 1, 'En ligne': 2, 'Hors ligne': 3 };
+        const list = (corpoFilter === 'jeu' ? playing : rows).sort((a, b) => order[a.st[0]] - order[b.st[0]] || (a.profiles?.pseudo || '').localeCompare(b.profiles?.pseudo || '', 'fr'));
+        $('[data-role="corpo-list"]').innerHTML = list.length ? list.map((r) => {
+            const name = r.profiles?.pseudo || 'Membre';
+            const av = r.profiles?.avatar_url ? `<img class="av" src="${esc(r.profiles.avatar_url)}" alt="">` : `<span class="av">${esc(name[0] || '?')}</span>`;
+            const live = r.st[0] === 'En jeu';
+            const line1 = !live ? (r.st[0] === 'Hors ligne' ? `Vu ${ago(r.updated_at, now)}` : r.st[0] === 'Menus' ? 'Dans les menus du jeu' : r.telemetry ? 'Programme lancé' : 'Programme lancé, télémétrie désactivée')
+                : r.ship ? `${r.ship}${r.qt_state === 'saut' && r.qt_destination ? ` · En saut → ${r.qt_destination}` : ''}` : ({ 1: 'À pied', 2: 'En EVA', 3: 'Assis' }[r.locomotion] || 'En jeu');
+            const line2 = live ? [r.location, r.system].filter(Boolean).filter((x, i, a) => a.indexOf(x) === i).join(', ') : '';
+            const g = (id, label, icon, color, v, text) => v == null ? '' : cardHtml({ id, label, icon, color: v < 0.25 ? 'r' : v < 0.5 ? 'o' : color, text: text ?? `${Math.round(v * 100)} %`, ratio: v }, 'mini');
+            const cards = !live ? '' : r.ship
+                ? g('h', 'Santé', 'heart', 'g', r.health, r.health != null ? `${Math.round(r.health * 100)}` : null)
+                  + g('c', 'Coque', 'hull', 'g', r.hull) + (r.qt_state ? cardHtml({ id: 'q', label: 'Saut Q.', icon: 'qt', color: r.qt_state === 'pret' ? 'g' : r.qt_state === 'saut' ? 'b' : 'o', text: CQT[r.qt_state] || r.qt_state, ratio: r.qt_state === 'pret' || r.qt_state === 'saut' ? 1 : 0.5 }, 'mini') : g('s', 'Boucliers', 'shield', 'b', r.shield))
+                : g('h', 'Santé', 'heart', 'g', r.health, r.health != null ? `${Math.round(r.health * 100)}` : null)
+                  + g('f', 'Faim', 'food', 'o', r.hunger, r.hunger != null ? `${Math.round(r.hunger * 100)}` : null)
+                  + g('t', 'Soif', 'drop', 'b', r.thirst, r.thirst != null ? `${Math.round(r.thirst * 100)}` : null);
+            return `<article class="mate ${r.st[0] === 'Hors ligne' ? 'off' : ''}">
+                <div class="mh">${av}<div><strong>${esc(name)}</strong><small>${esc(r.profiles?.grade || '')}</small></div><span class="st2 ${r.st[1]}">${r.st[0]}</span></div>
+                <div class="loc">${esc(line1)}${line2 ? `<br><span>${esc(line2)}</span>` : ''}</div>
+                ${cards ? `<div class="mrow">${cards}</div>` : ''}
+            </article>`;
+        }).join('') : `<p class="hint">${corpoFilter === 'jeu' ? 'Personne n’est en jeu en ce moment.' : 'Aucun membre ne partage son état pour l’instant.'}</p>`;
+    }
+    document.addEventListener('click', (e) => {
+        const b = e.target.closest('[data-cf]');
+        if (b) { corpoFilter = b.dataset.cf; renderCorpo(); }
+    });
+    $$('[data-role="live-toggle"]').forEach((i) => i.addEventListener('change', (e) => send('setShareLive', { on: e.target.checked })));
+    setInterval(() => {
+        if (!document.hidden && state?.auth?.state === 'ok') send('corpoLoad');
+    }, 10000);
 
     /* ---------------- mises à jour ---------------- */
     function renderUpdate(u) {
@@ -797,6 +874,7 @@
         else if (msg.type === 'refineryChoose') openChoose(p);
         else if (msg.type === 'refineryDone') $('[data-role="choose-modal"]').hidden = true;
         else if (msg.type === 'stats') { statsData = p; renderStats(); }
+        else if (msg.type === 'corpo') { corpo = p; renderCorpo(); }
         else if (msg.type === 'navigate') go(p.page);
         else if (msg.type === 'joyCaptured') {
             if (joyWaiting !== p.which) return;

@@ -65,6 +65,16 @@ public sealed class TrayApp : ApplicationContext
     // Raffinage relié au site et fun stats
     private readonly StatsCollector _stats = new();
     private readonly System.Windows.Forms.Timer _statsTimer = new() { Interval = 5 * 60 * 1000 };
+    // Fun stats du site : sessions de jeu envoyées au fur et à mesure
+    private readonly SessionSync _sessions;
+    private readonly System.Windows.Forms.Timer _sessionTimer = new() { Interval = 60 * 1000 };
+    private DateTime _nextBackupSync = DateTime.MinValue;
+    private bool _backupBusy;
+    // Corpo en direct
+    private readonly System.Windows.Forms.Timer _presenceTimer = new() { Interval = 10 * 1000 };
+    private string? _presenceLast;
+    private DateTime _presenceAt;
+    private bool _presenceBusy;
     private List<object>? _commodities;      // minerais bruts (pour l'analyse de l'écran de raffinage)
     private List<string>? _terminals;        // raffineries
     private bool _readingRefinery;
@@ -130,6 +140,11 @@ public sealed class TrayApp : ApplicationContext
         StartLogWatcher();
         _statsTimer.Tick += (_, _) => _ = FlushStatsAsync();
         _statsTimer.Start();
+        _sessions = new SessionSync(() => TelemetrySetup.GameLogs(GameLogForSetup()));
+        _sessionTimer.Tick += (_, _) => _ = SessionTickAsync();
+        _sessionTimer.Start();
+        _presenceTimer.Tick += (_, _) => _ = PresenceTickAsync(false);
+        _presenceTimer.Start();
         _valueTimer.Tick += (_, _) => _ = AutoValueTickAsync();
         _valueTimer.Start();
 
@@ -279,6 +294,7 @@ public sealed class TrayApp : ApplicationContext
                 joy = Actions.ToDictionary(a => a.Name, a => _settings.Joy.TryGetValue(a.Name, out var jb) ? jb.Label : null),
                 refineMethod = _settings.RefineMethod,
                 shareStats = _settings.ShareStats,
+                shareLive = _settings.ShareLive,
                 handle = _settings.Handle
             },
             systems = Systems().ToList(),
@@ -322,6 +338,17 @@ public sealed class TrayApp : ApplicationContext
                 break;
             case "readRefinery":
                 _ = ReadRefineryScreenAsync(3);
+                break;
+            case "corpoLoad":
+                _ = LoadCorpoAsync();
+                break;
+            case "setShareLive":
+                _settings.ShareLive = m.TryGetProperty("on", out var sl) && sl.ValueKind == JsonValueKind.True;
+                _settings.Save();
+                if (_settings.ShareLive) _ = PresenceTickAsync(true);
+                else if (AuthService.SignedIn) _ = SiteApi.RpcAsync("presence_update", new { p = new { stop = true } }).ContinueWith(t => { if (t.IsCompletedSuccessfully) t.Result.Dispose(); });
+                PushState();
+                _ = LoadCorpoAsync();
                 break;
             case "statsLoad":
                 _ = LoadStatsAsync();
@@ -1156,12 +1183,96 @@ public sealed class TrayApp : ApplicationContext
                 .ToDictionary(x => x.GetProperty("metric").GetString() ?? "", x => x.GetProperty("total").GetDouble());
             using var all = await SiteApi.RpcAsync("stats_summary", new { p_profile = AuthService.Profile.Id, p_since = (string?)null });
             using var week = await SiteApi.RpcAsync("stats_summary", new { p_profile = AuthService.Profile.Id, p_since = DateTime.Today.AddDays(-6).ToString("yyyy-MM-dd") });
-            _window.Post("stats", new { all = Read(all), week = Read(week) });
+            // Fun stats du site (sessions importées sur le site + envoyées par le programme)
+            static JsonElement? Elem(JsonDocument d) => d.RootElement.ValueKind switch
+            {
+                JsonValueKind.Array => d.RootElement.GetArrayLength() > 0 ? d.RootElement[0].Clone() : null,
+                JsonValueKind.Object => d.RootElement.Clone(),
+                _ => null
+            };
+            using var fun = await SiteApi.GetAsync($"profile_fun_stats?select=*&profile_id=eq.{AuthService.Profile.Id}");
+            using var funAll = await SiteApi.RpcAsync("fun_stats_period", new { p_profile = AuthService.Profile.Id, p_since = (string?)null });
+            using var funWeek = await SiteApi.RpcAsync("fun_stats_period", new { p_profile = AuthService.Profile.Id, p_since = DateTime.Today.AddDays(-6).ToString("yyyy-MM-dd") });
+            _window.Post("stats", new { all = Read(all), week = Read(week), funAll = Elem(fun), funWeek = Elem(funWeek), sync = Elem(funAll) });
         }
         catch (Exception ex)
         {
             Toast("Stats indisponibles : " + ex.Message, "error");
         }
+    }
+
+    /* ======================================== sessions de jeu → fun stats du site */
+    private async Task SessionTickAsync()
+    {
+        var share = _settings.ShareStats == true;
+        await _sessions.TickAsync(share);
+        if (!share || !AuthService.SignedIn || _backupBusy || DateTime.UtcNow < _nextBackupSync) return;
+        _backupBusy = true;
+        _nextBackupSync = DateTime.UtcNow.AddMinutes(15);
+        try
+        {
+            var first = _sessions.SentBackups == 0;
+            var n = await _sessions.SyncBackupsAsync();
+            if (n > 0)
+            {
+                Diagnostic.Log($"Fun stats : {n} session(s) du dossier logbackups envoyée(s)");
+                if (first) Toast($"{n} anciennes sessions de jeu ajoutées à vos fun stats du site.", "success");
+                _ = LoadStatsAsync();
+            }
+        }
+        catch (Exception ex) { Diagnostic.Log("Fun stats (logbackups) : " + ex.Message); }
+        finally { _backupBusy = false; }
+    }
+
+    /* ============================================================ corpo en direct */
+    private async Task PresenceTickAsync(bool force)
+    {
+        if (_presenceBusy || !_settings.ShareLive || !AuthService.SignedIn) return;
+        var f = _settings.TelemetryEnabled ? _telemetry.Latest : null;
+        static float? Ratio(float? c, float? m) => c is float cv && m is float mv && mv > 0 ? cv / mv : null;
+        var inVehicle = f is { HasVehicle: true };
+        var p = new Dictionary<string, object?>
+        {
+            ["online"] = true,
+            ["telemetry"] = f != null,
+            ["in_game"] = f is { GameState: 3 },
+            ["menu"] = f is { GameState: 1 } || f is { MenuOpen: true },
+            ["ship"] = inVehicle ? (string.IsNullOrWhiteSpace(f!.ShipName) ? f.ShipKey : f.ShipName) : null,
+            ["location"] = f?.Place,
+            ["system"] = f?.StarSystem,
+            ["locomotion"] = f?.Locomotion,
+            ["health"] = Ratio(f?.HealthCur, f?.HealthMax),
+            ["hunger"] = Ratio(f?.HungerCur, f?.HungerMax),
+            ["thirst"] = Ratio(f?.ThirstCur, f?.ThirstMax),
+            ["oxygen"] = Ratio(f?.OxygenCur, f?.OxygenMax),
+            ["hull"] = inVehicle ? f!.Hull : null,
+            ["shield"] = inVehicle ? f!.ShieldLevel : null,
+            ["qt_state"] = inVehicle ? QtLabel(f!.QtState) : null,
+            ["qt_destination"] = inVehicle && f!.QtState == 4 ? f.QtDestination : null
+        };
+        // Valeurs arrondies : on n'envoie que si quelque chose a vraiment changé, et au moins toutes les 60 s
+        var key = JsonSerializer.Serialize(p.ToDictionary(kv => kv.Key, kv => kv.Value is float x ? (object)Math.Round(x, 2) : kv.Value));
+        if (!force && key == _presenceLast && DateTime.UtcNow - _presenceAt < TimeSpan.FromSeconds(60)) return;
+        _presenceBusy = true;
+        try
+        {
+            using var _ = await SiteApi.RpcAsync("presence_update", new { p });
+            _presenceLast = key;
+            _presenceAt = DateTime.UtcNow;
+        }
+        catch (Exception ex) { Diagnostic.Log("Corpo en direct : " + ex.Message); _presenceAt = DateTime.UtcNow; }
+        finally { _presenceBusy = false; }
+    }
+
+    private async Task LoadCorpoAsync()
+    {
+        if (!AuthService.SignedIn) return;
+        try
+        {
+            using var doc = await SiteApi.GetAsync("member_presence?select=*,profiles(pseudo,avatar_url,grade)&order=updated_at.desc&limit=200");
+            _window.Post("corpo", new { rows = doc.RootElement.Clone(), me = AuthService.Profile?.Id, share = _settings.ShareLive, now = DateTime.UtcNow.ToString("o") });
+        }
+        catch (Exception ex) { Diagnostic.Log("Corpo en direct (lecture) : " + ex.Message); }
     }
 
     /* ===================================================== connexion Discord */
@@ -1608,6 +1719,8 @@ public sealed class TrayApp : ApplicationContext
         _updateTimer.Dispose();
         _authTimer.Dispose();
         _statsTimer.Dispose();
+        _sessionTimer.Dispose();
+        _presenceTimer.Dispose();
         _valueTimer.Dispose();
         _elevationTimer.Dispose();
         _joy.Dispose();
@@ -1620,6 +1733,11 @@ public sealed class TrayApp : ApplicationContext
         if (_settings.ShareStats == true && AuthService.SignedIn)
         {
             try { Task.Run(() => _stats.FlushAsync()).Wait(TimeSpan.FromSeconds(4)); } catch { /* envoi au prochain lancement */ }
+            try { Task.Run(() => _sessions.TickAsync(true, true)).Wait(TimeSpan.FromSeconds(4)); } catch { /* envoyée au prochain lancement (logbackups) */ }
+        }
+        if (_settings.ShareLive && AuthService.SignedIn)
+        {
+            try { Task.Run(() => SiteApi.RpcAsync("presence_update", new { p = new { online = false } })).Wait(TimeSpan.FromSeconds(3)); } catch { /* hors ligne au bout de 2 min de toute façon */ }
         }
         _overlay.Dispose();
         _window.Dispose();

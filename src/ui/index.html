@@ -40,6 +40,11 @@
                 Raffinage
                 <span class="side-badge" data-role="refinery-badge" hidden></span>
             </button>
+            <button class="side-link" type="button" data-page="corpo">
+                <svg viewBox="0 0 24 24"><path d="M9 8a3 3 0 1 0 6 0a3 3 0 1 0-6 0M3 20c1-4 5-6 9-6s8 2 9 6M3.5 11a2 2 0 1 0 4 0a2 2 0 1 0-4 0M16.5 11a2 2 0 1 0 4 0a2 2 0 1 0-4 0"/></svg>
+                Corpo en direct
+                <span class="side-badge" data-role="corpo-badge" hidden></span>
+            </button>
             <button class="side-link" type="button" data-page="telemetrie">
                 <svg viewBox="0 0 24 24"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg>
                 Télémétrie
@@ -262,7 +267,7 @@
             <header class="page-head">
                 <p class="eyebrow">Fun stats</p>
                 <h1>Mes stats</h1>
-                <p class="lead">Calculées à partir du journal du jeu (<code>Game.log</code>) sur votre PC. Seuls des totaux sont envoyés au site : jamais le journal, jamais le nom des autres joueurs.</p>
+                <p class="lead">Les mêmes chiffres que sur votre profil du site : vos anciens imports de journaux, plus chaque session de jeu que le programme ajoute au fur et à mesure. Seuls des totaux par session sont envoyés : jamais le journal, jamais le nom des autres joueurs.</p>
             </header>
             <article class="panel consent" data-role="consent" hidden>
                 <div>
@@ -274,6 +279,7 @@
                     <button class="link-btn" type="button" data-action="share-off">Non merci</button>
                 </div>
             </article>
+            <p class="sync-note" data-role="stats-sync" hidden></p>
             <div class="panel-head stats-head">
                 <div class="segmented" data-role="stats-period">
                     <button type="button" data-value="week" class="is-on">7 derniers jours</button>
@@ -290,6 +296,26 @@
         </section>
 
         <!-- ---------- Réglages ---------- -->
+        <!-- ---------- Corpo en direct ---------- -->
+        <section class="page" data-page="corpo">
+            <header class="page-head tel-head">
+                <div>
+                    <p class="eyebrow">Télémétrie partagée</p>
+                    <h1>Corpo en direct</h1>
+                    <p class="lead">Les membres qui ont Parallax Signature lancé et qui partagent leur état. Mis à jour toutes les 10 secondes.</p>
+                </div>
+                <label class="share-toggle corpo-share"><span><strong>Partager mon état</strong><small>vie, vaisseau, lieu</small></span><input type="checkbox" class="switch" data-role="live-toggle"></label>
+            </header>
+            <div class="tel-bar">
+                <div class="tabs" data-role="corpo-filter">
+                    <button type="button" data-cf="jeu" class="on">En jeu <i data-role="cf-jeu">0</i></button>
+                    <button type="button" data-cf="tous">Tous <i data-role="cf-tous">0</i></button>
+                </div>
+            </div>
+            <div class="mates" data-role="corpo-list"></div>
+            <p class="hint source">La vie, le vaisseau et le lieu viennent de la télémétrie officielle du jeu : un membre sans télémétrie activée apparaît « En ligne » sans détails. Visible seulement par les membres de la corpo.</p>
+        </section>
+
         <!-- ---------- Télémétrie ---------- -->
         <section class="page" data-page="telemetrie">
             <header class="page-head tel-head">
@@ -412,6 +438,13 @@
                             <small>Les cartes de votre choix par-dessus le jeu. Choix des cartes, style et position : page Télémétrie, onglet « En jeu ».</small>
                         </span>
                         <input type="checkbox" class="switch" data-tel="panel">
+                    </label>
+                    <label class="switch-row">
+                        <span>
+                            <strong>Partager mon état avec la corpo (Corpo en direct)</strong>
+                            <small>Tant que le programme est lancé : en ligne ou non, et avec la télémétrie, vie, vaisseau, lieu et saut quantique. Visible par les membres, dans le programme et sur le site. Le solde aUEC n’est jamais envoyé.</small>
+                        </span>
+                        <input type="checkbox" class="switch" data-role="live-toggle">
                     </label>
                     <label class="switch-row">
                         <span>

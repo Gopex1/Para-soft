@@ -486,3 +486,25 @@ select.input option { background: #0a0b0d; }
 .ov-place.is-editing { border-style: solid; border-color: var(--color-primary); background: rgba(229, 9, 20, .1); }
 .ov-place-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .field-note { text-transform: none; letter-spacing: 0; color: var(--color-text-muted); font-weight: 400; }
+
+/* ---- Corpo en direct ---- */
+.mates { display: grid; grid-template-columns: repeat(auto-fill, minmax(420px, 1fr)); gap: 14px; margin-bottom: 16px; }
+.mate { display: grid; gap: 12px; align-content: start; padding: 16px 18px; border: 1px solid var(--color-border-subtle); border-radius: 10px; background: var(--color-surface); }
+.mate.off { opacity: .5; }
+.mh { display: flex; align-items: center; gap: 12px; }
+.mh .av { flex: none; width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; background: #22262c; font-weight: 700; object-fit: cover; }
+.mh strong { display: block; font-size: 15px; }
+.mh small { color: var(--color-text-muted); font-size: 12px; }
+.st2 { margin-left: auto; padding: 3px 10px; border-radius: 999px; font-size: 11px; font-weight: 600; white-space: nowrap; }
+.on2 { background: rgba(74, 222, 128, .12); color: var(--color-good); }
+.menu2 { background: rgba(245, 165, 36, .12); color: #F5A524; }
+.off2 { background: #1f2328; color: var(--color-text-muted); }
+.mate .loc { font-size: 13px; color: var(--color-text-secondary); }
+.mate .loc span { color: var(--color-text-muted); }
+.mrow { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.mrow .mcard { padding: 8px 10px; }
+.corpo-share { display: flex; align-items: center; gap: 12px; flex: none; }
+.corpo-share span { display: grid; text-align: right; }
+.corpo-share small { color: var(--color-text-muted); font-size: 12px; }
+.sync-note { margin: 0 0 16px; padding: 11px 16px; border: 1px solid rgba(74, 222, 128, .3); border-radius: 10px; background: rgba(74, 222, 128, .05); font-size: 13px; color: var(--color-text-secondary); }
+.sync-note b { color: var(--color-good); }
