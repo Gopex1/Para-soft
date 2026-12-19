@@ -99,7 +99,7 @@ public sealed class TelemetryPanelForm : Form
         if (!Visible) { Show(); }
         TransparencyKey = Color.Empty;
         BackColor = Color.FromArgb(8, 10, 14);
-        Opacity = 0.93;
+        Opacity = 0.82;   // le jeu reste visible derrière
         SetClickThrough(false);
         Invalidate();
     }
