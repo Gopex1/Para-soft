@@ -510,8 +510,9 @@ select.input option { background: #0a0b0d; }
 .sync-note b { color: var(--color-good); }
 .corpo-picker { margin-bottom: 18px; }
 .corpo-picker .tabs { width: max-content; margin: 4px 0 14px; }
-/* Corpo en direct : cadre selon la santé */
-.mate.hp-low { border-color: #F5A524; box-shadow: inset 0 0 0 1px rgba(245, 165, 36, .5); }
-.mate.hp-crit { border-color: #C2410C; box-shadow: inset 0 0 0 1px rgba(194, 65, 12, .7), 0 0 14px rgba(194, 65, 12, .25); }
-.mate.hp-dead { border-color: #E50914; box-shadow: inset 0 0 0 1px rgba(229, 9, 20, .8), 0 0 18px rgba(229, 9, 20, .3); }
+/* Corpo en direct : fond selon la santé */
+.mate.hp-low { background: linear-gradient(135deg, rgba(245, 165, 36, .22), rgba(245, 165, 36, .08)); border-color: rgba(245, 165, 36, .45); }
+.mate.hp-crit { background: linear-gradient(135deg, rgba(194, 65, 12, .38), rgba(194, 65, 12, .14)); border-color: rgba(194, 65, 12, .6); }
+.mate.hp-dead { background: linear-gradient(135deg, rgba(229, 9, 20, .38), rgba(229, 9, 20, .14)); border-color: rgba(229, 9, 20, .6); }
+.mate.hp-low .mcard, .mate.hp-crit .mcard, .mate.hp-dead .mcard { background: rgba(10, 11, 13, .72); }
 .dead2 { background: rgba(229, 9, 20, .18); color: #ff6b72; }
