@@ -645,12 +645,13 @@ public sealed partial class TelemetryClient : IDisposable
     {
         var manual = _manualPassphrase?.Invoke();
         if (!string.IsNullOrWhiteSpace(manual)) { PassphraseSource = "manuelle"; return manual.Trim(); }
-        var fromGame = TelemetrySetup.ReadPassphrase(channel);
+        var fromGame = TelemetrySetup.ReadPassphrase(channel) ?? TelemetrySetup.ReadCfgPassphrase(channel);
         PassphraseSource = fromGame != null ? "jeu" : null;
         return fromGame;
     }
 
-    private static bool IsAuthError(string? code) => code is "16" or "7";
+    // 16 UNAUTHENTICATED : phrase absente ou fausse ; 7 PERMISSION_DENIED ; 8 RESOURCE_EXHAUSTED : trop d'essais ratés
+    private static bool IsAuthError(string? code) => code is "16" or "7" or "8";
 
     private async Task StreamAsync(int port, string? passphrase, CancellationToken ct)
     {
@@ -664,7 +665,8 @@ public sealed partial class TelemetryClient : IDisposable
         };
         req.Content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/grpc");
         req.Headers.TryAddWithoutValidation("te", "trailers");
-        if (!string.IsNullOrEmpty(passphrase)) req.Headers.TryAddWithoutValidation("passphrase", passphrase);
+        // Documentation officielle (developers.robertsspaceindustries.com) : « authorization: Bearer <phrase> » à chaque appel
+        if (!string.IsNullOrEmpty(passphrase)) req.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", passphrase);
 
         using var res = await http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
         if (res.StatusCode != HttpStatusCode.OK) throw new IOException($"réponse {(int)res.StatusCode}");
@@ -834,6 +836,27 @@ public static partial class TelemetrySetup
             }
         }
         catch { /* profil illisible */ }
+        return null;
+    }
+
+    [GeneratedRegex(@"^\s*server\.game\.telemetry\.passphrase\s*=\s*(?<v>.+?)\s*$", RegexOptions.IgnoreCase)]
+    private static partial Regex PassCfgRe();
+
+    /// <summary>Phrase de passe fixée par le joueur dans user.cfg (server.game.telemetry.passphrase), s'il y en a une.</summary>
+    public static string? ReadCfgPassphrase(string? channel)
+    {
+        if (string.IsNullOrWhiteSpace(channel)) return null;
+        try
+        {
+            var cfg = System.IO.Path.Combine(channel, "user.cfg");
+            if (!File.Exists(cfg)) return null;
+            foreach (var l in File.ReadAllLines(cfg))
+            {
+                var m = PassCfgRe().Match(l);
+                if (m.Success) return m.Groups["v"].Value.Trim('"', ' ');
+            }
+        }
+        catch { /* fichier illisible */ }
         return null;
     }
 
