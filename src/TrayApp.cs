@@ -442,6 +442,20 @@ public sealed class TrayApp : ApplicationContext
                     PushState();
                     break;
                 }
+            case "setOverlay":
+                {
+                    if (m.TryGetProperty("cards", out var oc) && oc.ValueKind == JsonValueKind.Array)
+                        _settings.TelemetryCards = oc.EnumerateArray().Select(e => e.GetString() ?? "").Where(id => id.Length > 0 && id.Length < 120).Distinct().Take(24).ToList();
+                    if (m.TryGetProperty("style", out var os) && os.GetString() is string ovStyle && ovStyle is "mini-fond" or "mini-transparent" or "jauge-fond" or "jauge-transparent")
+                        _settings.TelemetryStyle = ovStyle;
+                    if (m.TryGetProperty("corner", out var oco) && oco.GetString() is string co && co is "bas-gauche" or "bas-droite" or "haut-gauche" or "haut-droite")
+                        _settings.TelemetryCorner = co;
+                    if (m.TryGetProperty("scale", out var osc) && osc.TryGetInt32(out var sc)) _settings.TelemetryScale = Math.Clamp(sc, 60, 200);
+                    if (m.TryGetProperty("opacity", out var oop) && oop.TryGetInt32(out var opv)) _settings.TelemetryOpacity = Math.Clamp(opv, 30, 100);
+                    _settings.Save();
+                    PushState();
+                    break;
+                }
             case "copyTelemetryLine":
                 try { Clipboard.SetText(TelemetrySetup.Line); Toast("Ligne copiée.", "success"); } catch { /* presse-papiers occupé */ }
                 break;
@@ -1348,6 +1362,17 @@ public sealed class TrayApp : ApplicationContext
             endpoint = _telemetry.Endpoint,
             line = TelemetrySetup.Line,
             passSource = _telemetry.PassphraseSource,
+            overlay = new
+            {
+                cards = SelectedCards(),
+                style = _settings.TelemetryStyle,
+                corner = _settings.TelemetryCorner,
+                scale = _settings.TelemetryScale,
+                opacity = _settings.TelemetryOpacity
+            },
+            icons = TelemetryCards.Icons,
+            colors = TelemetryCards.Colors,
+            categories = TelemetryCards.Categories.Select(c => new { id = c.Id, label = c.Label }),
             passManual = !string.IsNullOrWhiteSpace(_settings.TelemetryPassphrase),
             folders = folders.Select(d => new { path = d, name = Path.GetFileName(d), on = TelemetrySetup.IsEnabledIn(d) }).ToArray(),
             failed = _telFailed.ToArray(),
@@ -1414,7 +1439,11 @@ public sealed class TrayApp : ApplicationContext
         var game = GameScreen.GameWindow();
         var foreground = game != IntPtr.Zero && GetForegroundWindow() == game;
         if (foreground && f is { GameState: 3, MenuOpen: false })
-            _telPanel.ShowFrame(f, _settings.TelemetryPanel, alert?.Text, alert?.Major ?? false, GameScreen.Bounds());
+        {
+            var cards = _settings.TelemetryPanel ? OverlayCards(f) : new List<(CardDef, CardValue)>();
+            _telPanel.ShowCards(cards, _settings.TelemetryStyle, _settings.TelemetryCorner, _settings.TelemetryScale, _settings.TelemetryOpacity,
+                alert?.Text, alert?.Major ?? false, GameScreen.Bounds());
+        }
         else if (_telPanel.Visible) _telPanel.Hide();
 
         // Fenêtre du programme : 2 fois par seconde, seulement quand elle est affichée
@@ -1427,35 +1456,31 @@ public sealed class TrayApp : ApplicationContext
         1 => "arret", 2 => "pret", 3 => "chargement", 4 => "saut", 5 => "refroidissement", _ => null
     };
 
+    private IReadOnlyList<string> SelectedCards() => _settings.TelemetryCards ?? TelemetryCards.DefaultSelection.ToList();
+
+    /// <summary>Cartes choisies pour l'affichage en jeu, dans l'ordre choisi, seulement celles qui ont une valeur.</summary>
+    private List<(CardDef, CardValue)> OverlayCards(TelemetryFrame f)
+    {
+        var all = TelemetryCards.Evaluate(f).Where(c => c.Value != null).ToDictionary(c => c.Def.Id, c => (c.Def, c.Value!));
+        var list = new List<(CardDef, CardValue)>();
+        foreach (var id in SelectedCards()) if (all.TryGetValue(id, out var c)) list.Add(c);
+        return list;
+    }
+
     private object TelemetryView(TelemetryFrame? f) => new
     {
         status = _telemetry.Status.ToString(),
         frames = _telemetry.FrameCount,
         endpoint = _telemetry.Endpoint,
         ship = CurrentShip(),
-        frame = f == null ? null : new
+        inGame = f is { GameState: 3 },
+        vehicle = f?.HasVehicle ?? false,
+        shipKey = f?.ShipKey,
+        cards = f == null ? Array.Empty<object>() : TelemetryCards.Evaluate(f).Select(c => (object)new
         {
-            game = f.GameState, menu = f.MenuOpen,
-            vehicle = f.HasVehicle,
-            shipName = f.ShipName, shipKey = f.ShipKey, manufacturer = f.Manufacturer,
-            landed = f.Landed, gear = f.Gear,
-            speed = f.Speed, hydrogen = f.Hydrogen, quantumFuel = f.QuantumFuel,
-            g = f.GCurrent, gMax = f.GMax, boost = f.BoostReserve,
-            altitude = f.RadarAltitude, vspeed = f.VerticalSpeed, heading = f.Heading,
-            shield = f.ShieldLevel, faces = f.ShieldFaces, hull = f.Hull,
-            mode = f.MasterMode, power = f.Power, assists = f.Assists,
-            qt = QtLabel(f.QtState), qtSpool = f.QtSpool, qtDest = f.QtDestination, qtEta = f.QtEta, qtDist = f.QtRemaining,
-            weapons = f.Weapons.Select(w => new { name = w.Name, powered = w.Powered }),
-            gimbals = f.GimbalsLocked, decoys = f.Decoys, noise = f.Noise,
-            health = f.HealthCur, healthMax = f.HealthMax, oxygen = f.OxygenCur, oxygenMax = f.OxygenMax,
-            hunger = f.HungerCur, hungerMax = f.HungerMax, thirst = f.ThirstCur, thirstMax = f.ThirstMax,
-            bodyTemp = f.BodyTemp, heart = f.HeartRate,
-            locomotion = f.Locomotion, role = f.CrewRole, op = f.OperatorMode,
-            place = f.Place, system = f.StarSystem, path = f.Location.Select(l => string.IsNullOrWhiteSpace(l.Name) ? l.Id : l.Name),
-            jurisdiction = f.Jurisdiction, armistice = f.Armistice,
-            extTemp = f.ExternalTemp, radiation = f.Radiation, breathable = f.Breathable,
-            contract = f.ContractTitle, objective = f.ContractObjective
-        }
+            id = c.Def.Id, cat = c.Def.Cat, sec = c.Def.Section, label = c.Def.Label, icon = c.Def.Icon,
+            color = c.Value?.Color ?? c.Def.Color, text = c.Value?.Text, ratio = c.Value?.Ratio
+        }).ToArray()
     };
 
     /* --------------------------------------------- raids : équipage en direct */

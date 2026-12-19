@@ -77,6 +77,11 @@ public sealed class Settings
     public bool TelemetryAlerts { get; set; } = true;
     public bool TelemetryPanel { get; set; }
     public bool RaidShare { get; set; }
+    public List<string>? TelemetryCards { get; set; }      // cartes affichées en jeu (null = sélection par défaut)
+    public string TelemetryStyle { get; set; } = "mini-fond";   // mini-fond, mini-transparent, jauge-fond, jauge-transparent
+    public string TelemetryCorner { get; set; } = "bas-gauche"; // bas-gauche, bas-droite, haut-gauche, haut-droite
+    public int TelemetryScale { get; set; } = 100;
+    public int TelemetryOpacity { get; set; } = 90;
     public string? TelemetryPassphrase { get; set; }   // seulement si le programme ne la trouve pas dans le profil du jeu
 
     public static string Folder =>

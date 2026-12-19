@@ -312,46 +312,54 @@
                 <p class="hint" data-role="tel-wait-text"></p>
             </article>
 
-            <div class="tgrid" data-role="tel-grid" hidden>
-                <article class="tcard">
-                    <h3>Vaisseau</h3>
-                    <div class="big" data-role="t-ship">—</div>
-                    <div class="sub" data-role="t-ship-sub"></div>
-                    <div class="pills" data-role="t-power"></div>
-                    <div class="tnote" data-role="t-zone"></div>
-                </article>
-                <article class="tcard">
-                    <h3>Position</h3>
-                    <div class="big" data-role="t-place">—</div>
-                    <div class="sub" data-role="t-path"></div>
-                    <dl class="kv" data-role="t-pos"></dl>
-                </article>
-                <article class="tcard">
-                    <h3>Saut quantique</h3>
-                    <div class="big" data-role="t-qt">—</div>
-                    <div class="sub" data-role="t-qt-sub"></div>
-                    <div data-role="t-fuel"></div>
-                </article>
-                <article class="tcard span2">
-                    <h3>État du vaisseau</h3>
-                    <div data-role="t-state"></div>
-                    <div class="sub" data-role="t-gmax"></div>
-                    <div class="pills" data-role="t-assists"></div>
-                </article>
-                <article class="tcard">
-                    <h3>Pilote</h3>
-                    <div data-role="t-vitals"></div>
-                    <dl class="kv" data-role="t-vitals-kv"></dl>
-                </article>
-                <article class="tcard span3" data-role="t-weapons-card">
-                    <h3>Armement et contre-mesures</h3>
-                    <div class="pills" data-role="t-weapons"></div>
-                </article>
-                <article class="tcard span3" data-role="t-contract-card" hidden>
-                    <h3>Contrat suivi</h3>
-                    <div class="big small" data-role="t-contract"></div>
-                    <div class="sub" data-role="t-objective"></div>
-                </article>
+            <div data-role="tel-live" hidden>
+                <div class="tel-bar">
+                    <div class="tabs" data-role="tel-tabs"></div>
+                    <div class="tabs" data-role="tel-views">
+                        <button type="button" data-view="cartes">Cartes</button>
+                        <button type="button" data-view="mini">Mini</button>
+                        <button type="button" data-view="jeu">En jeu</button>
+                    </div>
+                </div>
+                <p class="tnote" data-role="t-zone" hidden></p>
+                <div data-role="tel-cards"></div>
+
+                <div class="tel-overlay" data-role="tel-overlay" hidden>
+                    <article class="panel">
+                        <h2 class="panel-title">Cartes affichées en jeu <span class="tag" data-role="ov-count"></span></h2>
+                        <p class="hint">Cliquez sur une carte pour l’ajouter ou la retirer de l’affichage en jeu. Le choix vaut pour toutes les catégories : changez d’onglet pour en ajouter d’autres. Elles s’affichent dans l’ordre où vous les avez choisies.</p>
+                        <div class="mgrid two" data-role="ov-pick"></div>
+                    </article>
+                    <article class="panel">
+                        <h2 class="panel-title">Apparence</h2>
+                        <div class="styles" data-role="ov-styles">
+                            <button type="button" class="st" data-style="mini-fond"><span class="pv" data-pv="mini-fond"></span>Mini, fond</button>
+                            <button type="button" class="st" data-style="mini-transparent"><span class="pv" data-pv="mini-transparent"></span>Mini, transparent</button>
+                            <button type="button" class="st" data-style="jauge-fond"><span class="pv" data-pv="jauge-fond"></span>Jauges, fond</button>
+                            <button type="button" class="st" data-style="jauge-transparent"><span class="pv" data-pv="jauge-transparent"></span>Jauges, transparent</button>
+                        </div>
+                        <label class="switch-row">
+                            <span>
+                                <strong>Affichage en jeu</strong>
+                                <small>Par-dessus Star Citizen, seulement quand le jeu est au premier plan. Il laisse passer les clics et n’apparaît pas dans les captures du programme.</small>
+                            </span>
+                            <input type="checkbox" class="switch" data-tel="panel">
+                        </label>
+                        <p class="field-label">Position</p>
+                        <div class="segmented" data-role="ov-corner">
+                            <button type="button" data-corner="bas-gauche">Bas gauche</button>
+                            <button type="button" data-corner="bas-droite">Bas droite</button>
+                            <button type="button" data-corner="haut-gauche">Haut gauche</button>
+                            <button type="button" data-corner="haut-droite">Haut droite</button>
+                        </div>
+                        <div class="ov-sliders">
+                            <label><span>Taille <b data-role="ov-scale-v"></b></span><input type="range" min="60" max="200" step="10" data-role="ov-scale"></label>
+                            <label><span>Opacité <b data-role="ov-opacity-v"></b></span><input type="range" min="30" max="100" step="5" data-role="ov-opacity"></label>
+                        </div>
+                        <p class="field-label">Aperçu</p>
+                        <div class="ov-preview" data-role="ov-preview"></div>
+                    </article>
+                </div>
             </div>
         </section>
 
@@ -388,8 +396,8 @@
                     </label>
                     <label class="switch-row">
                         <span>
-                            <strong>Mini-panneau en jeu</strong>
-                            <small>En bas à droite : coque, boucliers, hydrogène, carburant quantique et oxygène, quand vous êtes dans un vaisseau.</small>
+                            <strong>Affichage en jeu</strong>
+                            <small>Les cartes de votre choix par-dessus le jeu. Choix des cartes, style et position : page Télémétrie, onglet « En jeu ».</small>
                         </span>
                         <input type="checkbox" class="switch" data-tel="panel">
                     </label>

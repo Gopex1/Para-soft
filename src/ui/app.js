@@ -207,25 +207,6 @@
 
     /* ---------------- télémétrie du jeu ---------------- */
     let lastTel = null;
-    const tpct = (v) => `${Math.round(Math.max(0, Math.min(1, v || 0)) * 100)} %`;
-    const tnum = (v, d = 0) => (v == null || isNaN(v) ? '—' : Number(v).toLocaleString('fr-FR', { maximumFractionDigits: d, minimumFractionDigits: d }));
-    const tmeter = (label, v, value, cls = '') => `<div class="meter"><span>${esc(label)}</span><div class="bar ${cls}"><i style="width:${Math.round(Math.max(0, Math.min(1, v || 0)) * 100)}%"></i></div><b>${esc(value)}</b></div>`;
-    const tpill = (text, on) => `<span class="pill${on === true ? ' on' : on === false ? '' : ''}">${esc(text)}</span>`;
-    const tkv = (pairs) => pairs.filter(([, v]) => v != null && v !== '').map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('');
-    const T_POWER = { moteurs: 'Moteurs', armes: 'Armes', generateurs_boucliers: 'Boucliers', refroidisseurs: 'Refroidisseurs', capteurs: 'Capteurs', survie: 'Survie' };
-    const T_ASSISTS = { couple: 'Couplé', limiteur_g: 'Limiteur G', croisiere: 'Croisière', limiteur_vitesse: 'Limiteur de vitesse', assistance_proximite: 'Assistance proximité', assistance_atterrissage: 'Assistance atterrissage', compensation_gravite: 'Compensation gravité' };
-    const T_MODES = { 1: 'Mode navigation', 2: 'Mode combat (SCM)', 3: 'Mode discrétion' };
-    const T_QT = { arret: ['Moteur coupé', 'warn'], pret: ['Prêt', 'good'], chargement: ['Alignement…', 'warn'], saut: ['En saut', 'info'], refroidissement: ['Refroidissement', 'warn'] };
-    const T_ROLES = { 1: 'pilote', 2: 'tireur', 3: 'équipage' };
-    const T_LOCO = { 1: 'À pied', 2: 'En EVA', 3: 'Assis' };
-    const T_MAKERS = { KLWE: 'Klaus & Werner', BEHR: 'Behring', GATS: 'Gallenson', ESPR: 'Esperia', AMRS: 'Amon & Reese', APAR: 'Apocalypse Arms', HRST: 'Hurston', MXOX: 'MaxOx', NAVY: 'Navy', JOKR: 'Joker', KRIG: 'Kruger', PRAR: 'Preacher', VNCL: 'Vanduul', TOAG: 'Thermyte', GMNI: 'Gemini' };
-    function weaponName(raw) {
-        const parts = String(raw || '').replace(/_\d{6,}$/, '').split('_');
-        const maker = T_MAKERS[parts[0]];
-        const rest = parts.slice(maker ? 1 : 0).join(' ').replace(/([a-z])([A-Z])/g, '$1 $2');
-        return maker ? `${rest} (${maker})` : rest;
-    }
-
     function renderTelemetrySettings() {
         const t = state.telemetry;
         if (!t) return;
@@ -268,119 +249,159 @@
         if (b) send('openGameFolder', { path: b.dataset.openFolder });
     });
 
+    let telTab = 'perso';
+    let telView = 'cartes';
+    const TCOL = (k) => (state.telemetry?.colors || {})[k] || '#C9CED6';
+    const ticon = (key, color, x, y, size) => {
+        const d = (state.telemetry?.icons || {})[key];
+        if (!d) return '';
+        return `<g transform="translate(${x},${y}) scale(${size / 24})"><path d="${esc(d)}" stroke="${color}" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></g>`;
+    };
+    function gaugeSvg(c, size) {
+        const col = TCOL(c.color);
+        const r = size / 2 - 6, cx = size / 2;
+        const pt = (deg) => [cx + r * Math.cos(deg * Math.PI / 180), cx + r * Math.sin(deg * Math.PI / 180)];
+        const ratio = c.ratio == null ? 0 : Math.max(0, Math.min(1, c.ratio));
+        const [x0, y0] = pt(135), [x1, y1] = pt(45), [xe, ye] = pt(135 + 270 * ratio);
+        const track = `<path d="M${x0.toFixed(1)} ${y0.toFixed(1)} A${r} ${r} 0 1 1 ${x1.toFixed(1)} ${y1.toFixed(1)}" stroke="#2a2f36" stroke-width="5" fill="none" stroke-linecap="round"/>`;
+        const arc = ratio > 0.005 ? `<path d="M${x0.toFixed(1)} ${y0.toFixed(1)} A${r} ${r} 0 ${270 * ratio > 180 ? 1 : 0} 1 ${xe.toFixed(1)} ${ye.toFixed(1)}" stroke="${col}" stroke-width="5" fill="none" stroke-linecap="round"/><circle cx="${xe.toFixed(1)}" cy="${ye.toFixed(1)}" r="3.2" fill="#fff"/>` : '';
+        const isz = size * 0.32;
+        return `<svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" aria-hidden="true">${track}${arc}${ticon(c.icon, col, cx - isz / 2, cx - isz / 2, isz)}</svg>`;
+    }
+    function ringSvg(c) {
+        const col = TCOL(c.color);
+        const r = 15, circ = 2 * Math.PI * r;
+        const ratio = c.ratio == null ? 0 : Math.max(0, Math.min(1, c.ratio));
+        const fill = ratio > 0.005 ? `<circle cx="18" cy="18" r="${r}" stroke="${col}" stroke-width="3" fill="none" stroke-dasharray="${(circ * ratio).toFixed(1)} ${circ.toFixed(1)}" transform="rotate(-90 18 18)" stroke-linecap="round"/>` : '';
+        return `<svg width="36" height="36" viewBox="0 0 36 36" aria-hidden="true"><circle cx="18" cy="18" r="${r}" stroke="#2a2f36" stroke-width="3" fill="none"/>${fill}${ticon(c.icon, col, 9, 9, 18)}</svg>`;
+    }
+    function cardHtml(c, kind, extra = '') {
+        const text = c.text == null ? '—' : c.text;
+        if (kind === 'cartes' || kind.startsWith('jauge'))
+            return `<div class="gcard ${c.text == null ? 'is-empty' : ''} ${extra}" data-card="${esc(c.id)}" title="${esc(c.label)}"><h4>${esc(c.label)}</h4>${gaugeSvg(c, kind === 'cartes' ? 74 : 56)}<b>${esc(text)}</b></div>`;
+        return `<div class="mcard ${c.text == null ? 'is-empty' : ''} ${extra}" data-card="${esc(c.id)}" title="${esc(c.label)}">${ringSvg(c)}<div><span>${esc(c.label)}</span><b>${esc(text)}</b></div></div>`;
+    }
+    const sampleCard = () => ({ id: 'sample', label: 'Santé', icon: 'heart', color: 'g', text: '86 / 100', ratio: 0.86 });
+
     function renderTelemetry(p) {
         if (!state || !state.telemetry) return;
         const t = state.telemetry;
         const status = t.enabled ? (p?.status || t.status) : 'Off';
-        const f = status === 'Connected' ? p?.frame : null;
+        const live = status === 'Connected' && p?.inGame && (p.cards || []).length > 0;
         const badge = $('[data-role="tel-status"]');
         badge.className = `tel-status ${status === 'Connected' ? 'is-live' : ''}`;
         badge.textContent = { Connected: 'Connecté au jeu', WaitingTelemetry: 'En attente du jeu', BadPassphrase: 'Phrase de passe refusée', WaitingGame: 'Jeu fermé', Off: 'Désactivée' }[status] || '';
         $('[data-role="tel-badge"]').hidden = status !== 'Connected';
         $('[data-role="tel-off"]').hidden = t.enabled;
         const wait = $('[data-role="tel-wait"]');
-        wait.hidden = !t.enabled || !!f;
-        $('[data-role="tel-grid"]').hidden = !f;
-        if (t.enabled && !f) {
+        wait.hidden = !t.enabled || live;
+        $('[data-role="tel-live"]').hidden = !live;
+        if (t.enabled && !live) {
             const [title, text] = status === 'BadPassphrase'
                 ? ['Le jeu refuse la phrase de passe', 'Star Citizen protège sa télémétrie par une phrase de passe. Dans le jeu, ouvrez Options > Comms, FOIP, VR & Head Tracking, copiez la phrase de passe, puis collez-la dans Réglages > Télémétrie du jeu.']
                 : status === 'WaitingGame'
                 ? ['Star Citizen n’est pas lancé', 'Les données apparaîtront ici dès que vous serez en jeu.']
                 : status === 'Connected'
-                    ? ['Connecté, en attente des données', 'Le jeu est en cours de chargement.']
-                    : ['En attente de la télémétrie du jeu', 'Le jeu tourne mais n’envoie rien. Si vous venez d’activer la télémétrie, quittez complètement Star Citizen (et le RSI Launcher) puis relancez-le. Vérifiez aussi dans Réglages que la ligne est bien présente pour la version du jeu que vous utilisez (LIVE ou PTU).'];
+                    ? ['Connecté, en attente des données', 'Le jeu est dans les menus ou en cours de chargement : les cartes apparaîtront une fois en jeu.']
+                    : ['En attente de la télémétrie du jeu', 'Le jeu tourne mais n’envoie rien. Si vous venez d’activer la télémétrie, quittez complètement Star Citizen (et le RSI Launcher) puis relancez-le, ou activez « Game Telemetry » dans Options > Comms, FOIP, VR & Head Tracking. Vérifiez aussi dans Réglages que la ligne est bien présente pour la version du jeu que vous utilisez (LIVE ou PTU).'];
             $('[data-role="tel-wait-title"]').textContent = title;
             $('[data-role="tel-wait-text"]').textContent = text;
         }
-        if (!f) return;
+        if (!live) return;
 
-        // Vaisseau
-        $('[data-role="t-ship"]').textContent = f.vehicle ? (f.shipName || f.shipKey) : (T_LOCO[f.locomotion] || 'Hors vaisseau');
-        $('[data-role="t-ship-sub"]').textContent = f.vehicle
-            ? [f.manufacturer, T_ROLES[f.role] ? `poste ${T_ROLES[f.role]}` : '', T_MODES[f.mode]].filter(Boolean).join(' · ')
-            : 'Pas dans un vaisseau';
-        $('[data-role="t-power"]').innerHTML = f.vehicle ? Object.entries(T_POWER).filter(([k]) => k in (f.power || {})).map(([k, l]) => tpill(l, !!f.power[k])).join('') : '';
+        const cards = p.cards;
+        // Onglets avec le nombre de cartes
+        $('[data-role="tel-tabs"]').innerHTML = (t.categories || []).map((c) =>
+            `<button type="button" class="${c.id === telTab ? 'on' : ''}" data-tab="${c.id}">${esc(c.label)} <i>${cards.filter((x) => x.cat === c.id).length}</i></button>`).join('');
+        $$('[data-view]').forEach((b) => b.classList.toggle('on', b.dataset.view === telView));
+
+        // Zone de signature choisie selon le vaisseau
         const zoneNote = $('[data-role="t-zone"]');
-        const zones = state.zones || [];
-        if (f.vehicle && f.shipKey && t.autoZone) {
-            const has = zones.includes(f.shipKey);
+        if (telTab === 'vaisseau' && p.vehicle && p.shipKey && t.autoZone) {
+            const has = (state.zones || []).includes(p.shipKey);
             zoneNote.hidden = false;
             zoneNote.innerHTML = has
-                ? `Zone de signature utilisée : <strong>${esc(f.shipKey)}</strong> (choisie automatiquement)`
-                : `Pas encore de zone de signature pour le <strong>${esc(f.shipKey)}</strong> : ciblez-la une fois avec <kbd>${esc(state.settings.zoneLabel)}</kbd>.`;
+                ? `Zone de signature utilisée : <strong>${esc(p.shipKey)}</strong> (choisie automatiquement)`
+                : `Pas encore de zone de signature pour le <strong>${esc(p.shipKey)}</strong> : ciblez-la une fois avec <kbd>${esc(state.settings.zoneLabel)}</kbd>.`;
             zoneNote.classList.toggle('warn', !has);
         } else zoneNote.hidden = true;
 
-        // Position
-        $('[data-role="t-place"]').textContent = f.place || '—';
-        $('[data-role="t-path"]').textContent = [...new Set([...(f.path || [])].slice(0, -1).map((x) => String(x).replace(/ System$/, '')))].reverse().join(' · ');
-        $('[data-role="t-pos"]').innerHTML = tkv([
-            ['Juridiction', f.jurisdiction],
-            ['Zone d’armistice', f.armistice ? 'Oui' : null],
-            ['Altitude sol', f.vehicle && f.altitude ? `${tnum(f.altitude)} m` : null],
-            ['Vitesse', f.vehicle ? `${tnum(f.speed)} m/s` : null],
-            ['Atmosphère', `${f.breathable ? 'Respirable' : 'Non respirable'} · ${tnum(f.extTemp, 0)} °C`],
-            ['Radiation', f.radiation > 0.01 ? tnum(f.radiation, 2) : null]
-        ]);
-
-        // Saut quantique
-        const qt = T_QT[f.qt];
-        const qtEl = $('[data-role="t-qt"]');
-        qtEl.textContent = f.vehicle ? (qt ? qt[0] : 'Pas de moteur quantique') : '—';
-        qtEl.className = `big ${qt ? qt[1] : ''}`;
-        $('[data-role="t-qt-sub"]').textContent = f.qt === 'saut' && f.qtDest
-            ? `Vers ${f.qtDest}${f.qtEta ? ` · arrivée dans ${Math.round(f.qtEta)} s` : ''}${f.qtDist ? ` · ${tnum(f.qtDist / 1e6, 1)} Mm` : ''}`
-            : f.qt === 'chargement' ? `Chargement ${tpct(f.qtSpool)}` : '';
-        $('[data-role="t-fuel"]').innerHTML = f.vehicle
-            ? (f.quantumFuel != null ? tmeter('Carburant Q.', f.quantumFuel, tpct(f.quantumFuel), f.quantumFuel < 0.1 ? 'warn' : '') : '')
-              + tmeter('Hydrogène', f.hydrogen, tpct(f.hydrogen), f.hydrogen < 0.15 ? 'warn' : '')
-            : '';
-
-        // État du vaisseau
-        $('[data-role="t-state"]').innerHTML = f.vehicle ? [
-            f.hull != null ? tmeter('Coque', f.hull, tpct(f.hull), f.hull < 0.25 ? 'red' : f.hull < 0.5 ? 'warn' : '') : '',
-            f.shield != null ? tmeter('Boucliers', f.shield, tpct(f.shield), 'blue') : '',
-            f.boost >= 0 ? tmeter('Boost', f.boost, tpct(f.boost)) : '',
-            f.g != null ? tmeter('Accélération', (f.g || 0) / 10, `${tnum(f.g, 1)} G`, f.g > 6 ? 'red' : 'warn') : ''
-        ].join('') : '<p class="hint">Montez dans un vaisseau pour voir son état.</p>';
-        $('[data-role="t-gmax"]').textContent = f.vehicle && f.gMax ? `Pic : ${tnum(f.gMax, 1)} G` : '';
-        const gear = { 1: 'Train rentré', 2: 'Train en sortie', 3: 'Train sorti', 4: 'Train en rentrée' }[f.gear];
-        $('[data-role="t-assists"]').innerHTML = f.vehicle ? [
-            f.landed ? tpill('Posé', true) : '',
-            gear ? tpill(gear, f.gear === 3) : '',
-            ...Object.entries(T_ASSISTS).filter(([k]) => k in (f.assists || {})).map(([k, l]) => tpill(l, !!f.assists[k]))
-        ].join('') : '';
-
-        // Pilote
-        const tgauge = (l, c, m, low) => (c != null && m ? tmeter(l, c / m, l === 'Oxygène' ? tpct(c / m) : tnum(c), c / m < low ? 'red' : '') : '');
-        $('[data-role="t-vitals"]').innerHTML = tgauge('Santé', f.health, f.healthMax, 0.3) + tgauge('Oxygène', f.oxygen, f.oxygenMax, 0.25)
-            + tgauge('Faim', f.hunger, f.hungerMax, 0.2) + tgauge('Soif', f.thirst, f.thirstMax, 0.2);
-        $('[data-role="t-vitals-kv"]').innerHTML = tkv([
-            ['Rythme cardiaque', f.heart ? `${tnum(f.heart)} bpm` : null],
-            ['Température', f.bodyTemp ? `${tnum(f.bodyTemp, 1)} °C` : null]
-        ]);
-
-        // Armes
-        const weapons = f.weapons || [];
-        const groups = new Map();
-        weapons.forEach((w) => {
-            const n = weaponName(w.name);
-            const g = groups.get(n) || { n: 0, powered: 0 };
-            g.n++; if (w.powered) g.powered++;
-            groups.set(n, g);
-        });
-        const wHtml = [...groups].map(([n, g]) => tpill(`${n}${g.n > 1 ? ` ×${g.n}` : ''}${g.powered === g.n ? ' · alimentées' : g.powered ? ` · ${g.powered} alimentée(s)` : ' · éteintes'}`, g.powered > 0));
-        if (f.decoys != null) wHtml.push(tpill(`Leurres ${f.decoys}`));
-        if (f.noise != null) wHtml.push(tpill(`Brouilleurs ${f.noise}`));
-        if (f.vehicle && weapons.length) wHtml.push(tpill(f.gimbals ? 'Cardans verrouillés' : 'Cardans libres', f.gimbals));
-        $('[data-role="t-weapons"]').innerHTML = wHtml.join('');
-        $('[data-role="t-weapons-card"]').hidden = !wHtml.length;
-
-        // Contrat
-        $('[data-role="t-contract-card"]').hidden = !f.contract;
-        $('[data-role="t-contract"]').textContent = f.contract || '';
-        $('[data-role="t-objective"]').textContent = f.objective || '';
+        const mine = cards.filter((c) => c.cat === telTab);
+        const sections = [...new Set(mine.map((c) => c.sec))];
+        const overlay = $('[data-role="tel-overlay"]');
+        const box = $('[data-role="tel-cards"]');
+        if (telView === 'jeu') {
+            box.innerHTML = '';
+            overlay.hidden = false;
+            renderOverlay(t, cards, mine);
+            return;
+        }
+        overlay.hidden = true;
+        box.innerHTML = sections.map((sec) =>
+            `<p class="sec">${esc(sec)}</p><div class="${telView === 'cartes' ? 'ggrid' : 'mgrid'}">${mine.filter((c) => c.sec === sec).map((c) => cardHtml(c, telView)).join('')}</div>`).join('');
     }
+
+    function renderOverlay(t, cards, mine) {
+        const ov = t.overlay || { cards: [], style: 'mini-fond', corner: 'bas-gauche', scale: 100, opacity: 90 };
+        const chosen = ov.cards || [];
+        $('[data-role="ov-count"]').textContent = `${chosen.length} choisie${chosen.length > 1 ? 's' : ''}`;
+        $('[data-role="ov-pick"]').innerHTML = mine.map((c) => {
+            const idx = chosen.indexOf(c.id);
+            return cardHtml(c, 'mini', idx >= 0 ? 'sel' : 'off').replace('<div class="mcard', `<div data-order="${idx >= 0 ? idx + 1 : ''}" class="mcard pick`);
+        }).join('') || '<p class="hint">Aucune carte dans cet onglet pour le moment.</p>';
+        $$('[data-style]').forEach((b) => b.classList.toggle('on', b.dataset.style === ov.style));
+        $$('[data-pv]').forEach((el) => {
+            const kind = el.dataset.pv;
+            el.innerHTML = cardHtml(sampleCard(), kind.startsWith('jauge') ? 'jauge' : 'mini', kind.endsWith('transparent') ? 'clear' : '');
+        });
+        $$('[data-corner]').forEach((b) => b.classList.toggle('is-on', b.dataset.corner === ov.corner));
+        const scale = $('[data-role="ov-scale"]'), opacity = $('[data-role="ov-opacity"]');
+        if (document.activeElement !== scale) scale.value = ov.scale;
+        if (document.activeElement !== opacity) opacity.value = ov.opacity;
+        $('[data-role="ov-scale-v"]').textContent = `${scale.value} %`;
+        $('[data-role="ov-opacity-v"]').textContent = `${opacity.value} %`;
+        // Aperçu : les cartes choisies, avec leurs vraies valeurs
+        const byId = new Map(cards.map((c) => [c.id, c]));
+        const shown = chosen.map((id) => byId.get(id)).filter((c) => c && c.text != null);
+        const kind = ov.style.startsWith('jauge') ? 'jauge' : 'mini';
+        const pv = $('[data-role="ov-preview"]');
+        pv.dataset.corner = ov.corner;
+        pv.innerHTML = `<div class="ov-cards ${kind} ${ov.style.endsWith('transparent') ? 'clear' : ''}" style="transform:scale(${(scale.value / 100) * 0.62});opacity:${opacity.value / 100}">${shown.map((c) => cardHtml(c, kind)).join('') || '<p class="hint">Choisissez des cartes à gauche.</p>'}</div>`;
+        const corner = ov.corner || 'bas-gauche';
+        const inner = pv.firstElementChild;
+        inner.style.transformOrigin = `${corner.startsWith('haut') ? 'top' : 'bottom'} ${corner.endsWith('droite') ? 'right' : 'left'}`;
+    }
+
+    function sendOverlay(patch) {
+        const t = state.telemetry;
+        t.overlay = { ...(t.overlay || {}), ...patch };
+        send('setOverlay', patch);
+        renderTelemetry(lastTel);
+    }
+    document.addEventListener('click', (e) => {
+        const tab = e.target.closest('[data-tab]');
+        if (tab) { telTab = tab.dataset.tab; renderTelemetry(lastTel); return; }
+        const view = e.target.closest('[data-view]');
+        if (view) { telView = view.dataset.view; renderTelemetry(lastTel); return; }
+        const pick = e.target.closest('.mcard.pick');
+        if (pick) {
+            const id = pick.dataset.card;
+            const list = [...(state.telemetry.overlay?.cards || [])];
+            const i = list.indexOf(id);
+            if (i >= 0) list.splice(i, 1); else list.push(id);
+            sendOverlay({ cards: list });
+            return;
+        }
+        const st = e.target.closest('[data-style]');
+        if (st) { sendOverlay({ style: st.dataset.style }); return; }
+        const co = e.target.closest('[data-corner]');
+        if (co) sendOverlay({ corner: co.dataset.corner });
+    });
+    [['ov-scale', 'scale'], ['ov-opacity', 'opacity']].forEach(([role, key]) => {
+        const el = $(`[data-role="${role}"]`);
+        el.addEventListener('input', () => { $(`[data-role="${role}-v"]`).textContent = `${el.value} %`; });
+        el.addEventListener('change', () => sendOverlay({ [key]: Number(el.value) }));
+    });
 
     /* ---------------- raffinage ---------------- */
     function renderBadge() {

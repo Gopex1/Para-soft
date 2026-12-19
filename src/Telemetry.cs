@@ -27,6 +27,13 @@ public sealed class TelemetryFrame
     // Jeu
     public int GameState { get; set; }            // 1 menu, 2 chargement, 3 en jeu
     public bool MenuOpen { get; set; }
+    public string? GameMode { get; set; }
+    // Infos de débogage (seulement si server.game.telemetry.debug.displayinfo = 1)
+    public float? Fps { get; set; }
+    public float? PingMs { get; set; }
+    public float? PacketLoss { get; set; }
+    public float? ServerFps { get; set; }
+    public string? Shard { get; set; }
 
     // Vaisseau
     public bool HasVehicle => !string.IsNullOrEmpty(ShipClass) || !string.IsNullOrEmpty(ShipName);
@@ -35,6 +42,15 @@ public sealed class TelemetryFrame
     public string Manufacturer { get; set; } = "";
     public int VehicleType { get; set; }
     public bool Landed { get; set; }
+    public bool Lights { get; set; }
+    public int? DoorOpen { get; set; }            // 1 ouvertes, 2 fermées
+    public int? DoorLock { get; set; }            // 1 déverrouillées, 2 verrouillées
+    public int? Vtol { get; set; }
+    public int? Transformation { get; set; }
+    public float? Altitude { get; set; }
+    public float AirDensity { get; set; }
+    public bool BoostEngaged { get; set; }
+    public Dictionary<string, int> Annunciators { get; } = new();   // 1 normal, 2 éteint, 3-4 mineur, 5-6 majeur
     public int? Gear { get; set; }                // 1 rentré, 2 sortie en cours, 3 sorti, 4 rentrée en cours
     public float Speed { get; set; }
     public float Hydrogen { get; set; }           // 0..1
@@ -51,7 +67,7 @@ public sealed class TelemetryFrame
     public int MasterMode { get; set; }           // 1 navigation, 2 combat, 3 discrétion
     public bool Spooled { get; set; }
     public Dictionary<string, bool> Power { get; } = new();
-    public Dictionary<string, bool> Assists { get; } = new();
+    public Dictionary<string, int> Assists { get; } = new();   // 0 indisponible, 1 disponible, 2 actif
     public int QtState { get; set; }              // 1 arrêt, 2 prêt, 3 alignement, 4 en saut, 5 refroidissement
     public float QtSpool { get; set; }
     public string? QtDestination { get; set; }
@@ -60,6 +76,7 @@ public sealed class TelemetryFrame
 
     // Armes
     public List<(string Name, bool Powered)> Weapons { get; } = new();
+    public string? WeaponPreset { get; set; }
     public bool GimbalsLocked { get; set; }
     public uint? Decoys { get; set; }
     public uint? Noise { get; set; }
@@ -75,6 +92,12 @@ public sealed class TelemetryFrame
     public float? ThirstMax { get; set; }
     public float? BodyTemp { get; set; }
     public float HeartRate { get; set; }
+    public float Gravity { get; set; }
+    public float Pressure { get; set; }
+    public int Intoxication { get; set; }
+    public string? SeatName { get; set; }
+    public long? Balance { get; set; }            // affiché seulement sur ce PC, jamais envoyé
+    public uint CrimeStat { get; set; }
     public int Locomotion { get; set; }           // 1 à pied, 2 EVA, 3 assis
     public int CrewRole { get; set; }             // 1 pilote, 2 tireur, 3 équipage
     public int? OperatorMode { get; set; }
@@ -217,6 +240,28 @@ internal static class TelemetryDecoder
         {
             if (n == 1 && w == 0) f.GameState = r.Int();
             else if (n == 2 && w == 0) f.MenuOpen = r.Bool();
+            else if (n == 3 && w == 2) f.GameMode = r.Str();
+            else if (n == 5 && w == 2) Debug(r.Sub(), f);
+            else r.Skip(w);
+        }
+    }
+
+    private static void Debug(Pb r, TelemetryFrame f)
+    {
+        while (r.Next(out var n, out var w))
+        {
+            if (n == 1) f.Fps = r.F(w);
+            else if (n == 7 && w == 2)
+            {
+                var s = r.Sub();
+                while (s.Next(out var m, out var x)) { if (m == 1) f.PingMs = s.F(x); else if (m == 2) f.PacketLoss = s.F(x); else s.Skip(x); }
+            }
+            else if (n == 8 && w == 2)
+            {
+                var s = r.Sub();
+                while (s.Next(out var m, out var x)) { if (m == 1) f.ServerFps = s.F(x); else s.Skip(x); }
+            }
+            else if (n == 11 && w == 2) f.Shard = r.Str();
             else r.Skip(w);
         }
     }
@@ -233,7 +278,8 @@ internal static class TelemetryDecoder
         return (c ?? 0, m);
     }
 
-    private static bool Availability(Pb r)
+    /// <summary>0 indisponible, 1 disponible mais inactif, 2 actif.</summary>
+    private static int Availability(Pb r)
     {
         bool enabled = false, active = false;
         while (r.Next(out var n, out var w))
@@ -242,7 +288,7 @@ internal static class TelemetryDecoder
             else if (n == 2 && w == 0) active = r.Bool();
             else r.Skip(w);
         }
-        return enabled && active;
+        return !enabled ? 0 : active ? 2 : 1;
     }
 
     private static TelemetryLocation Location(Pb r)
@@ -273,6 +319,28 @@ internal static class TelemetryDecoder
                 case 2 when w == 2: f.ShipClass = r.Str(); break;
                 case 3 when w == 2: f.Manufacturer = r.Str(); break;
                 case 4 when w == 0: f.VehicleType = r.Int(); break;
+                case 5 when w == 0: f.Lights = r.Bool(); break;
+                case 6 when w == 2:
+                    {
+                        var d = r.Sub();
+                        while (d.Next(out var m, out var x))
+                        {
+                            if (m == 1 && x == 0) f.DoorOpen = d.Int();
+                            else if (m == 2 && x == 0) f.DoorLock = d.Int();
+                            else d.Skip(x);
+                        }
+                        break;
+                    }
+                case 7 when w == 2:
+                    {
+                        var a = r.Sub();
+                        while (a.Next(out var m, out var x))
+                        {
+                            var key = m switch { 1 => "pwr", 2 => "wpn", 3 => "thr", 4 => "shld", 5 => "cool", 6 => "qdrv", 7 => "radr", 8 => "prox", 9 => "hit", 10 => "misl", _ => null };
+                            if (key != null && x == 0) f.Annunciators[key] = a.Int(); else a.Skip(x);
+                        }
+                        break;
+                    }
                 case 8 when w == 2: Flight(r.Sub(), f); break;
                 case 9 when w == 2: Power(r.Sub(), f); break;
                 case 10 when w == 2: Shields(r.Sub(), f); break;
@@ -295,6 +363,8 @@ internal static class TelemetryDecoder
                 {
                     if (m == 1 && x == 0) f.Landed = s.Bool();
                     else if (m == 2 && x == 0) f.Gear = s.Int();
+                    else if (m == 3 && x == 0) f.Vtol = s.Int();
+                    else if (m == 4 && x == 0) f.Transformation = s.Int();
                     else s.Skip(x);
                 }
             else if (n == 2)
@@ -320,10 +390,17 @@ internal static class TelemetryDecoder
                         case 5 when x == 2:
                             {
                                 var b = s.Sub();
-                                while (b.Next(out var k, out var y)) { if (k == 3) f.BoostReserve = b.F(y); else b.Skip(y); }
+                                while (b.Next(out var k, out var y))
+                                {
+                                    if (k == 3) f.BoostReserve = b.F(y);
+                                    else if (k == 1 && y == 0) f.BoostEngaged = b.Bool();
+                                    else b.Skip(y);
+                                }
                                 break;
                             }
+                        case 6: f.Altitude = s.F(x); break;
                         case 7: f.RadarAltitude = s.F(x); break;
+                        case 9: f.AirDensity = s.F(x); break;
                         case 8: f.VerticalSpeed = s.F(x); break;
                         case 10: f.Heading = s.F(x); break;
                         default: s.Skip(x); break;
@@ -391,6 +468,7 @@ internal static class TelemetryDecoder
     {
         while (r.Next(out var n, out var w))
         {
+            if (n == 3 && w == 2) { f.WeaponPreset = r.Str(); continue; }
             if (w != 2) { r.Skip(w); continue; }
             var s = r.Sub();
             if (n == 1)
@@ -456,6 +534,9 @@ internal static class TelemetryDecoder
                 }
             }
             else if (n == 7) f.HeartRate = r.F(w);
+            else if (n == 8) f.Gravity = r.F(w);
+            else if (n == 9) f.Pressure = r.F(w);
+            else if (n == 10 && w == 0) f.Intoxication = (int)r.Varint();
             else r.Skip(w);
         }
     }
@@ -468,8 +549,10 @@ internal static class TelemetryDecoder
             {
                 case 1 when w == 0: f.Locomotion = r.Int(); break;
                 case 2 when w == 0: f.CrewRole = r.Int(); break;
-                // champ 4 : solde aUEC, volontairement ignoré
+                case 3 when w == 2: f.SeatName = r.Str(); break;
+                case 4 when w == 0: f.Balance = (long)r.Varint(); break;   // affiché seulement sur ce PC
                 case 5 when w == 0: f.OperatorMode = r.Int(); break;
+                case 8 when w == 0: f.CrimeStat = (uint)r.Varint(); break;
                 case 6 when w == 2:
                     {
                         var s = r.Sub();
