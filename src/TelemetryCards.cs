@@ -197,8 +197,13 @@ public static partial class TelemetryCards
             f => Ship(f, () => f.GCurrent is float g ? new CardValue($"{N(g, 1)} G", R(Math.Abs(g) / 10), Math.Abs(g) > 6 ? "r" : null) : null));
         C("densite", "vaisseau", "Vol", "Densité de l’air", "press", "b", f => Ship(f, () => new CardValue(N(f.AirDensity, 2), R(f.AirDensity))));
 
-        C("hydrogene", "vaisseau", "Carburant et boost", "Hydrogène", "fuel", "g", f => Ship(f, () => new CardValue(Pct(f.Hydrogen), R(f.Hydrogen), f.Hydrogen < .15f ? "o" : null)));
-        C("carb_q", "vaisseau", "Carburant et boost", "Carburant Q.", "qt", "o", f => Ship(f, () => f.QuantumFuel is float q ? new CardValue(Pct(q), R(q), q < .1f ? "r" : null) : null));
+        C("hydrogene", "vaisseau", "Carburant et boost", "Hydrogène", "fuel", "g", f => Ship(f, () =>
+            f.Power.TryGetValue("moteurs", out var on) && !on ? new CardValue("Moteurs éteints", 0, "w")
+            : new CardValue(Pct(f.Hydrogen), R(f.Hydrogen), f.Hydrogen < .15f ? "o" : null)));
+        C("carb_q", "vaisseau", "Carburant et boost", "Carburant Q.", "qt", "o", f => Ship(f, () =>
+            f.QuantumFuel is not float q ? null
+            : f.QtState == 1 ? new CardValue("Moteur Q. coupé", 0, "w")
+            : new CardValue(Pct(q), R(q), q < .1f ? "r" : null)));
         C("boost", "vaisseau", "Carburant et boost", "Boost", "speed", "g",
             f => Ship(f, () => f.BoostReserve >= 0 ? new CardValue(Pct(f.BoostReserve) + (f.BoostEngaged ? " · actif" : ""), R(f.BoostReserve)) : null));
         C("saut", "vaisseau", "Carburant et boost", "Saut quantique", "qt", "g", f => Ship(f, () => f.QtState switch

@@ -409,22 +409,27 @@ public sealed class TelemetryPanelForm : Form
 public sealed class TelemetryAlerts
 {
     private readonly HashSet<string> _fired = new();
+    private readonly Dictionary<string, DateTime> _badSince = new();
     private (string Text, bool Major, DateTime Until)? _current;
 
     /// <summary>Alerte à afficher maintenant (8 s après son déclenchement), ou null.</summary>
     public (string Text, bool Major)? Current =>
         _current is { } c && DateTime.UtcNow < c.Until ? (c.Text, c.Major) : null;
 
-    public void Reset() { _fired.Clear(); _current = null; }
+    public void Reset() { _fired.Clear(); _badSince.Clear(); _current = null; }
 
     /// <summary>Évalue l'image ; renvoie vrai si une nouvelle alerte vient de se déclencher.</summary>
     public bool Evaluate(TelemetryFrame f)
     {
         if (f.GameState != 3) return false;   // seulement en jeu
         var fresh = false;
+        var now = DateTime.UtcNow;
         void Check(string key, bool bad, bool recovered, string text, bool major)
         {
-            if (bad && _fired.Add(key)) { _current = (text, major, DateTime.UtcNow.AddSeconds(8)); fresh = true; }
+            // La valeur doit rester mauvaise 3 s d'affilée : pas d'alerte sur une valeur passagère (démarrage, coupure des moteurs)
+            if (!bad) _badSince.Remove(key);
+            else if (!_badSince.ContainsKey(key)) _badSince[key] = now;
+            if (bad && now - _badSince[key] >= TimeSpan.FromSeconds(3) && _fired.Add(key)) { _current = (text, major, now.AddSeconds(8)); fresh = true; }
             else if (recovered) _fired.Remove(key);
         }
 
@@ -448,10 +453,15 @@ public sealed class TelemetryAlerts
             var shieldsOn = f.Power.TryGetValue("generateurs_boucliers", out var on) && on;
             if (f.ShieldLevel is float s && shieldsOn)
                 Check("boucliers", s < .05f, s > .3f, "Boucliers tombés", true);
-            if (f.Hydrogen > 0 || f.Speed > 0)
+            // Moteurs coupés : le jeu donne 0 % d'hydrogène, ce n'est pas un réservoir vide
+            var engines = f.Power.TryGetValue("moteurs", out var eng) && eng;
+            if (engines)
                 Check("hydrogene", f.Hydrogen < .15f, f.Hydrogen > .25f, $"Hydrogène bas : {Math.Round(f.Hydrogen * 100):0} %", false);
-            if (f.QuantumFuel is float q)
+            else _badSince.Remove("hydrogene");
+            // Moteur quantique coupé ou absent : pas d'alerte non plus
+            if (f.QuantumFuel is float q && f.QtState is >= 2 and <= 5)
                 Check("quantique", q < .1f, q > .2f, $"Carburant quantique bas : {Math.Round(q * 100):0} %", false);
+            else _badSince.Remove("quantique");
         }
         return fresh;
     }
