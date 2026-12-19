@@ -345,7 +345,19 @@
                             </span>
                             <input type="checkbox" class="switch" data-tel="panel">
                         </label>
-                        <p class="field-label">Position</p>
+                        <div class="ov-place" data-role="ov-place">
+                            <div>
+                                <strong>Placer les cartes où vous voulez</strong>
+                                <small data-role="ov-place-text">Déverrouillez les cartes : elles apparaissent sur l’écran du jeu, faites-les glisser à la souris, puis validez pour les verrouiller.</small>
+                            </div>
+                            <div class="ov-place-actions">
+                                <button class="btn btn-primary btn-small" type="button" data-action="place-cards" data-role="ov-place-start">Déverrouiller et placer</button>
+                                <button class="btn btn-primary btn-small" type="button" data-action="place-save" data-role="ov-place-save" hidden>Valider</button>
+                                <button class="btn btn-ghost btn-small" type="button" data-action="place-cancel" data-role="ov-place-cancel" hidden>Annuler</button>
+                                <button class="link-btn" type="button" data-action="place-reset" data-role="ov-place-reset" hidden>Tout remettre dans le coin</button>
+                            </div>
+                        </div>
+                        <p class="field-label">Position <span class="field-note" data-role="ov-corner-note"></span></p>
                         <div class="segmented" data-role="ov-corner">
                             <button type="button" data-corner="bas-gauche">Bas gauche</button>
                             <button type="button" data-corner="bas-droite">Bas droite</button>

@@ -355,6 +355,17 @@
             el.innerHTML = cardHtml(sampleCard(), kind.startsWith('jauge') ? 'jauge' : 'mini', kind.endsWith('transparent') ? 'clear' : '');
         });
         $$('[data-corner]').forEach((b) => b.classList.toggle('is-on', b.dataset.corner === ov.corner));
+        const editing = !!ov.editing;
+        $('[data-role="ov-place"]').classList.toggle('is-editing', editing);
+        $('[data-role="ov-place-text"]').textContent = editing
+            ? 'Placement en cours sur l’écran du jeu : faites glisser les cartes, puis validez (ici ou sur l’écran).'
+            : ov.placed ? `${ov.placed} carte${ov.placed > 1 ? 's' : ''} placée${ov.placed > 1 ? 's' : ''} librement. Déverrouillez pour les déplacer à nouveau.`
+            : 'Déverrouillez les cartes : elles apparaissent sur l’écran du jeu, faites-les glisser à la souris, puis validez pour les verrouiller.';
+        $('[data-role="ov-place-start"]').hidden = editing;
+        $('[data-role="ov-place-save"]').hidden = !editing;
+        $('[data-role="ov-place-cancel"]').hidden = !editing;
+        $('[data-role="ov-place-reset"]').hidden = editing || !ov.placed;
+        $('[data-role="ov-corner-note"]').textContent = ov.placed ? '(pour les cartes pas encore placées)' : '';
         const scale = $('[data-role="ov-scale"]'), opacity = $('[data-role="ov-opacity"]');
         if (document.activeElement !== scale) scale.value = ov.scale;
         if (document.activeElement !== opacity) opacity.value = ov.opacity;
@@ -593,6 +604,10 @@
         'retry-auth': () => send('retryAuth'),
         'tel-enable': () => send('setTelemetry', { key: 'enabled', on: true }),
         'tel-copy': () => send('copyTelemetryLine'),
+        'place-cards': () => send('placeCards'),
+        'place-save': () => send('placeCardsDone', { save: true }),
+        'place-cancel': () => send('placeCardsDone', { save: false }),
+        'place-reset': () => send('resetCardPositions'),
         'tel-pass-save': () => { const i = $('[data-role="tel-pass"]'); send('setTelemetryPassphrase', { value: i.value }); i.value = ''; },
         'tel-pass-clear': () => send('setTelemetryPassphrase', { value: '' }),
         'go-reglages': () => go('reglages')

@@ -480,3 +480,9 @@ select.input option { background: #0a0b0d; }
 .ov-cards .hint { margin: 0; white-space: nowrap; }
 .segmented button.is-on { background: var(--color-surface-elevated); color: #fff; }
 @media (max-width: 1150px) { .tel-overlay { grid-template-columns: 1fr; } }
+.ov-place { display: grid; gap: 10px; margin: 4px 0 16px; padding: 12px 14px; border: 1px dashed rgba(229, 9, 20, .5); border-radius: var(--radius-card); background: rgba(229, 9, 20, .04); }
+.ov-place strong { display: block; font-size: 14px; }
+.ov-place small { display: block; color: var(--color-text-muted); font-size: 12px; line-height: 1.45; }
+.ov-place.is-editing { border-style: solid; border-color: var(--color-primary); background: rgba(229, 9, 20, .1); }
+.ov-place-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.field-note { text-transform: none; letter-spacing: 0; color: var(--color-text-muted); font-weight: 400; }

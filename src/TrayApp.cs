@@ -135,6 +135,7 @@ public sealed class TrayApp : ApplicationContext
 
         // Télémétrie officielle du jeu (si activée)
         _ = _telPanel.Handle;
+        _telPanel.PlacementDone += OnPlacementDone;
         _telemetry.StatusChanged += () =>
         {
             try { _window.BeginInvoke(new Action(() => { if (_telemetry.Status != TelemetryStatus.Connected) _alerts.Reset(); PushState(); })); }
@@ -442,6 +443,18 @@ public sealed class TrayApp : ApplicationContext
                     PushState();
                     break;
                 }
+            case "placeCards":
+                StartPlacement();
+                break;
+            case "placeCardsDone":
+                _telPanel.FinishPlacement(m.TryGetProperty("save", out var pls) && pls.ValueKind == JsonValueKind.True);
+                break;
+            case "resetCardPositions":
+                _settings.TelemetryPositions = new();
+                _settings.Save();
+                Toast("Cartes remises dans le coin choisi.", "success");
+                PushState();
+                break;
             case "setOverlay":
                 {
                     if (m.TryGetProperty("cards", out var oc) && oc.ValueKind == JsonValueKind.Array)
@@ -1368,7 +1381,9 @@ public sealed class TrayApp : ApplicationContext
                 style = _settings.TelemetryStyle,
                 corner = _settings.TelemetryCorner,
                 scale = _settings.TelemetryScale,
-                opacity = _settings.TelemetryOpacity
+                opacity = _settings.TelemetryOpacity,
+                placed = _settings.TelemetryPositions.Count,
+                editing = _telPanel.Editing
             },
             icons = TelemetryCards.Icons,
             colors = TelemetryCards.Colors,
@@ -1438,11 +1453,17 @@ public sealed class TrayApp : ApplicationContext
         var alert = _settings.TelemetryAlerts ? _alerts.Current : null;
         var game = GameScreen.GameWindow();
         var foreground = game != IntPtr.Zero && GetForegroundWindow() == game;
-        if (foreground && f is { GameState: 3, MenuOpen: false })
+        if (_telPanel.Editing)
+        {
+            // Placement en cours : toutes les cartes choisies, même sans valeur, pour pouvoir les placer
+            _telPanel.ShowCards(OverlayCards(f, true), _settings.TelemetryStyle, _settings.TelemetryCorner, _settings.TelemetryScale, _settings.TelemetryOpacity,
+                Positions(), null, false, GameScreen.Bounds());
+        }
+        else if (foreground && f is { GameState: 3, MenuOpen: false })
         {
             var cards = _settings.TelemetryPanel ? OverlayCards(f) : new List<(CardDef, CardValue)>();
             _telPanel.ShowCards(cards, _settings.TelemetryStyle, _settings.TelemetryCorner, _settings.TelemetryScale, _settings.TelemetryOpacity,
-                alert?.Text, alert?.Major ?? false, GameScreen.Bounds());
+                Positions(), alert?.Text, alert?.Major ?? false, GameScreen.Bounds());
         }
         else if (_telPanel.Visible) _telPanel.Hide();
 
@@ -1458,13 +1479,48 @@ public sealed class TrayApp : ApplicationContext
 
     private IReadOnlyList<string> SelectedCards() => _settings.TelemetryCards ?? TelemetryCards.DefaultSelection.ToList();
 
-    /// <summary>Cartes choisies pour l'affichage en jeu, dans l'ordre choisi, seulement celles qui ont une valeur.</summary>
-    private List<(CardDef, CardValue)> OverlayCards(TelemetryFrame f)
+    /// <summary>Cartes choisies pour l'affichage en jeu, dans l'ordre choisi (sans valeur : seulement pendant le placement).</summary>
+    private List<(CardDef, CardValue)> OverlayCards(TelemetryFrame? f, bool includeEmpty = false)
     {
-        var all = TelemetryCards.Evaluate(f).Where(c => c.Value != null).ToDictionary(c => c.Def.Id, c => (c.Def, c.Value!));
+        var all = new Dictionary<string, (CardDef Def, CardValue? Value)>();
+        foreach (var c in TelemetryCards.Evaluate(f)) all.TryAdd(c.Def.Id, c);
         var list = new List<(CardDef, CardValue)>();
-        foreach (var id in SelectedCards()) if (all.TryGetValue(id, out var c)) list.Add(c);
+        foreach (var id in SelectedCards())
+        {
+            if (all.TryGetValue(id, out var c))
+            {
+                if (c.Value != null) list.Add((c.Def, c.Value));
+                else if (includeEmpty) list.Add((c.Def, new CardValue("—")));
+            }
+            else if (includeEmpty && id.StartsWith("arme:", StringComparison.Ordinal))
+                list.Add((new CardDef(id, "armes", "Armes montées", id[5..], "gun", "r", _ => null), new CardValue("—")));
+        }
         return list;
+    }
+
+    private Dictionary<string, PointF> Positions() =>
+        _settings.TelemetryPositions.Where(p => p.Value is { Length: 2 })
+            .ToDictionary(p => p.Key, p => new PointF(Math.Clamp(p.Value[0], 0, 1), Math.Clamp(p.Value[1], 0, 1)));
+
+    private void StartPlacement()
+    {
+        if (!_settings.TelemetryEnabled) return;
+        if (!_settings.TelemetryPanel) { _settings.TelemetryPanel = true; _settings.Save(); }
+        _telPanel.ShowCards(OverlayCards(_telemetry.Latest, true), _settings.TelemetryStyle, _settings.TelemetryCorner, _settings.TelemetryScale,
+            _settings.TelemetryOpacity, Positions(), null, false, GameScreen.Bounds());
+        _telPanel.BeginPlacement(Positions());
+        PushState();
+    }
+
+    private void OnPlacementDone(Dictionary<string, PointF>? positions)
+    {
+        if (positions != null)
+        {
+            _settings.TelemetryPositions = positions.ToDictionary(p => p.Key, p => new[] { p.Value.X, p.Value.Y });
+            _settings.Save();
+            Toast("Emplacement des cartes enregistré.", "success");
+        }
+        PushState();
     }
 
     private object TelemetryView(TelemetryFrame? f) => new

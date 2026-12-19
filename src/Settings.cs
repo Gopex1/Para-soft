@@ -82,6 +82,7 @@ public sealed class Settings
     public string TelemetryCorner { get; set; } = "bas-gauche"; // bas-gauche, bas-droite, haut-gauche, haut-droite
     public int TelemetryScale { get; set; } = 100;
     public int TelemetryOpacity { get; set; } = 90;
+    public Dictionary<string, float[]> TelemetryPositions { get; set; } = new();   // cartes placées librement : [x, y] en fraction de l'écran
     public string? TelemetryPassphrase { get; set; }   // seulement si le programme ne la trouve pas dans le profil du jeu
 
     public static string Folder =>
