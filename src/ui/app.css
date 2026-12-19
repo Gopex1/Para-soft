@@ -420,8 +420,13 @@ select.input option { background: #0a0b0d; }
 .tnote.warn { border-left-color: var(--color-warn); background: rgba(245, 165, 36, .06); }
 .tnote[hidden] { display: none; }
 .panel-title .tag { margin-left: 8px; padding: 2px 9px; border-radius: 999px; font: 600 11px var(--font-body); vertical-align: middle; }
-.panel-title .tag:not(.good):not(.warn):not(.info) { background: #1f2328; color: var(--color-text-secondary); }
+.panel-title .tag:not(.good):not(.warn):not(.info):not(.bad) { background: #1f2328; color: var(--color-text-secondary); }
 .tel-state { margin-top: 12px; }
 .tel-manual { margin-top: 12px; padding: 12px 14px; border: 1px solid rgba(245, 165, 36, .35); border-radius: var(--radius-card); background: rgba(245, 165, 36, .05); }
 .switch:disabled { opacity: .4; cursor: default; }
 @media (max-width: 1050px) { .tgrid { grid-template-columns: 1fr 1fr; } .span3 { grid-column: span 2; } }
+.panel-title .tag.bad { background: rgba(229, 9, 20, .14); color: #ff6b72; }
+.tel-pass { margin-top: 14px; }
+.tel-pass .field-label { margin-bottom: 4px; }
+.tel-pass-row { display: flex; gap: 10px; align-items: center; margin-top: 8px; }
+.tel-pass-row .input { flex: 1; min-width: 0; }

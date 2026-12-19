@@ -400,6 +400,15 @@
                         </span>
                         <input type="checkbox" class="switch" data-tel="raidShare">
                     </label>
+                    <div class="tel-pass">
+                        <p class="field-label">Phrase de passe de la télémétrie</p>
+                        <p class="hint">Le jeu protège sa télémétrie par une phrase de passe. Le programme la lit lui-même dans votre profil du jeu, comme le module Stream Deck officiel de CIG. S’il ne la trouve pas, ou si le jeu la refuse : dans Star Citizen, ouvrez <strong>Options &gt; Comms, FOIP, VR &amp; Head Tracking</strong>, copiez la phrase de passe et collez-la ici.</p>
+                        <div class="tel-pass-row">
+                            <input type="password" class="input" data-role="tel-pass" autocomplete="off" spellcheck="false" placeholder="Trouvée automatiquement dans le profil du jeu">
+                            <button class="btn btn-ghost btn-small" type="button" data-action="tel-pass-save">Enregistrer</button>
+                            <button class="link-btn" type="button" data-action="tel-pass-clear" data-role="tel-pass-clear" hidden>Effacer</button>
+                        </div>
+                    </div>
                     <p class="hint tel-state" data-role="tel-state"></p>
                     <div class="tel-manual" data-role="tel-manual" hidden>
                         <p class="hint"><strong>Windows a refusé de modifier le fichier.</strong> Ouvrez le dossier, puis ajoutez cette ligne à la fin de <code>user.cfg</code> avec le Bloc-notes (créez le fichier s’il n’existe pas) :</p>

@@ -512,7 +512,7 @@ internal static class TelemetryDecoder
     }
 }
 
-public enum TelemetryStatus { Off, WaitingGame, WaitingTelemetry, Connected }
+public enum TelemetryStatus { Off, WaitingGame, WaitingTelemetry, BadPassphrase, Connected }
 
 /// <summary>
 /// Connexion au service local du jeu (gRPC sur HTTP/2, 127.0.0.1). Reconnexion automatique.
@@ -526,6 +526,10 @@ public sealed partial class TelemetryClient : IDisposable
     private CancellationTokenSource? _cts;
     private volatile TelemetryFrame? _latest;
     private Func<IEnumerable<string>>? _logs;
+    private Func<string?>? _manualPassphrase;
+
+    /// <summary>D'où vient la phrase de passe utilisée : « jeu », « manuelle » ou null (aucune).</summary>
+    public string? PassphraseSource { get; private set; }
     private readonly Dictionary<string, (string Key, long Pos, int? Port)> _scan = new();
 
     public TelemetryStatus Status { get; private set; } = TelemetryStatus.Off;
@@ -551,10 +555,11 @@ public sealed partial class TelemetryClient : IDisposable
     }
 
     /// <param name="logs">Journaux Game.log à surveiller pour trouver le port.</param>
-    public void Start(Func<IEnumerable<string>> logs)
+    public void Start(Func<IEnumerable<string>> logs, Func<string?> manualPassphrase)
     {
         if (_cts != null) return;
         _logs = logs;
+        _manualPassphrase = manualPassphrase;
         _cts = new CancellationTokenSource();
         var token = _cts.Token;
         _ = Task.Run(() => LoopAsync(token));
@@ -601,10 +606,21 @@ public sealed partial class TelemetryClient : IDisposable
                     await Task.Delay(5000, ct);
                     continue;
                 }
-                var port = FindPort() ?? DefaultPort;
-                if (Status != TelemetryStatus.Connected) SetStatus(TelemetryStatus.WaitingTelemetry);
-                await StreamAsync(port, ct);
+                var (found, channel) = FindPort();
+                var port = found ?? DefaultPort;
+                var pass = Passphrase(channel);
+                if (Status is not (TelemetryStatus.Connected or TelemetryStatus.BadPassphrase)) SetStatus(TelemetryStatus.WaitingTelemetry);
+                await StreamAsync(port, pass, ct);
                 fails = 0;
+            }
+            catch (PassphraseException)
+            {
+                _latest = null;
+                SetStatus(TelemetryStatus.BadPassphrase);
+                fails++;
+                if (fails == 1 || fails % 30 == 0) Diagnostic.Log($"Télémétrie : phrase de passe refusée par le jeu (source : {PassphraseSource ?? "aucune"})");
+                try { await Task.Delay(5000, ct); } catch { break; }
+                continue;
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { break; }
             catch (Exception ex)
@@ -618,7 +634,25 @@ public sealed partial class TelemetryClient : IDisposable
         }
     }
 
-    private async Task StreamAsync(int port, CancellationToken ct)
+    private sealed class PassphraseException : Exception { }
+
+    /// <summary>
+    /// Phrase de passe exigée par le jeu (Options > Comms, FOIP, VR &amp; Head Tracking).
+    /// Comme le module Stream Deck officiel de CIG, on la lit dans le profil du joueur
+    /// (USER\Client\…\Profiles\default\attributes.xml) ; sinon celle saisie dans les réglages.
+    /// </summary>
+    private string? Passphrase(string? channel)
+    {
+        var manual = _manualPassphrase?.Invoke();
+        if (!string.IsNullOrWhiteSpace(manual)) { PassphraseSource = "manuelle"; return manual.Trim(); }
+        var fromGame = TelemetrySetup.ReadPassphrase(channel);
+        PassphraseSource = fromGame != null ? "jeu" : null;
+        return fromGame;
+    }
+
+    private static bool IsAuthError(string? code) => code is "16" or "7";
+
+    private async Task StreamAsync(int port, string? passphrase, CancellationToken ct)
     {
         using var handler = new SocketsHttpHandler { ConnectTimeout = TimeSpan.FromSeconds(3), UseProxy = false };
         using var http = new HttpClient(handler) { Timeout = Timeout.InfiniteTimeSpan };
@@ -630,11 +664,15 @@ public sealed partial class TelemetryClient : IDisposable
         };
         req.Content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/grpc");
         req.Headers.TryAddWithoutValidation("te", "trailers");
+        if (!string.IsNullOrEmpty(passphrase)) req.Headers.TryAddWithoutValidation("passphrase", passphrase);
 
         using var res = await http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
         if (res.StatusCode != HttpStatusCode.OK) throw new IOException($"réponse {(int)res.StatusCode}");
         if (res.Headers.TryGetValues("grpc-status", out var st) && st.FirstOrDefault() is string code && code != "0")
+        {
+            if (IsAuthError(code)) throw new PassphraseException();
             throw new IOException($"service refusé (grpc-status {code})");
+        }
 
         Endpoint = $"127.0.0.1:{port}";
         await using var stream = await res.Content.ReadAsStreamAsync(ct);
@@ -642,7 +680,11 @@ public sealed partial class TelemetryClient : IDisposable
         var buf = new byte[64 * 1024];
         while (!ct.IsCancellationRequested)
         {
-            if (!await FillAsync(stream, head, 5, ct)) return;   // flux terminé (jeu fermé)
+            if (!await FillAsync(stream, head, 5, ct))   // flux terminé (jeu fermé, ou refus en fin de flux)
+            {
+                if (res.TrailingHeaders.TryGetValues("grpc-status", out var tr) && IsAuthError(tr.FirstOrDefault())) throw new PassphraseException();
+                return;
+            }
             var compressed = head[0] == 1;
             var len = (head[1] << 24) | (head[2] << 16) | (head[3] << 8) | head[4];
             if (len < 0 || len > 16 * 1024 * 1024) throw new IOException("message trop grand");
@@ -681,10 +723,12 @@ public sealed partial class TelemetryClient : IDisposable
     [GeneratedRegex(@"Local services server is running on [0-9.]+:(?<port>\d{2,5})")]
     private static partial Regex PortRe();
 
-    private int? FindPort()
+    /// <summary>Port annoncé dans le Game.log le plus récent, et le dossier de cette version du jeu.</summary>
+    private (int? Port, string? Channel) FindPort()
     {
         int? best = null;
-        DateTime bestTime = DateTime.MinValue;
+        string? bestChannel = null, newest = null;
+        DateTime bestTime = DateTime.MinValue, newestTime = DateTime.MinValue;
         foreach (var path in _logs?.Invoke() ?? Enumerable.Empty<string>())
         {
             try
@@ -711,11 +755,12 @@ public sealed partial class TelemetryClient : IDisposable
                     prev.Pos += cut + 1;
                 }
                 _scan[path] = prev;
-                if (prev.Port is int port && info.LastWriteTimeUtc > bestTime) { best = port; bestTime = info.LastWriteTimeUtc; }
+                if (info.LastWriteTimeUtc > newestTime) { newest = System.IO.Path.GetDirectoryName(path); newestTime = info.LastWriteTimeUtc; }
+                if (prev.Port is int port && info.LastWriteTimeUtc > bestTime) { best = port; bestTime = info.LastWriteTimeUtc; bestChannel = System.IO.Path.GetDirectoryName(path); }
             }
             catch { /* fichier indisponible */ }
         }
-        return best;
+        return (best, bestChannel ?? newest);
     }
 
     public void Dispose() => Stop();
@@ -764,6 +809,32 @@ public static partial class TelemetrySetup
         if (!string.IsNullOrWhiteSpace(configuredLog)) set.Add(configuredLog);
         foreach (var d in ChannelFolders(configuredLog)) set.Add(System.IO.Path.Combine(d, "Game.log"));
         return set;
+    }
+
+    /// <summary>Phrase de passe de la télémétrie, lue dans le profil du joueur de cette version du jeu.</summary>
+    public static string? ReadPassphrase(string? channel)
+    {
+        if (string.IsNullOrWhiteSpace(channel)) return null;
+        try
+        {
+            var client = System.IO.Path.Combine(channel, "USER", "Client");
+            if (!Directory.Exists(client)) return null;
+            var files = Directory.GetDirectories(client)
+                .Select(d => System.IO.Path.Combine(d, "Profiles", "default", "attributes.xml"))
+                .Where(File.Exists)
+                .OrderByDescending(File.GetLastWriteTimeUtc);
+            foreach (var f in files)
+            {
+                var doc = System.Xml.Linq.XDocument.Load(f);
+                var value = doc.Descendants()
+                    .Where(e => string.Equals((string?)e.Attribute("name"), "GameTelemetryPassphrase", StringComparison.OrdinalIgnoreCase))
+                    .Select(e => (string?)e.Attribute("value"))
+                    .FirstOrDefault(v => !string.IsNullOrWhiteSpace(v));
+                if (value != null) return value.Trim();
+            }
+        }
+        catch { /* profil illisible */ }
+        return null;
     }
 
     public static bool IsEnabledIn(string folder)

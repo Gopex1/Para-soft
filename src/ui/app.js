@@ -231,7 +231,7 @@
         if (!t) return;
         $$('[data-tel]').forEach((i) => { i.checked = !!t[i.dataset.tel]; i.disabled = i.dataset.tel !== 'enabled' && !t.enabled; });
         const tag = $('[data-role="tel-tag"]');
-        const st = { Connected: ['Activée · connecté', 'good'], WaitingTelemetry: ['Activée · en attente du jeu', 'warn'], WaitingGame: ['Activée · jeu fermé', 'info'], Off: ['Désactivée', ''] }[t.enabled ? t.status : 'Off'];
+        const st = { Connected: ['Activée · connecté', 'good'], WaitingTelemetry: ['Activée · en attente du jeu', 'warn'], BadPassphrase: ['Phrase de passe refusée', 'bad'], WaitingGame: ['Activée · jeu fermé', 'info'], Off: ['Désactivée', ''] }[t.enabled ? t.status : 'Off'];
         tag.textContent = st[0];
         tag.className = `tag ${st[1]}`;
         const folders = (t.folders || []);
@@ -239,6 +239,14 @@
         if (!folders.length) lines.push('Dossier de Star Citizen introuvable : indiquez le fichier Game.log plus bas (Journal du jeu).');
         else lines.push(`Versions du jeu : ${folders.map((f) => `${f.name} ${f.on ? '(ligne présente)' : '(ligne absente)'}`).join(', ')}.`);
         if (t.enabled && t.status === 'Connected') lines.push(`Flux reçu du jeu sur ${t.endpoint || '127.0.0.1'}.`);
+        if (t.enabled && t.status === 'BadPassphrase') lines.push(t.passSource === 'manuelle'
+            ? 'Le jeu refuse la phrase de passe saisie : recopiez-la depuis Options > Comms, FOIP, VR & Head Tracking.'
+            : t.passSource === 'jeu' ? 'Le jeu refuse la phrase de passe trouvée dans votre profil : recopiez-la depuis le jeu et collez-la ci-dessus.'
+            : 'Phrase de passe introuvable dans le profil du jeu : copiez-la depuis Options > Comms, FOIP, VR & Head Tracking et collez-la ci-dessus.');
+        else if (t.enabled && t.passSource) lines.push(t.passSource === 'manuelle' ? 'Phrase de passe : celle saisie ici.' : 'Phrase de passe : trouvée dans le profil du jeu.');
+        $('[data-role="tel-pass"]').placeholder = t.passManual ? '•••••••• (saisie enregistrée)' : 'Trouvée automatiquement dans le profil du jeu';
+        $('[data-role="tel-pass-clear"]').hidden = !t.passManual;
+        $('[data-role="tel-pass"]').disabled = !t.enabled;
         if (t.raidShare && t.raids?.length) lines.push(`Position partagée avec : ${t.raids.join(', ')}.`);
         else if (t.raidShare) lines.push('Aucun raid en cours où vous êtes inscrit : rien n’est partagé.');
         $('[data-role="tel-state"]').textContent = lines.join(' ');
@@ -249,6 +257,12 @@
         $('[data-role="tel-badge"]').hidden = !(t.enabled && t.status === 'Connected');
     }
     $$('[data-tel]').forEach((i) => i.addEventListener('change', (e) => send('setTelemetry', { key: e.target.dataset.tel, on: e.target.checked })));
+    $('[data-role="tel-pass"]').addEventListener('keydown', (e) => {
+        if (e.key !== 'Enter') return;
+        e.preventDefault();
+        send('setTelemetryPassphrase', { value: e.target.value });
+        e.target.value = '';
+    });
     document.addEventListener('click', (e) => {
         const b = e.target.closest('[data-open-folder]');
         if (b) send('openGameFolder', { path: b.dataset.openFolder });
@@ -261,14 +275,16 @@
         const f = status === 'Connected' ? p?.frame : null;
         const badge = $('[data-role="tel-status"]');
         badge.className = `tel-status ${status === 'Connected' ? 'is-live' : ''}`;
-        badge.textContent = { Connected: 'Connecté au jeu', WaitingTelemetry: 'En attente du jeu', WaitingGame: 'Jeu fermé', Off: 'Désactivée' }[status] || '';
+        badge.textContent = { Connected: 'Connecté au jeu', WaitingTelemetry: 'En attente du jeu', BadPassphrase: 'Phrase de passe refusée', WaitingGame: 'Jeu fermé', Off: 'Désactivée' }[status] || '';
         $('[data-role="tel-badge"]').hidden = status !== 'Connected';
         $('[data-role="tel-off"]').hidden = t.enabled;
         const wait = $('[data-role="tel-wait"]');
         wait.hidden = !t.enabled || !!f;
         $('[data-role="tel-grid"]').hidden = !f;
         if (t.enabled && !f) {
-            const [title, text] = status === 'WaitingGame'
+            const [title, text] = status === 'BadPassphrase'
+                ? ['Le jeu refuse la phrase de passe', 'Star Citizen protège sa télémétrie par une phrase de passe. Dans le jeu, ouvrez Options > Comms, FOIP, VR & Head Tracking, copiez la phrase de passe, puis collez-la dans Réglages > Télémétrie du jeu.']
+                : status === 'WaitingGame'
                 ? ['Star Citizen n’est pas lancé', 'Les données apparaîtront ici dès que vous serez en jeu.']
                 : status === 'Connected'
                     ? ['Connecté, en attente des données', 'Le jeu est en cours de chargement.']
@@ -556,6 +572,8 @@
         'retry-auth': () => send('retryAuth'),
         'tel-enable': () => send('setTelemetry', { key: 'enabled', on: true }),
         'tel-copy': () => send('copyTelemetryLine'),
+        'tel-pass-save': () => { const i = $('[data-role="tel-pass"]'); send('setTelemetryPassphrase', { value: i.value }); i.value = ''; },
+        'tel-pass-clear': () => send('setTelemetryPassphrase', { value: '' }),
         'go-reglages': () => go('reglages')
     };
     document.addEventListener('click', (e) => {

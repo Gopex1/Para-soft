@@ -77,6 +77,7 @@ public sealed class Settings
     public bool TelemetryAlerts { get; set; } = true;
     public bool TelemetryPanel { get; set; }
     public bool RaidShare { get; set; }
+    public string? TelemetryPassphrase { get; set; }   // seulement si le programme ne la trouve pas dans le profil du jeu
 
     public static string Folder =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ParallaxSignature");

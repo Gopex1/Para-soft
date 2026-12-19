@@ -433,6 +433,15 @@ public sealed class TrayApp : ApplicationContext
                         System.Diagnostics.Process.Start("explorer.exe", folder);
                     break;
                 }
+            case "setTelemetryPassphrase":
+                {
+                    var v = m.TryGetProperty("value", out var pv) ? pv.GetString()?.Trim() : null;
+                    _settings.TelemetryPassphrase = string.IsNullOrEmpty(v) ? null : v;
+                    _settings.Save();
+                    Toast(_settings.TelemetryPassphrase == null ? "Phrase de passe effacée : le programme la reprend dans le profil du jeu." : "Phrase de passe enregistrée.", "success");
+                    PushState();
+                    break;
+                }
             case "copyTelemetryLine":
                 try { Clipboard.SetText(TelemetrySetup.Line); Toast("Ligne copiée.", "success"); } catch { /* presse-papiers occupé */ }
                 break;
@@ -1303,7 +1312,7 @@ public sealed class TrayApp : ApplicationContext
     /* ============================================== télémétrie officielle du jeu */
     private string? GameLogForSetup() => LogWatcher.FindGameLog(_settings.GameLogPath) ?? _settings.GameLogPath;
 
-    private void StartTelemetry() => _telemetry.Start(() => TelemetrySetup.GameLogs(GameLogForSetup()));
+    private void StartTelemetry() => _telemetry.Start(() => TelemetrySetup.GameLogs(GameLogForSetup()), () => _settings.TelemetryPassphrase);
 
     /// <summary>Image de télémétrie avec un vaisseau, si le choix automatique de la zone est actif.</summary>
     private TelemetryFrame? TelemetryShip() =>
@@ -1325,6 +1334,8 @@ public sealed class TrayApp : ApplicationContext
             status = _settings.TelemetryEnabled ? _telemetry.Status.ToString() : "Off",
             endpoint = _telemetry.Endpoint,
             line = TelemetrySetup.Line,
+            passSource = _telemetry.PassphraseSource,
+            passManual = !string.IsNullOrWhiteSpace(_settings.TelemetryPassphrase),
             folders = folders.Select(d => new { path = d, name = Path.GetFileName(d), on = TelemetrySetup.IsEnabledIn(d) }).ToArray(),
             failed = _telFailed.ToArray(),
             raids = _raidActive.ToArray()
