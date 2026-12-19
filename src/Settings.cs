@@ -78,6 +78,8 @@ public sealed class Settings
     public bool TelemetryPanel { get; set; }
     public bool RaidShare { get; set; }
     public bool ShareLive { get; set; } = true;
+    /// <summary>Le membre accepte de montrer son solde aUEC à la corpo (désactivé par défaut).</summary>
+    public bool ShareBalance { get; set; }
     public List<string>? CorpoCards { get; set; }   // cartes affichées pour chaque membre dans Corpo en direct (null = par défaut)        // Corpo en direct : partager son état (vie, vaisseau, lieu)
     public List<string>? TelemetryCards { get; set; }      // cartes affichées en jeu (null = sélection par défaut)
     public string TelemetryStyle { get; set; } = "mini-fond";   // mini-fond, mini-transparent, jauge-fond, jauge-transparent

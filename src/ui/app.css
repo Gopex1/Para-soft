@@ -535,3 +535,4 @@ select.input option { background: #0a0b0d; }
 .fig small { font-size: 10px; letter-spacing: .12em; text-transform: uppercase; color: var(--color-text-muted); }
 .inj { display: grid; gap: 3px; font-size: 11px; text-align: left; width: 100%; }
 .inj b { font-weight: 700; }
+.corpo-shares { display: grid; gap: 8px; justify-items: end; }

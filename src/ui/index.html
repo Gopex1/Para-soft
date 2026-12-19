@@ -304,7 +304,8 @@
                     <h1>Corpo en direct</h1>
                     <p class="lead">Les membres qui ont Parallax Signature lancé et qui partagent leur état. Mis à jour toutes les 10 secondes.</p>
                 </div>
-                <label class="share-toggle corpo-share"><span><strong>Partager mon état</strong><small>vie, vaisseau, lieu</small></span><input type="checkbox" class="switch" data-role="live-toggle"></label>
+                <div class="corpo-shares"><label class="share-toggle corpo-share"><span><strong>Partager mon état</strong><small>vie, vaisseau, lieu</small></span><input type="checkbox" class="switch" data-role="live-toggle"></label>
+                <label class="share-toggle corpo-share"><span><strong>Montrer mon solde</strong><small>portefeuille aUEC</small></span><input type="checkbox" class="switch" data-role="balance-toggle"></label></div>
             </header>
             <div class="tel-bar">
                 <div class="tabs" data-role="corpo-filter">
@@ -450,9 +451,16 @@
                     <label class="switch-row">
                         <span>
                             <strong>Partager mon état avec la corpo (Corpo en direct)</strong>
-                            <small>Tant que le programme est lancé : en ligne ou non, et avec la télémétrie, vie, vaisseau, lieu et saut quantique. Visible par les membres, dans le programme et sur le site. Le solde aUEC n’est jamais envoyé.</small>
+                            <small>Tant que le programme est lancé : en ligne ou non, et avec la télémétrie, vie, vaisseau, lieu et saut quantique. Visible par les membres, dans le programme et sur le site.</small>
                         </span>
                         <input type="checkbox" class="switch" data-role="live-toggle">
+                    </label>
+                    <label class="switch-row">
+                        <span>
+                            <strong>Montrer mon solde aUEC à la corpo</strong>
+                            <small>Désactivé par défaut. Si vous l’activez, la carte « Solde » de votre portefeuille devient visible par les membres dans Corpo en direct (programme et site). Le solde n’est jamais gardé : il disparaît dès que vous désactivez ce réglage ou quittez le programme.</small>
+                        </span>
+                        <input type="checkbox" class="switch" data-role="balance-toggle">
                     </label>
                     <label class="switch-row">
                         <span>

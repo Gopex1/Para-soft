@@ -82,6 +82,7 @@
         if (!settingsDirty) renderSettings();
         renderTelemetrySettings();
         $$('[data-role="live-toggle"]').forEach((i) => { i.checked = !!state.settings?.shareLive; });
+        $$('[data-role="balance-toggle"]').forEach((i) => { i.checked = !!state.settings?.shareBalance; i.disabled = !state.settings?.shareLive; });
         renderTelemetry(lastTel);
         $('[data-role="app-version"]').textContent = state.appVersion;
         $('[data-role="data-line"]').textContent = `Signatures : données du jeu ${state.data.version || '?'} (Star Citizen Wiki), ${state.data.count} minerais${state.data.updatedAt ? `, mises à jour le ${state.data.updatedAt}` : ', copie intégrée au programme'}.`;
@@ -765,19 +766,27 @@
     const INJ_ZONES = [['head', 'Tête'], ['torso', 'Torse'], ['rightArm', 'Bras droit'], ['leftArm', 'Bras gauche'], ['rightLeg', 'Jambe droite'], ['leftLeg', 'Jambe gauche']];
     const INJ_COL = { 1: '#E50914', 2: '#F97316', 3: '#FDBA74' };
     const INJ_WORD = { 1: 'grave', 2: 'moyenne', 3: 'légère' };
+    // Dégradé (haut, bas) et contour lumineux de chaque état
+    const INJ_FILL = { 0: ['#6CF51E', '#1FA300', '#8BFF3C'], 3: ['#FFD3A1', '#FB923C', '#FFE2BF'], 2: ['#FF9A3D', '#C2410C', '#FFB36B'], 1: ['#FF5A5F', '#B0060F', '#FF8A8E'] };
     const INJ_SHAPES = {
-        head: '<circle cx="60" cy="24" r="20"/>',
-        torso: '<path d="M40 50 H80 Q95 50 95 66 V132 H25 V66 Q25 50 40 50Z"/>',
-        leftArm: '<path d="M100 58 Q113 62 113 84 V142 Q113 152 106 152 Q99 152 99 142 V66Z"/>',
-        rightArm: '<path d="M20 58 Q7 62 7 84 V142 Q7 152 14 152 Q21 152 21 142 V66Z"/>',
-        leftLeg: '<path d="M61.5 132 H90 V212 Q92 216 92 222 Q92 226 84 226 H63 Q61 226 61 222Z"/>',
-        rightLeg: '<path d="M58.5 132 H30 V212 Q28 216 28 222 Q28 226 36 226 H57 Q59 226 59 222Z"/>'
+        head: 'M56.8 1 52.6 1.8 47.4 3.8 43.2 6.6 39.4 10.2 37.2 13.2 35.2 17 33.8 22 33.4 27.6 33.8 31.2 35.4 36.8 38 41.6 42.4 46.6 47.2 50 52.6 52.2 56.8 53 62 53 66 52.2 71 50.2 75.2 47.4 78.8 43.8 81.4 40 83.8 34.4 84.8 29.2 84.8 24.4 84 19.8 81.8 14.2 79.2 10.4 75.2 6.4 71.6 4 67 2 62.2 1Z',
+        torso: 'M31.6 59.6 28.4 62 26.8 63.8 25.2 66.8 24.6 69.6 24.6 151 25.4 153.4 27.8 155.4 29.8 156 88.4 156 91.2 155 93 153 93.6 151.2 93.6 69.8 93.2 67.4 92.2 65 90.8 63 87 59.8 83 57.8 77.2 56.4 71.4 56.4 71.2 56.2 69.6 56.4 66.6 56.4 66.4 56.2 41.2 56.4 37.2 57.2 34.8 58Z',
+        leftArm: 'M97 65.2 96.2 65.6 96 66 96.8 69.6 96.8 142.6 97.4 145 98.4 147 100.8 149.6 103 150.8 104.8 151.4 107 151.6 109.8 151 112.4 149.6 114 148 114.8 146.6 116 143.2 116.2 141.6 116.2 99.4 116 99.2 115.8 93.6 115.2 89.2 114 83.8 112.6 80 110.4 75.6 107.4 71.6 103.8 68.2 99.8 65.8Z',
+        rightArm: 'M21.2 65 19 65.2 14.8 67.6 10.2 71.8 8.2 74.4 6.4 77.2 4.6 81.2 2.8 87.2 1.8 94.8 1.8 98 1.6 98.2 1.6 141.4 1.8 143 2.4 145.2 4 148 6.4 150.2 9.8 151.4 13.2 151.4 17 149.8 20 146.4 21 144 21.4 141.8 21.4 68.2 22 65.8Z',
+        leftLeg: 'M63.8 159.2 62.6 160 62.2 161 62.2 260.6 62.4 261.4 64 264.2 66.4 265.6 67.8 266 71.2 266 71.4 266.2 72.2 266 90 266 90.2 266.2 95 266 97.6 265 99.2 263.4 100.2 261.6 100.4 258.4 100 256.8 98 253.2 95.2 250.4 92.2 248.2 91 246.8 91 160.8 90.6 160 89.4 159.2Z',
+        rightLeg: 'M29 159.2 28.2 159.6 27.4 160.8 27.4 246.8 26.8 247.6 22.2 251.2 20 253.6 18 257.6 17.8 260.8 18.2 262.2 19 263.6 20.6 265 23 266 26 266 26.2 266.2 27.8 266 51 266 53.6 265 55.2 263.6 56.2 261.8 56.6 259.8 56.6 255 56.4 254.8 56.4 251.2 56.6 251 56.4 249.6 56.6 247.8 56.6 243.4 56.4 243.2 56.4 237.4 56.6 237.2 56.6 234.6 56.4 234.4 56.6 234.2 56.6 230.2 56.4 230 56.4 226 56.6 225.8 56.6 223.8 56.4 223.6 56.6 222.6 56.6 217.6 56.4 217.4 56.4 212.8 56.6 212.6 56.6 200.8 56.4 200.6 56.4 198.4 56.6 198.2 56.6 188 56.4 187.8 56.6 163 56.4 162.8 56.4 160.6 55.6 159.6 54.8 159.2Z'
     };
+    let injFigN = 0;
     // zones : { leftArm: 2, ... } (niveau de soin : 1 grave, 2 moyenne, 3 légère)
     function injuryFig(zones, width = 70) {
         const z = zones || {};
-        return `<svg class="inj-fig" viewBox="0 0 120 230" width="${width}" aria-hidden="true">${INJ_ZONES.map(([k]) =>
-            INJ_SHAPES[k].replace('/>', ` fill="${INJ_COL[z[k]] || '#22C55E'}" stroke="#0b0d10" stroke-width="3"/>`)).join('')}</svg>`;
+        const id = `injf${++injFigN}`;
+        const used = [...new Set(INJ_ZONES.map(([k]) => (INJ_FILL[z[k]] ? z[k] : 0)))];
+        const defs = used.map((t) => `<linearGradient id="${id}-${t}" x1="0" y1="0" x2="0.35" y2="1"><stop offset="0" stop-color="${INJ_FILL[t][0]}"/><stop offset="1" stop-color="${INJ_FILL[t][1]}"/></linearGradient>`).join('');
+        return `<svg class="inj-fig" viewBox="-4 -4 128 276" width="${width}" aria-hidden="true"><defs>${defs}</defs>${INJ_ZONES.map(([k]) => {
+            const t = INJ_FILL[z[k]] ? z[k] : 0;
+            return `<path d="${INJ_SHAPES[k]}" fill="url(#${id}-${t})" stroke="${INJ_FILL[t][2]}" stroke-width="2.2" stroke-linejoin="round"/>`;
+        }).join('')}</svg>`;
     }
     function injuryList(zones) {
         const hurt = INJ_ZONES.filter(([k]) => zones && zones[k]).sort((a, b) => zones[a[0]] - zones[b[0]]);
@@ -903,6 +912,7 @@
         }).join('');
     }
     $$('[data-role="live-toggle"]').forEach((i) => i.addEventListener('change', (e) => send('setShareLive', { on: e.target.checked })));
+    $$('[data-role="balance-toggle"]').forEach((i) => i.addEventListener('change', (e) => send('setShareBalance', { on: e.target.checked })));
     setInterval(() => {
         if (!document.hidden && state?.auth?.state === 'ok') send('corpoLoad');
     }, 10000);

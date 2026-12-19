@@ -300,6 +300,7 @@ public sealed class TrayApp : ApplicationContext
                 refineMethod = _settings.RefineMethod,
                 shareStats = _settings.ShareStats,
                 shareLive = _settings.ShareLive,
+                shareBalance = _settings.ShareBalance,
                 corpoCards = _settings.CorpoCards ?? new List<string> { "sante", "coque", "saut" },
                 handle = _settings.Handle
             },
@@ -359,6 +360,12 @@ public sealed class TrayApp : ApplicationContext
                 break;
             case "corpoLoad":
                 _ = LoadCorpoAsync();
+                break;
+            case "setShareBalance":
+                _settings.ShareBalance = m.TryGetProperty("on", out var sb) && sb.ValueKind == JsonValueKind.True;
+                _settings.Save();
+                if (_settings.ShareLive) _ = PresenceTickAsync(true);
+                PushState();
                 break;
             case "setShareLive":
                 _settings.ShareLive = m.TryGetProperty("on", out var sl) && sl.ValueKind == JsonValueKind.True;
@@ -1267,9 +1274,10 @@ public sealed class TrayApp : ApplicationContext
             ["shield"] = inVehicle ? f!.ShieldLevel : null,
             ["qt_state"] = inVehicle ? QtLabel(f!.QtState) : null,
             ["qt_destination"] = inVehicle && f!.QtState == 4 ? f.QtDestination : null,
-            // Toutes les cartes de la télémétrie (le solde n'est jamais envoyé) : chacun choisit lesquelles voir
+            // Toutes les cartes de la télémétrie : chacun choisit lesquelles voir. Le solde seulement si le membre l'a accepté.
+            ["share_balance"] = _settings.ShareBalance,
             ["cards"] = f == null ? null : TelemetryCards.Evaluate(f)
-                .Where(c => c.Value != null && c.Def.Id != "solde")
+                .Where(c => c.Value != null && (c.Def.Id != "solde" || _settings.ShareBalance))
                 .GroupBy(c => c.Def.Id).Select(g => g.First())
                 .ToDictionary(c => c.Def.Id, c => (object)new Dictionary<string, object?>
                 {
@@ -1539,7 +1547,7 @@ public sealed class TrayApp : ApplicationContext
             icons = TelemetryCards.Icons,
             colors = TelemetryCards.Colors,
             categories = TelemetryCards.Categories.Select(c => new { id = c.Id, label = c.Label }),
-            catalog = TelemetryCards.All.Where(c => c.Id != "solde").Select(c => new { id = c.Id, cat = c.Cat, sec = c.Section, label = c.Label, icon = c.Icon, color = c.Color }),
+            catalog = TelemetryCards.All.Select(c => new { id = c.Id, cat = c.Cat, sec = c.Section, label = c.Label, icon = c.Icon, color = c.Color }),
             passManual = !string.IsNullOrWhiteSpace(_settings.TelemetryPassphrase),
             folders = folders.Select(d => new { path = d, name = Path.GetFileName(d), on = TelemetrySetup.IsEnabledIn(d) }).ToArray(),
             failed = _telFailed.ToArray(),
