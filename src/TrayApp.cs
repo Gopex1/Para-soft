@@ -435,8 +435,8 @@ public sealed class TrayApp : ApplicationContext
                 }
             case "setTelemetryPassphrase":
                 {
-                    var v = m.TryGetProperty("value", out var pv) ? pv.GetString()?.Trim() : null;
-                    _settings.TelemetryPassphrase = string.IsNullOrEmpty(v) ? null : v;
+                    var pass = m.TryGetProperty("value", out var pv) ? pv.GetString()?.Trim() : null;
+                    _settings.TelemetryPassphrase = string.IsNullOrEmpty(pass) ? null : pass;
                     _settings.Save();
                     Toast(_settings.TelemetryPassphrase == null ? "Phrase de passe effacée : le programme la reprend dans le profil du jeu." : "Phrase de passe enregistrée.", "success");
                     PushState();
