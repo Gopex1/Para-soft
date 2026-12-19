@@ -21,8 +21,8 @@ public static class AuthService
 {
     public const string SupabaseUrl = "https://dajnfeifardrcztamwjh.supabase.co";
     public const string PublishableKey = "sb_publishable_GMFBDhu_d_BTnTkk4zOL9w_dNGj8yG6";
-    // Adresse de retour déjà autorisée pour le site : le programme l'intercepte avant qu'elle ne se charge
-    public const string RedirectUrl = "https://parallax-solutions.gbsx347.workers.dev/auth-callback.html";
+    // Adresse de retour du site : le programme l'intercepte avant qu'elle ne se charge (voir LoginWindow)
+    public const string RedirectUrl = "https://parallax-solutions.org/auth-callback.html";
     private const int VerifyDays = 7;
     private static readonly Dictionary<string, int> GradeRank = new() { ["membre"] = 1, ["officier"] = 2, ["direction"] = 3 };
 
