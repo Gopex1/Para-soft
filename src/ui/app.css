@@ -510,3 +510,8 @@ select.input option { background: #0a0b0d; }
 .sync-note b { color: var(--color-good); }
 .corpo-picker { margin-bottom: 18px; }
 .corpo-picker .tabs { width: max-content; margin: 4px 0 14px; }
+/* Corpo en direct : cadre selon la santé */
+.mate.hp-low { border-color: #F5A524; box-shadow: inset 0 0 0 1px rgba(245, 165, 36, .5); }
+.mate.hp-crit { border-color: #C2410C; box-shadow: inset 0 0 0 1px rgba(194, 65, 12, .7), 0 0 14px rgba(194, 65, 12, .25); }
+.mate.hp-dead { border-color: #E50914; box-shadow: inset 0 0 0 1px rgba(229, 9, 20, .8), 0 0 18px rgba(229, 9, 20, .3); }
+.dead2 { background: rgba(229, 9, 20, .18); color: #ff6b72; }

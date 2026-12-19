@@ -801,8 +801,14 @@
                 : g('h', 'Santé', 'heart', 'g', r.health, r.health != null ? `${Math.round(r.health * 100)}` : null)
                   + g('f', 'Faim', 'food', 'o', r.hunger, r.hunger != null ? `${Math.round(r.hunger * 100)}` : null)
                   + g('t', 'Soif', 'drop', 'b', r.thirst, r.thirst != null ? `${Math.round(r.thirst * 100)}` : null);
-            return `<article class="mate ${r.st[0] === 'Hors ligne' ? 'off' : ''}">
-                <div class="mh">${av}<div><strong>${esc(name)}</strong><small>${esc(r.profiles?.grade || '')}</small></div><span class="st2 ${r.st[1]}">${r.st[0]}</span></div>
+            // Cadre selon la santé : orange sous 50 %, orange foncé sous 20 %, rouge si mort
+            const hp = live ? r.health : null;
+            const dead = hp != null && hp <= 0.001;
+            const hpCls = hp == null ? '' : dead ? 'hp-dead' : hp < 0.2 ? 'hp-crit' : hp < 0.5 ? 'hp-low' : '';
+            const pill = dead ? '<span class="st2 dead2">Mort</span>' : `<span class="st2 ${r.st[1]}">${r.st[0]}</span>`;
+            const GRADES = { membre: 'Membre', officier: 'Officier', direction: 'Direction' };
+            return `<article class="mate ${r.st[0] === 'Hors ligne' ? 'off' : ''} ${hpCls}">
+                <div class="mh">${av}<div><strong>${esc(name)}</strong><small>${esc(GRADES[r.profiles?.grade] || r.profiles?.grade || '')}</small></div>${pill}</div>
                 <div class="loc">${esc(line1)}${line2 ? `<br><span>${esc(line2)}</span>` : ''}</div>
                 ${cards ? `<div class="mrow">${cards}</div>` : ''}
             </article>`;
