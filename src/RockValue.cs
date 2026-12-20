@@ -6,7 +6,7 @@ namespace ParallaxSignature;
 
 /// <summary>Ce que le panneau RESULTS du scanner de minage affiche pour un caillou.</summary>
 public sealed record RockMaterial(string Name, double Percent, int? Quality);
-public sealed record RockReading(int? Mass, double? Scu, bool ScuEstimated, List<RockMaterial> Materials);
+public sealed record RockReading(int? Mass, double? Scu, bool ScuEstimated, List<RockMaterial> Materials, double? Resistance = null, double? Instability = null);
 
 /// <summary>Lecture du panneau RESULTS (texte rendu par le lecteur de Windows).</summary>
 public static class RockParser
@@ -18,6 +18,11 @@ public static class RockParser
     private static string Clean(string s) => InlinePrice.Replace(s.Replace('@', '0').Replace('Ø', '0').Replace('ø', '0').Replace('°', '0'), " ");
 
     private static readonly Regex MassRe = new(@"MAS+E?\W*([0-9OoQ@]{1,6})", RegexOptions.IgnoreCase);
+    // « RES: 22% » / « INST: 35.70 » (en français « RÉS. », « INST. »)
+    private static readonly Regex ResRe = new(@"\bR[EÉ]S(?:ISTANCE)?\W{0,4}([0-9]{1,3}(?:[.,][0-9]{1,2})?)\s*%", RegexOptions.IgnoreCase);
+    private static readonly Regex InstRe = new(@"\bINST(?:AB[A-ZÉ]*)?\W{0,4}([0-9]{1,5}(?:[.,][0-9]{1,2})?)", RegexOptions.IgnoreCase);
+    /// <summary>Le scanner n'a rien sous la main : « NO DATA » (« AUCUNE DONNÉE » en français).</summary>
+    public static bool IsNoData(IEnumerable<string> texts) => texts.Any(t => Regex.IsMatch(t ?? "", @"NO\s*DATA|AUCUNE\s*DONN", RegexOptions.IgnoreCase));
     private static readonly Regex CompRe = new(@"C[O0][MN]P(?:OSITION)?\W*([0-9][0-9.,]*)\s*([mk]?)\s*S\s*C\s*U", RegexOptions.IgnoreCase);
     private static readonly Regex MatRe = new(@"([0-9][0-9.,]{0,6})[ \t]*%[ \t]*([A-ZÀ-Ÿ][A-ZÀ-Ÿa-zà-ÿ ()'\-]{1,40}?)[ \t]*([0-9]{1,4})?[ \t]*$", RegexOptions.IgnoreCase | RegexOptions.Multiline);
 
@@ -29,6 +34,8 @@ public static class RockParser
         var names = KnownNames(known);
         var masses = new List<int>();
         var comps = new List<double>();
+        var resList = new List<double>();
+        var instList = new List<double>();
         var mats = new Dictionary<string, List<(double Pct, int? Q)>>(StringComparer.OrdinalIgnoreCase);
         var textCount = 0;
         foreach (var raw in texts)
@@ -37,6 +44,8 @@ public static class RockParser
             var t = Clean(raw ?? "");
             var m = MassRe.Match(t);
             if (m.Success && int.TryParse(m.Groups[1].Value.Replace('O', '0').Replace('o', '0').Replace('Q', '0'), out var mass) && mass > 0) masses.Add(mass);
+            if (ResRe.Match(t) is { Success: true } rm && Num(rm.Groups[1].Value) is double res && res <= 100) resList.Add(res);
+            if (InstRe.Match(t) is { Success: true } im && Num(im.Groups[1].Value) is double inst) instList.Add(inst);
             var c = CompRe.Match(t);
             if (c.Success && Num(c.Groups[1].Value) is double comp && comp > 0)
                 comps.Add(c.Groups[2].Value.ToLowerInvariant() switch { "m" => comp / 1000, "k" => comp * 1000, _ => comp });
@@ -86,7 +95,8 @@ public static class RockParser
         int? massV = masses.Count > 0 ? masses.GroupBy(x => x).OrderByDescending(g => g.Count()).First().Key : null;
         double? scu = comps.Count > 0 ? comps.GroupBy(x => Math.Round(x, 4)).OrderByDescending(g => g.Count()).First().Key : null;
         // Le volume dépend de la densité de chaque caillou : il n'est pas déduit de la masse
-        return new RockReading(massV, scu, false, materials);
+        static double? Vote(List<double> l) => l.Count > 0 ? l.GroupBy(x => Math.Round(x, 2)).OrderByDescending(g => g.Count()).First().Key : null;
+        return new RockReading(massV, scu, false, materials, Vote(resList), Vote(instList));
     }
 
     /// <summary>Minerais connus (clé sans accents ni « (ORE) ») → nom anglais affiché.</summary>

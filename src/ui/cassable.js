@@ -348,6 +348,21 @@
                 ${dot}</svg>`;
         }
 
+        // ---------- Valeurs lues sur le scanner (Parallax Signature) ----------
+        function setRock(r) {
+            if (!r) return;
+            const map = { mass: r.mass, res: r.res, inst: r.inst };
+            let changed = false;
+            for (const [k, v] of Object.entries(map)) {
+                if (v == null || !Number.isFinite(Number(v))) continue;
+                const text = String(Math.round(Number(v) * 100) / 100);
+                if (state[k] !== text) { state[k] = text; inputs[k].value = text; changed = true; }
+            }
+            const src = $('[data-role="rock-src"]');
+            if (src) { src.hidden = false; src.textContent = `Lu sur le scanner à ${new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}`; }
+            if (changed) { save(); render(); }
+        }
+
         // ---------- Démarrage ----------
         (async () => {
             try { loadouts = await api.listLoadouts(); } catch { loadouts = []; }
@@ -357,8 +372,8 @@
             render();
             if (!loadouts.length) openEditor(null, true);
         })();
+        return { setRock };
     }
-
 
     // ---------- Échanges avec le programme ----------
     let seq = 0;
@@ -372,6 +387,8 @@
         });
     }
     let started = false;
+    let page = null;
+    let pendingRock = null;
     function receive(msg) {
         if (!msg) return;
         const p = msg.payload || {};
@@ -380,9 +397,11 @@
             if (!w) return;
             waiting.delete(p.id);
             if (p.ok) w.resolve(p.data); else w.reject(new Error(p.error || 'erreur'));
+        } else if (msg.type === 'rock') {
+            if (page) page.setRock(p); else pendingRock = p;
         } else if (msg.type === 'gear' && !started) {
             started = true;
-            startCassable({
+            page = startCassable({
                 gear: p.gear || [], sigs: p.sigs || [], root: document.querySelector('.page[data-page="cassable"]'),
                 api: {
                     listLoadouts: () => call('list'),
@@ -390,6 +409,7 @@
                     deleteLoadout: (id) => call('delete', { id })
                 }
             });
+            if (pendingRock) { page.setRock(pendingRock); pendingRock = null; }
         }
     }
     document.addEventListener('click', (e) => {

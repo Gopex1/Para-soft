@@ -648,3 +648,5 @@ select.input option { background: #0a0b0d; }
 
 .ck-lo, .ck-mtabs button, .ck-link { color: inherit; }
 .ck-lo { color: #fff; }
+
+.ck-src { display: block; margin-top: 2px; color: #4ADE80; font-size: 12px; }

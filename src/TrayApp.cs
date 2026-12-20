@@ -913,6 +913,13 @@ public sealed class TrayApp : ApplicationContext
     private RockReading? _valueReading;
     private DateTime _valueShownAt;
 
+    /// <summary>Masse, résistance et instabilité lues sur le scanner → page « Cassable ? » du programme.</summary>
+    private void PostRock(RockReading r)
+    {
+        if (r.Mass is null && r.Resistance is null) return;
+        _window.Post("rock", new { mass = r.Mass, res = r.Resistance, inst = r.Instability });
+    }
+
     private async Task AutoValueTickAsync()
     {
         // Prix et images chargés dès la connexion (puis toutes les heures)
@@ -947,7 +954,14 @@ public sealed class TrayApp : ApplicationContext
             if (texts == null) { _valuePanel.KeepAlive(); return; }   // image inchangée : le caillou est toujours là
             _valueHash = hash;
             _valueLastOcr = DateTime.UtcNow;
+            // « NO DATA » : plus de caillou sous le scanner, la valeur s'en va au bout d'environ 3 s
+            if (RockParser.IsNoData(texts))
+            {
+                if (++_valueMisses >= 2 && _valuePanel.Visible && !_valuePanel.ShowingManual) _valuePanel.Hide();
+                return;
+            }
             var reading = RockParser.Parse(texts, SignatureData.Current.Select(o => o.Name));
+            if (reading != null) PostRock(reading);
             if (reading == null || reading.Scu is null)
             {
                 // Panneau toujours à l'écran mais mal lu cette fois (scintillement, « LOCK · TARG · AUTO » par-dessus…) :
@@ -995,6 +1009,7 @@ public sealed class TrayApp : ApplicationContext
                 var (read, _) = await Reader.ReadPanelAsync(rect, quick: false);
                 var texts = read ?? new List<string>();
                 var reading = RockParser.Parse(texts, SignatureData.Current.Select(o => o.Name));
+                if (reading != null) PostRock(reading);
                 Diagnostic.Log($"Panneau RESULTS « {(z.Ship == "" ? "sans vaisseau" : z.Ship)} » → "
                     + (reading == null ? "rien lu" : $"{reading.Materials.Count} matériau(x), {reading.Scu:0.###} SCU{(reading.ScuEstimated ? " (estimé)" : "")}")
                     + " · texte : " + string.Join(" | ", texts.Select(t => t.Replace('\n', ' '))));
