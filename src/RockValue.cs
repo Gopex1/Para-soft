@@ -24,25 +24,31 @@ public static class RockParser
     /// <summary>Volume (mSCU) par unité de masse, relevé en jeu (Corundum : 422,18 mSCU pour 242, 619,29 pour 355).</summary>
     public const double MilliScuPerMass = 1.7445;
 
-    public static RockReading? Parse(IEnumerable<string> texts)
+    public static RockReading? Parse(IEnumerable<string> texts, IEnumerable<string>? known = null)
     {
+        var names = KnownNames(known);
         var masses = new List<int>();
         var comps = new List<double>();
         var mats = new Dictionary<string, List<(double Pct, int? Q)>>(StringComparer.OrdinalIgnoreCase);
+        var textCount = 0;
         foreach (var raw in texts)
         {
+            textCount++;
             var t = Clean(raw ?? "");
             var m = MassRe.Match(t);
             if (m.Success && int.TryParse(m.Groups[1].Value.Replace('O', '0').Replace('o', '0').Replace('Q', '0'), out var mass) && mass > 0) masses.Add(mass);
             var c = CompRe.Match(t);
             if (c.Success && Num(c.Groups[1].Value) is double comp && comp > 0)
                 comps.Add(c.Groups[2].Value.ToLowerInvariant() switch { "m" => comp / 1000, "k" => comp * 1000, _ => comp });
-            // Un même minerai peut apparaître sur deux lignes (deux qualités) : chaque ligne est gardée
+            // Un même minerai peut apparaître sur deux lignes (deux qualités) : chaque ligne est gardée.
+            // Les noms mal lus (« TITANJIJM », « ASLAMTECRAW) ») sont ramenés au minerai connu le plus proche,
+            // pour que les différentes lectures de la même ligne se regroupent.
             var seen = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
             foreach (Match mm in MatRe.Matches(t))
             {
-                var name = Regex.Replace(mm.Groups[2].Value.Trim(), @"\s+", " ").ToUpperInvariant();
-                if (name.StartsWith("COMP") || name.Length < 2) continue;
+                var rawName = Regex.Replace(mm.Groups[2].Value.Trim(), @"\s+", " ").ToUpperInvariant();
+                if (rawName.StartsWith("COMP") || rawName.Length < 2) continue;
+                var name = Canonical(rawName, names);
                 var occ = seen[name] = seen.TryGetValue(name, out var o) ? o + 1 : 1;
                 var key = occ > 1 ? $"{name}#{occ}" : name;
                 var list = mats.TryGetValue(key, out var l) ? l : mats[key] = new();
@@ -50,6 +56,21 @@ public static class RockParser
             }
         }
         if (mats.Count == 0) return null;
+
+        // Nom resté inconnu (lecture ratée sur une seule image) : on le rattache au minerai connu
+        // qui a le même pourcentage, sinon on l'oublie s'il n'apparaît que dans une lecture sur plusieurs.
+        var isKnown = (string k) => { var b = k.Split('#')[0]; return b == "INERT MATERIALS" || names.Any(n => n.Name == b); };
+        if (names.Count > 0 && textCount > 1)
+        {
+            foreach (var k in mats.Keys.Where(k => !isKnown(k)).ToList())
+            {
+                var pcts = mats[k].Select(x => Math.Round(x.Pct, 2)).ToList();
+                var twin = mats.Keys.Where(isKnown).FirstOrDefault(o => mats[o].Any(x => pcts.Any(p => Math.Abs(p - x.Pct) <= 0.06)));
+                if (twin != null) mats[twin].AddRange(mats[k]);
+                if (twin != null || mats[k].Count < 2) mats.Remove(k);
+            }
+            if (mats.Count == 0) return null;
+        }
 
         // Pourcentage : on garde la valeur la plus fréquente pour chaque matériau
         var materials = mats.Select(kv =>
@@ -66,6 +87,35 @@ public static class RockParser
         double? scu = comps.Count > 0 ? comps.GroupBy(x => Math.Round(x, 4)).OrderByDescending(g => g.Count()).First().Key : null;
         // Le volume dépend de la densité de chaque caillou : il n'est pas déduit de la masse
         return new RockReading(massV, scu, false, materials);
+    }
+
+    /// <summary>Minerais connus (clé sans accents ni « (ORE) ») → nom anglais affiché.</summary>
+    private static List<(string Key, string Name)> KnownNames(IEnumerable<string>? known)
+    {
+        var list = new List<(string, string)>();
+        foreach (var n in (known ?? Enumerable.Empty<string>()).Concat(PriceBook.French.Values))
+        {
+            var k = PriceBook.Key(n);
+            if (k.Length >= 3 && !list.Any(x => x.Item1 == k)) list.Add((k, k));
+        }
+        return list;
+    }
+
+    /// <summary>Nom lu → minerai connu le plus proche (ou le nom lu tel quel si rien n'est assez proche).</summary>
+    internal static string Canonical(string rawName, List<(string Key, string Name)> names)
+    {
+        if (PriceBook.IsInert(rawName)) return "INERT MATERIALS";
+        // « ASLARITECRAW) » : la parenthèse de « (RAW) » est souvent lue « c » ou perdue
+        var stripped = Regex.Replace(rawName, @"[\(C]?\s*(RAW|ORE|BRUT|MINERAI)\s*\)?\s*[A-Z]?\s*$", "", RegexOptions.IgnoreCase);
+        var key = PriceBook.Key(stripped);
+        if (PriceBook.French.TryGetValue(key, out var en)) key = en;
+        if (key.Length < 3 || names.Count == 0) return key.Length >= 2 ? key : rawName;
+        if (names.Any(n => n.Key == key)) return key;
+        var ranked = names.Select(n => (n.Name, D: PriceBook.Distance(n.Key, key))).OrderBy(x => x.D).ToList();
+        var best = ranked[0];
+        var second = ranked.Count > 1 ? ranked[1].D : int.MaxValue;
+        var limit = Math.Max(2, (int)Math.Round(key.Length * 0.4));
+        return best.D <= limit && second - best.D >= 2 ? best.Name : key;
     }
 
     private static double? Num(string s)
@@ -176,7 +226,7 @@ public sealed class PriceBook
             _ = ImageCache.GetAsync(url!);
     }
 
-    private static string Key(string s)
+    internal static string Key(string s)
     {
         var plain = new string(s.Normalize(System.Text.NormalizationForm.FormD)
             .Where(ch => CharUnicodeInfo.GetUnicodeCategory(ch) != UnicodeCategory.NonSpacingMark).ToArray());
@@ -184,7 +234,7 @@ public sealed class PriceBook
     }
 
     /// <summary>Noms du jeu en français → nom anglais des données UEX.</summary>
-    private static readonly Dictionary<string, string> French = new()
+    internal static readonly Dictionary<string, string> French = new()
     {
         ["OR"] = "GOLD", ["CUIVRE"] = "COPPER", ["FER"] = "IRON", ["TITANE"] = "TITANIUM", ["TUNGSTENE"] = "TUNGSTEN",
         ["ETAIN"] = "TIN", ["DIAMANT"] = "DIAMOND", ["CORINDON"] = "CORUNDUM", ["GLACE"] = "ICE", ["SILICIUM"] = "SILICON",
@@ -216,7 +266,7 @@ public sealed class PriceBook
 
     public Best? BestPrice(Commodity c) => _best.TryGetValue(c.Id, out var b) ? b : null;
 
-    private static int Distance(string a, string b)
+    internal static int Distance(string a, string b)
     {
         var d = new int[a.Length + 1, b.Length + 1];
         for (var i = 0; i <= a.Length; i++) d[i, 0] = i;

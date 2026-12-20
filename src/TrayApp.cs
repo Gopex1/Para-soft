@@ -945,7 +945,7 @@ public sealed class TrayApp : ApplicationContext
             if (texts == null) return;
             _valueHash = hash;
             _valueLastOcr = DateTime.UtcNow;
-            var reading = RockParser.Parse(texts);
+            var reading = RockParser.Parse(texts, SignatureData.Current.Select(o => o.Name));
             if (reading == null || reading.Scu is null)
             {
                 if (++_valueMisses >= 2 && _valuePanel.Visible && !_valuePanel.ShowingManual) _valuePanel.Hide();
@@ -981,7 +981,7 @@ public sealed class TrayApp : ApplicationContext
                 var rect = z.Zone.ToScreen(screen);
                 var (read, _) = await Reader.ReadPanelAsync(rect, quick: false);
                 var texts = read ?? new List<string>();
-                var reading = RockParser.Parse(texts);
+                var reading = RockParser.Parse(texts, SignatureData.Current.Select(o => o.Name));
                 Diagnostic.Log($"Panneau RESULTS « {(z.Ship == "" ? "sans vaisseau" : z.Ship)} » → "
                     + (reading == null ? "rien lu" : $"{reading.Materials.Count} matériau(x), {reading.Scu:0.###} SCU{(reading.ScuEstimated ? " (estimé)" : "")}")
                     + " · texte : " + string.Join(" | ", texts.Select(t => t.Replace('\n', ' '))));
