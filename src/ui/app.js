@@ -757,6 +757,19 @@
         renderStats();
     });
     $('[data-role="share-toggle"]').addEventListener('change', (e) => send('setShareStats', { on: e.target.checked }));
+    const syncBtn = $('[data-action="sync-stats"]');
+    syncBtn.addEventListener('click', () => {
+        if (syncBtn.disabled) return;
+        syncBtn.disabled = true;
+        syncBtn.classList.add('is-busy');
+        syncBtn.querySelector('span').textContent = 'Envoi en cours…';
+        send('syncStatsNow');
+    });
+    window.__statsSyncDone = () => {
+        syncBtn.disabled = false;
+        syncBtn.classList.remove('is-busy');
+        syncBtn.querySelector('span').textContent = 'Envoyer mes stats maintenant';
+    };
 
     /* ---------------- corpo en direct ---------------- */
     let corpo = null;
@@ -978,6 +991,7 @@
         else if (msg.type === 'refineryChoose') openChoose(p);
         else if (msg.type === 'refineryDone') $('[data-role="choose-modal"]').hidden = true;
         else if (msg.type === 'stats') { statsData = p; renderStats(); }
+        else if (msg.type === 'statsSyncDone') window.__statsSyncDone?.();
         else if (msg.type === 'corpo') { corpo = p; renderCorpo(); }
         else if (msg.type === 'injuries') { if (state) state.injuries = p; renderTelemetry(lastTel); }
         else if (msg.type === 'navigate') go(p.page);

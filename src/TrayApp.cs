@@ -152,7 +152,7 @@ public sealed class TrayApp : ApplicationContext
             if (!_log.Watching)
             {
                 StartLogWatcher();
-                if (_log.Watching) PushState();
+                if (_log.Watching) { _nextBackupSync = DateTime.MinValue; PushState(); }
             }
             _ = SessionTickAsync();
         };
@@ -400,6 +400,9 @@ public sealed class TrayApp : ApplicationContext
                 break;
             case "cassableApi":
                 _ = CassableApiAsync(m);
+                break;
+            case "syncStatsNow":
+                _ = SyncStatsNowAsync();
                 break;
             case "setShareStats":
                 _settings.ShareStats = m.TryGetProperty("on", out var share) && share.GetBoolean();
@@ -1350,6 +1353,7 @@ public sealed class TrayApp : ApplicationContext
         var share = _settings.ShareStats == true;
         await _sessions.TickAsync(share);
         if (!share || !AuthService.SignedIn || _backupBusy || DateTime.UtcNow < _nextBackupSync) return;
+        if (LogWatcher.FindGameLog(_settings.GameLogPath) == null) return;   // pas encore de journal : on réessaie à la minute suivante
         _backupBusy = true;
         _nextBackupSync = DateTime.UtcNow.AddMinutes(15);
         try
@@ -1364,6 +1368,40 @@ public sealed class TrayApp : ApplicationContext
             }
         }
         catch (Exception ex) { Diagnostic.Log("Fun stats (logbackups) : " + ex.Message); }
+        finally { _backupBusy = false; }
+    }
+
+    /// <summary>Bouton « Envoyer mes stats maintenant » : session en cours, anciennes sessions et compteurs, sans attendre.</summary>
+    private async Task SyncStatsNowAsync()
+    {
+        void Done(bool ok) => _window.Post("statsSyncDone", new { ok });
+        if (!AuthService.SignedIn) { Toast("Connectez-vous au site pour envoyer vos stats.", "error"); Done(false); return; }
+        if (_settings.ShareStats != true) { Toast("Activez « Partager avec la corpo » pour envoyer vos stats.", "error"); Done(false); return; }
+        if (!_log.Watching) StartLogWatcher();
+        if (LogWatcher.FindGameLog(_settings.GameLogPath) == null)
+        {
+            Toast("Journal du jeu (Game.log) introuvable. Page Raffinage → « Choisir le fichier… » et sélectionnez Game.log dans le dossier LIVE du jeu.", "error");
+            Done(false); PushState(); return;
+        }
+        if (_backupBusy) { Toast("Envoi déjà en cours, patientez quelques secondes.", "info"); Done(false); return; }
+        _backupBusy = true;
+        try
+        {
+            await _sessions.TickAsync(true, force: true);
+            var n = await _sessions.SyncBackupsAsync();
+            await FlushStatsAsync();
+            _nextBackupSync = DateTime.UtcNow.AddMinutes(15);
+            Diagnostic.Log($"Fun stats (envoi manuel) : {n} ancienne(s) session(s) envoyée(s)");
+            Toast(n > 0 ? $"Stats envoyées : session en cours et {n} ancienne{(n > 1 ? "s" : "")} session{(n > 1 ? "s" : "")} ajoutée{(n > 1 ? "s" : "")}." : "Stats envoyées : tout est à jour sur le site.", "success");
+            await LoadStatsAsync();
+            Done(true);
+        }
+        catch (Exception ex)
+        {
+            Diagnostic.Log("Fun stats (envoi manuel) : " + ex.Message);
+            Toast("Envoi impossible : " + ex.Message, "error");
+            Done(false);
+        }
         finally { _backupBusy = false; }
     }
 
