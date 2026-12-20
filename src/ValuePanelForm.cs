@@ -85,6 +85,14 @@ public sealed class ValuePanelForm : Form
 
     public bool ShowingManual => Visible && _manual;
 
+    /// <summary>Le panneau du jeu est toujours là : la valeur affichée (lecture auto) reste à l'écran.</summary>
+    public void KeepAlive()
+    {
+        if (!Visible || _manual) return;
+        _hide.Stop();
+        _hide.Start();
+    }
+
     protected override void OnPaint(PaintEventArgs e)
     {
         if (_v == null) return;

@@ -910,6 +910,8 @@ public sealed class TrayApp : ApplicationContext
 
     /// <summary>Lecture automatique : toutes les 1,5 s, seulement quand le jeu est au premier plan.</summary>
     private DateTime _nextPriceTry;
+    private RockReading? _valueReading;
+    private DateTime _valueShownAt;
 
     private async Task AutoValueTickAsync()
     {
@@ -942,18 +944,29 @@ public sealed class TrayApp : ApplicationContext
             // Image inchangée depuis la dernière lecture (moins de 10 s) : rien à refaire
             var skip = DateTime.UtcNow - _valueLastOcr < TimeSpan.FromSeconds(10) ? _valueHash : 0;
             var (texts, hash) = await Reader.ReadPanelAsync(rect, quick: true, skip);
-            if (texts == null) return;
+            if (texts == null) { _valuePanel.KeepAlive(); return; }   // image inchangée : le caillou est toujours là
             _valueHash = hash;
             _valueLastOcr = DateTime.UtcNow;
             var reading = RockParser.Parse(texts, SignatureData.Current.Select(o => o.Name));
             if (reading == null || reading.Scu is null)
             {
-                if (++_valueMisses >= 2 && _valuePanel.Visible && !_valuePanel.ShowingManual) _valuePanel.Hide();
+                // Panneau toujours à l'écran mais mal lu cette fois (scintillement, « LOCK · TARG · AUTO » par-dessus…) :
+                // on garde la valeur affichée. On ne la retire que si le panneau a disparu depuis environ 6 s.
+                var panelThere = texts.Any(t => System.Text.RegularExpressions.Regex.IsMatch(t ?? "", @"RESULT|C[O0][MN]P|CARGO|MASS|INST",
+                    System.Text.RegularExpressions.RegexOptions.IgnoreCase));
+                if (panelThere) { _valueMisses = 0; _valuePanel.KeepAlive(); return; }
+                if (++_valueMisses >= 4 && _valuePanel.Visible && !_valuePanel.ShowingManual
+                    && DateTime.UtcNow - _valueShownAt > TimeSpan.FromSeconds(8)) _valuePanel.Hide();
                 return;
             }
             _valueMisses = 0;
+            // Même caillou relu moins bien (moins de minerais trouvés) : on garde la meilleure lecture affichée
+            if (_valuePanel.Visible && _valueReading is { } last && last.Scu == reading.Scu && last.Mass == reading.Mass
+                && reading.Materials.Count < last.Materials.Count) { _valuePanel.KeepAlive(); return; }
             var prices = await PricesAsync();
             if (prices == null) return;
+            _valueReading = reading;
+            _valueShownAt = DateTime.UtcNow;
             _valuePanel.ShowValue(RockValuer.Value(reading, prices, _settings.RefineMethod), rect, screen, manual: false);
         }
         catch (Exception ex) { Diagnostic.Log("Lecture auto du panneau RESULTS : " + ex.Message); }
