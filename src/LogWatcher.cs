@@ -82,7 +82,64 @@ public sealed partial class LogWatcher : IDisposable
     public static string? FindGameLog(string? configured)
     {
         if (!string.IsNullOrWhiteSpace(configured) && File.Exists(configured)) return configured;
-        return DefaultPaths.FirstOrDefault(File.Exists);
+        var d = DefaultPaths.FirstOrDefault(File.Exists);
+        if (d != null) return d;
+        if (_found != null && File.Exists(_found)) return _found;
+        // Recherche plus large, au plus une fois par minute (jeu installé ailleurs : F:\Jeux\…, dossier choisi dans le launcher…)
+        if (DateTime.UtcNow - _lastScan < TimeSpan.FromMinutes(1)) return null;
+        _lastScan = DateTime.UtcNow;
+        try { _found = Search(); } catch { _found = null; }
+        return _found;
+    }
+
+    private static string? _found;
+    private static DateTime _lastScan = DateTime.MinValue;
+    private static readonly string[] Channels = { "LIVE", "PTU", "EPTU", "TECH-PREVIEW", "HOTFIX" };
+
+    /// <summary>
+    /// Cherche le dossier du jeu : sur chaque disque (dossiers habituels), puis dans les fichiers du RSI Launcher
+    /// qui notent le dossier d'installation. Lecture de fichiers uniquement, rien n'est demandé au jeu.
+    /// </summary>
+    private static string? Search()
+    {
+        var roots = new List<string>();
+        foreach (var drive in DriveInfo.GetDrives())
+        {
+            if (drive.DriveType != DriveType.Fixed || !drive.IsReady) continue;
+            var r = drive.RootDirectory.FullName;
+            foreach (var parent in new[] { r, Path.Combine(r, "Program Files"), Path.Combine(r, "Program Files (x86)"), Path.Combine(r, "Games"), Path.Combine(r, "Jeux"), Path.Combine(r, "Jeux vidéo") })
+            {
+                roots.Add(Path.Combine(parent, "Roberts Space Industries", "StarCitizen"));
+                roots.Add(Path.Combine(parent, "StarCitizen"));
+                roots.Add(Path.Combine(parent, "Star Citizen", "StarCitizen"));
+            }
+        }
+        // Dossiers notés par le RSI Launcher (réglages et journaux du launcher)
+        var launcher = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "rsilauncher");
+        if (Directory.Exists(launcher))
+        {
+            foreach (var f in Directory.EnumerateFiles(launcher, "*.*", SearchOption.AllDirectories)
+                         .Where(f => f.EndsWith(".json", StringComparison.OrdinalIgnoreCase) || f.EndsWith(".log", StringComparison.OrdinalIgnoreCase))
+                         .Where(f => new FileInfo(f).Length < 20_000_000).Take(40))
+            {
+                string text;
+                try
+                {
+                    using var fs = new FileStream(f, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                    using var rd = new StreamReader(fs);
+                    text = rd.ReadToEnd();
+                }
+                catch { continue; }
+                foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(text, @"[A-Za-z]:(?:\\\\|\\|/)[^""'\r\n<>|*?]{0,200}?StarCitizen", System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+                    roots.Add(m.Value.Replace("\\\\", "\\").Replace('/', '\\'));
+            }
+        }
+        return roots.Distinct(StringComparer.OrdinalIgnoreCase)
+            .SelectMany(root => Channels.Select(ch => Path.Combine(root, ch, "Game.log")))
+            .Where(File.Exists)
+            .OrderByDescending(p => p.Contains(@"\LIVE\", StringComparison.OrdinalIgnoreCase))
+            .ThenByDescending(File.GetLastWriteTimeUtc)
+            .FirstOrDefault();
     }
 
     private static string StatePath => Path.Combine(Settings.Folder, "journal.json");

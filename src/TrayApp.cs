@@ -146,7 +146,16 @@ public sealed class TrayApp : ApplicationContext
         _statsTimer.Tick += (_, _) => _ = FlushStatsAsync();
         _statsTimer.Start();
         _sessions = new SessionSync(() => TelemetrySetup.GameLogs(GameLogForSetup()));
-        _sessionTimer.Tick += (_, _) => _ = SessionTickAsync();
+        _sessionTimer.Tick += (_, _) =>
+        {
+            // Journal du jeu pas encore trouvé (jeu installé ailleurs, ou lancé pour la première fois) : on recherche chaque minute
+            if (!_log.Watching)
+            {
+                StartLogWatcher();
+                if (_log.Watching) PushState();
+            }
+            _ = SessionTickAsync();
+        };
         _sessionTimer.Start();
         _presenceTimer.Tick += (_, _) => _ = PresenceTickAsync(false);
         _presenceTimer.Start();
@@ -249,7 +258,15 @@ public sealed class TrayApp : ApplicationContext
     private void StartLogWatcher()
     {
         // Le journal sert au raffinage et aux stats : il est lu dès qu'il est trouvé
-        _log.Start(LogWatcher.FindGameLog(_settings.GameLogPath));
+        var path = LogWatcher.FindGameLog(_settings.GameLogPath);
+        _log.Start(path);
+        // Trouvé ailleurs que dans les dossiers habituels : on le retient pour les prochains démarrages
+        if (path != null && !string.Equals(path, _settings.GameLogPath, StringComparison.OrdinalIgnoreCase)
+            && !LogWatcher.DefaultPaths.Contains(path, StringComparer.OrdinalIgnoreCase))
+        {
+            _settings.GameLogPath = path;
+            _settings.Save();
+        }
     }
 
     public void NotifyHidden()
