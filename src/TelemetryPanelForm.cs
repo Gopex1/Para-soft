@@ -72,7 +72,7 @@ public sealed class TelemetryPanelForm : Form
     protected override void OnHandleCreated(EventArgs e)
     {
         base.OnHandleCreated(e);
-        Reader.Shield(Handle);
+        Reader.Shield(Handle, zone => !Editing && (_rects.Values.Any(r => r.IntersectsWith(zone)) || (_alertText != null && _alertRect.IntersectsWith(zone))));
     }
 
     private void SetClickThrough(bool on)

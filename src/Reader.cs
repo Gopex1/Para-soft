@@ -202,7 +202,19 @@ public static partial class Reader
     private static readonly List<IntPtr> Shielded = new();
 
     /// <summary>Fenêtre du programme à rendre « transparente » pendant nos captures (bandeau, valeur…).</summary>
-    public static void Shield(IntPtr handle) { lock (Shielded) if (!Shielded.Contains(handle)) Shielded.Add(handle); }
+    public static void Shield(IntPtr handle, Func<Rectangle, bool>? covers = null)
+    {
+        lock (Shielded)
+        {
+            if (!Shielded.Contains(handle)) Shielded.Add(handle);
+            if (covers != null) ShieldAreas[handle] = covers;
+        }
+    }
+    /// <summary>
+    /// Fenêtre étendue (cartes de télémétrie placées aux quatre coins) : on ne la retire de l'écran pendant la capture
+    /// que si une carte recouvre vraiment la zone lue, sinon elle clignoterait à chaque lecture.
+    /// </summary>
+    private static readonly Dictionary<IntPtr, Func<Rectangle, bool>> ShieldAreas = new();
 
     public static Bitmap Capture(Rectangle r)
     {
@@ -215,7 +227,13 @@ public static partial class Reader
         var main = GameScreen.MainWindowHandle;
         if (Covers(main) && SetWindowDisplayAffinity(main, 0x11)) hidden.Add(main);
         foreach (var h in overlays)
-            if (h != main && Covers(h)) { ShowWindow(h, 0); removed.Add(h); }   // SW_HIDE
+        {
+            if (h == main || !Covers(h)) continue;
+            Func<Rectangle, bool>? area;
+            lock (Shielded) ShieldAreas.TryGetValue(h, out area);
+            if (area != null && !area(r)) continue;
+            ShowWindow(h, 0); removed.Add(h);   // SW_HIDE
+        }
         var hide = hidden.Count > 0 || removed.Count > 0;
         try
         {
