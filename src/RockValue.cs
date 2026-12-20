@@ -18,7 +18,7 @@ public static class RockParser
     private static string Clean(string s) => InlinePrice.Replace(s.Replace('@', '0').Replace('Ø', '0').Replace('ø', '0').Replace('°', '0'), " ");
 
     private static readonly Regex MassRe = new(@"MAS+E?\W*([0-9OoQ@]{1,6})", RegexOptions.IgnoreCase);
-    private static readonly Regex CompRe = new(@"COMP(?:OSITION)?\W*([0-9][0-9.,]*)\s*([mk]?)\s*S\s*C\s*U", RegexOptions.IgnoreCase);
+    private static readonly Regex CompRe = new(@"C[O0][MN]P(?:OSITION)?\W*([0-9][0-9.,]*)\s*([mk]?)\s*S\s*C\s*U", RegexOptions.IgnoreCase);
     private static readonly Regex MatRe = new(@"([0-9][0-9.,]{0,6})[ \t]*%[ \t]*([A-ZÀ-Ÿ][A-ZÀ-Ÿa-zà-ÿ ()'\-]{1,40}?)[ \t]*([0-9]{1,4})?[ \t]*$", RegexOptions.IgnoreCase | RegexOptions.Multiline);
 
     /// <summary>Volume (mSCU) par unité de masse, relevé en jeu (Corundum : 422,18 mSCU pour 242, 619,29 pour 355).</summary>
@@ -37,11 +37,15 @@ public static class RockParser
             var c = CompRe.Match(t);
             if (c.Success && Num(c.Groups[1].Value) is double comp && comp > 0)
                 comps.Add(c.Groups[2].Value.ToLowerInvariant() switch { "m" => comp / 1000, "k" => comp * 1000, _ => comp });
+            // Un même minerai peut apparaître sur deux lignes (deux qualités) : chaque ligne est gardée
+            var seen = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
             foreach (Match mm in MatRe.Matches(t))
             {
                 var name = Regex.Replace(mm.Groups[2].Value.Trim(), @"\s+", " ").ToUpperInvariant();
                 if (name.StartsWith("COMP") || name.Length < 2) continue;
-                var list = mats.TryGetValue(name, out var l) ? l : mats[name] = new();
+                var occ = seen[name] = seen.TryGetValue(name, out var o) ? o + 1 : 1;
+                var key = occ > 1 ? $"{name}#{occ}" : name;
+                var list = mats.TryGetValue(key, out var l) ? l : mats[key] = new();
                 list.Add((PctToken(mm.Groups[1].Value), int.TryParse(mm.Groups[3].Value, out var q) ? q : null));
             }
         }
@@ -53,7 +57,8 @@ public static class RockParser
             var pcts = kv.Value.Select(x => x.Pct).Where(x => x >= 0).ToList();
             var pct = pcts.Count == 0 ? -1 : pcts.GroupBy(x => Math.Round(x, 2)).OrderByDescending(g => g.Count()).First().Key;
             var qual = kv.Value.Select(x => x.Q).Where(x => x is >= 0 and <= 1000).GroupBy(x => x).OrderByDescending(g => g.Count()).Select(g => g.Key).FirstOrDefault();
-            return new RockMaterial(kv.Key, pct, qual);
+            var hash = kv.Key.IndexOf('#');
+            return new RockMaterial(hash > 0 ? kv.Key[..hash] : kv.Key, pct, qual);
         }).ToList();
         materials = FixPercents(materials);
 

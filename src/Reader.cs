@@ -76,13 +76,13 @@ public static partial class Reader
         var lum = Measure(big, Feature.Luminance);
         var texts = new List<string>();
         using (var inv = Gray(lum, big.Width, big.Height, invert: true))
-            texts.Add(await RecognizeLinesAsync(engine, inv));
-        texts.Add(await RecognizeLinesAsync(engine, big));
+            texts.Add(await RecognizeLinesAsync(engine, inv, rows: true));
+        texts.Add(await RecognizeLinesAsync(engine, big, rows: true));
         if (!quick)
         {
-            using (var bin = Binarize(lum, big.Width, big.Height, 120)) texts.Add(await RecognizeLinesAsync(engine, bin));
+            using (var bin = Binarize(lum, big.Width, big.Height, 120)) texts.Add(await RecognizeLinesAsync(engine, bin, rows: true));
             var white = Measure(big, Feature.White);
-            using (var w = Gray(white, big.Width, big.Height, invert: true)) texts.Add(await RecognizeLinesAsync(engine, w));
+            using (var w = Gray(white, big.Width, big.Height, invert: true)) texts.Add(await RecognizeLinesAsync(engine, w, rows: true));
         }
         return (texts, hash);
     }
@@ -130,7 +130,7 @@ public static partial class Reader
         return bmp;
     }
 
-    private static async Task<string> RecognizeLinesAsync(OcrEngine engine, Bitmap bmp)
+    private static async Task<string> RecognizeLinesAsync(OcrEngine engine, Bitmap bmp, bool rows = false)
     {
         using var ms = new MemoryStream();
         bmp.Save(ms, ImageFormat.Png);
@@ -150,7 +150,37 @@ public static partial class Reader
         OcrResult result;
         try { result = await engine.RecognizeAsync(soft); }
         finally { OcrGate.Release(); }
-        return string.Join("\n", result.Lines.Select(l => l.Text));
+        return rows ? Rows(result) : string.Join("\n", result.Lines.Select(l => l.Text));
+    }
+
+    /// <summary>
+    /// Texte rangé par lignes de l'image : le lecteur de Windows lit parfois un panneau colonne par colonne
+    /// (pourcentages d'un côté, noms de l'autre). On regroupe les mots qui sont à la même hauteur, de gauche à droite.
+    /// </summary>
+    private static string Rows(OcrResult result)
+    {
+        var words = result.Lines.SelectMany(l => l.Words)
+            .Select(w => (w.Text, X: w.BoundingRect.X, Cy: w.BoundingRect.Y + w.BoundingRect.Height / 2, H: w.BoundingRect.Height))
+            .Where(w => w.H > 0).OrderBy(w => w.Cy).ToList();
+        if (words.Count == 0) return "";
+        var heights = words.Select(w => w.H).OrderBy(h => h).ToList();
+        var tol = heights[heights.Count / 2] * 0.6;
+        var rows = new List<List<(string Text, double X, double Cy, double H)>>();
+        double rowCy = double.NaN;
+        foreach (var w in words)
+        {
+            if (rows.Count > 0 && Math.Abs(w.Cy - rowCy) <= tol)
+            {
+                rows[^1].Add(w);
+                rowCy = rows[^1].Average(x => x.Cy);
+            }
+            else
+            {
+                rows.Add(new() { w });
+                rowCy = w.Cy;
+            }
+        }
+        return string.Join("\n", rows.Select(r => string.Join(" ", r.OrderBy(x => x.X).Select(x => x.Text))));
     }
 
     /// <summary>Copie d'une partie de l'écran (en mémoire uniquement).</summary>
