@@ -966,7 +966,7 @@ public sealed class TrayApp : ApplicationContext
             // Mode diagnostic : lecture incomplète (total loin de 100 %) notée avec le texte lu, pour corriger la lecture
             if (Diagnostic.Enabled && (reading == null || reading.Materials.Sum(x => x.Percent) < 98))
                 Diagnostic.Log($"Lecture auto RESULTS incomplète → {(reading == null ? "rien" : string.Join(", ", reading.Materials.Select(x => $"{x.Name} {x.Percent:0.##}%")))} · texte : "
-                    + string.Join(" | ", texts.Select(t => t.Replace('\n', ' / '))));
+                    + string.Join(" | ", texts.Select(t => t.Replace("\n", " / "))));
             if (reading == null || reading.Scu is null)
             {
                 // Panneau toujours à l'écran mais mal lu cette fois (scintillement, « LOCK · TARG · AUTO » par-dessus…) :
