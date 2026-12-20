@@ -232,6 +232,7 @@
                         </div>
                         <label class="field ck-gadget"><span class="field-label">Gadget posé sur le rocher</span><select class="input" data-role="gadget"></select></label>
                         <label class="ck-check"><input type="checkbox" data-role="actives"> Compter les modules actifs (déclenchés pendant la charge)</label>
+                        <label class="ck-check ck-solo-opt" data-role="mole-solo-wrap" hidden><input type="checkbox" data-role="mole-solo"> MOLE en solo : je suis seul, une tête à la fois (le calcul conseille la meilleure tête)</label>
                     </article>
                     <article class="panel" data-role="lo-editor" hidden aria-labelledby="ck-edit-title">
                         <div class="panel-head"><h2 class="panel-title" id="ck-edit-title" data-role="lo-edit-title">Nouveau loadout</h2><span class="hint">enregistré sur votre compte</span></div>
@@ -258,7 +259,7 @@
                     </article>
                     <article class="panel" aria-labelledby="ck-detail-title">
                         <div class="panel-head"><h2 class="panel-title" id="ck-detail-title">Détail par tête</h2></div>
-                        <div class="table-wrap"><table class="ck-table"><thead><tr><th scope="col">Tête</th><th scope="col" class="n">Puissance</th><th scope="col" class="n">Résistance</th><th scope="col" class="n">Instabilité</th><th scope="col" class="n">Part</th></tr></thead><tbody data-role="detail"></tbody></table></div>
+                        <div class="table-wrap"><table class="ck-table"><thead><tr><th scope="col">Tête</th><th scope="col" class="n">Puissance</th><th scope="col" class="n">Résistance</th><th scope="col" class="n">Instabilité</th><th scope="col" class="n" data-role="detail-last">Part</th></tr></thead><tbody data-role="detail"></tbody></table></div>
                     </article>
                 </div>
             </div>

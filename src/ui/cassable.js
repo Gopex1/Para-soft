@@ -111,7 +111,7 @@
             : 'équipement indisponible';
 
         // ---------- État de la page (gardé sur cet appareil) ----------
-        let state = { mass: '', res: '', inst: '', sig: '', gadget: '', actives: false, selected: null };
+        let state = { mass: '', res: '', inst: '', sig: '', gadget: '', actives: false, moleSolo: false, selected: null };
         try { state = { ...state, ...JSON.parse(localStorage.getItem(storageKey) || '{}') }; } catch { /* rien */ }
         delete state.team; // ancienne version de la page
         const save = () => { try { localStorage.setItem(storageKey, JSON.stringify(state)); } catch { /* rien */ } };
@@ -144,6 +144,11 @@
         $('[data-role="actives"]').checked = !!state.actives;
         $('[data-role="gadget"]').addEventListener('change', (e) => { state.gadget = e.target.value; save(); render(); });
         $('[data-role="actives"]').addEventListener('change', (e) => { state.actives = e.target.checked; save(); renderList(); renderEditor(); render(); });
+        const soloBox = $('[data-role="mole-solo"]');
+        if (soloBox) {
+            soloBox.checked = !!state.moleSolo;
+            soloBox.addEventListener('change', (e) => { state.moleSolo = e.target.checked; save(); render(); });
+        }
 
         // ---------- Loadouts ----------
         const headsOf = (lo) => {
@@ -175,6 +180,8 @@
                     <span class="ck-lo-s">${esc(summary(lo))}</span><span class="ck-lo-p">${fr(powerOf(lo))}</span></button>`).join('')
                 + (loadouts.length < 20 ? '<button type="button" class="ck-lo ck-lo-new" data-action="lo-new">+ Nouveau loadout</button>' : '');
             $('[data-role="lo-actions"]').hidden = !selected();
+            const wrap = $('[data-role="mole-solo-wrap"]');
+            if (wrap) wrap.hidden = selected()?.ship !== 'mole';
         }
 
         $('[data-role="lo-list"]').addEventListener('click', (e) => {
@@ -289,10 +296,27 @@
             const lo = selected();
             const hs = lo ? headsOf(lo) : [];
             const gadget = byClass.get(state.gadget) || null;
-            const c = breakCalc(rock, hs, gadget, { actives: state.actives });
-            const base = breakCalc(rock, hs, null, { withModules: false });
-            renderVerdict(c, rock, !!lo);
+            // MOLE en solo : une seule tête à la fois. On calcule chaque tête seule et on conseille la meilleure.
+            let solo = null;
+            if (lo?.ship === 'mole' && state.moleSolo && hs.length > 1) {
+                const each = hs.map((h, j) => ({ j, h, c: breakCalc(rock, [h], gadget, { actives: state.actives }) }));
+                const best = [...each].sort((a, b) => (b.c.ok - a.c.ok) || (b.c.power / (b.c.required || 1) - a.c.power / (a.c.required || 1)))[0];
+                solo = { each, best };
+            }
+            const used = solo ? [solo.best.h] : hs;
+            const c = breakCalc(rock, used, gadget, { actives: state.actives });
+            const base = breakCalc(rock, used, null, { withModules: false });
+            renderVerdict(c, rock, !!lo, solo);
             renderChart(c, base, rock);
+            const last = $('[data-role="detail-last"]');
+            if (last) last.textContent = solo && rock.mass ? 'Marge seule' : 'Part';
+            if (solo && rock.mass) {
+                $('[data-role="detail"]').innerHTML = solo.each.map(({ j, h, c: x }) => `<tr${x === solo.best.c ? ' class="is-best"' : ''}>
+                    <td>Tête ${j + 1} · ${esc(gearName(h.head))}<br><small>${h.modules.length ? h.modules.map((m) => esc(gearName(m))).join(', ') : 'sans module'}</small></td>
+                    <td class="n">${fr(x.power)}</td><td class="n">${fr(x.resFinal * 100, 1)} %</td><td class="n">${fr(x.instability)}</td>
+                    <td class="n">${x.ok ? `${sg((x.power / x.required - 1) * 100, 0)} %` : 'trop faible'}</td></tr>`).join('');
+                return;
+            }
             $('[data-role="detail"]').innerHTML = c.rows.length ? c.rows.map((r) => `<tr>
                 <td>${esc(gearName(r.head))}<br><small>${esc(r.ship)}${r.modules.length ? ` · ${r.modules.map((m) => esc(gearName(m))).join(', ')}` : ''}</small></td>
                 <td class="n">${fr(r.x.p)}</td><td class="n">${sg((r.x.rf - 1) * 100)} %</td><td class="n">${sg((r.x.inf - 1) * 100)} %</td>
@@ -300,7 +324,7 @@
                 : '<tr><td colspan="5" class="muted">Choisissez un loadout.</td></tr>';
         }
 
-        function renderVerdict(c, rock, hasLoadout) {
+        function renderVerdict(c, rock, hasLoadout, solo = null) {
             const box = $('[data-role="verdict"]');
             if (!c.rows.length || !rock.mass) {
                 box.className = 'ck-verdict';
@@ -312,12 +336,17 @@
             const margin = c.ok ? (c.power / c.required - 1) * 100 : -(1 - c.power / c.required) * 100;
             const scale = Math.max(c.power, c.required, 1);
             box.className = `ck-verdict ${c.ok ? 'is-ok' : 'is-ko'}`;
-            box.innerHTML = `<div class="v-top"><div><span class="v-lab">Verdict</span><h2>${c.ok ? 'Cassable' : 'Pas assez de puissance'}</h2>
+            const headTxt = solo ? `Tête ${solo.best.j + 1} (${esc(gearName(solo.best.h.head))})` : '';
+            const soloLine = solo ? `<p class="ck-solo">${c.ok
+                ? `MOLE en solo : utilisez la <b>${headTxt}</b>.${solo.each.filter((e) => e.c.ok).length > 1 ? ` Autres têtes possibles : ${solo.each.filter((e) => e.c.ok && e !== solo.best).map((e) => `Tête ${e.j + 1}`).join(', ')}.` : ''}`
+                : `MOLE en solo : aucune tête seule ne suffit. La meilleure est la <b>${headTxt}</b>.`}</p>` : '';
+            box.innerHTML = `<div class="v-top"><div><span class="v-lab">Verdict${solo ? ' · MOLE en solo' : ''}</span><h2>${c.ok ? (solo ? `Cassable · Tête ${solo.best.j + 1}` : 'Cassable') : 'Pas assez de puissance'}</h2>
                     <p>${c.ok ? `Montez la puissance à <b>${fr(pctPower)} %</b> environ, puis restez dans la fenêtre optimale.`
                         : `Il manque <b>${fr(c.required - c.power)}</b> de puissance : changez de loadout, ajoutez un module ou un gadget qui baisse la résistance.`}</p></div>
                     <div class="v-m"><b>${sg(margin, 0)} %</b><small>marge</small></div></div>
+                ${soloLine}
                 <div class="ck-gauge"><i style="width:${Math.min(100, c.required / scale * 100)}%"></i><span style="left:${Math.min(99.5, c.power / scale * 100)}%"></span></div>
-                <div class="ck-gl"><span>Puissance nécessaire <b>${fr(c.required)}</b></span><span>Votre vaisseau <b>${fr(c.power)}</b></span></div>
+                <div class="ck-gl"><span>Puissance nécessaire <b>${fr(c.required)}</b></span><span>${solo ? `Tête ${solo.best.j + 1}` : 'Votre vaisseau'} <b>${fr(c.power)}</b></span></div>
                 <div class="ck-kv"><div><i>Résistance finale</i><b>${fr(c.resFinal * 100, 1)} %</b></div><div><i>Instabilité modifiée</i><b>${fr(c.instability)}</b></div>
                     <div><i>Temps de charge</i><b>${c.chargeTime === Infinity ? '—' : `${fr(c.chargeTime)} s`}</b></div>
                     <div><i>Masse max à cette résistance</i><b>${fr(c.maxMass)} kg</b></div></div>`;

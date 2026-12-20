@@ -650,3 +650,10 @@ select.input option { background: #0a0b0d; }
 .ck-lo { color: #fff; }
 
 .ck-src { display: block; margin-top: 2px; color: #4ADE80; font-size: 12px; }
+
+/* MOLE en solo */
+.ck-solo-opt { padding: 8px 10px; border: 1px dashed rgba(229, 9, 20, .45); border-radius: 8px; }
+.ck-solo { margin: 10px 0 0; padding: 8px 12px; border-radius: 8px; background: rgba(0, 0, 0, .3); color: var(--color-text-secondary); font-size: 13.5px; }
+.ck-solo b { color: #fff; }
+.ck-table tr.is-best td { background: rgba(34, 197, 94, .1); }
+.ck-table tr.is-best td:first-child { box-shadow: inset 3px 0 0 #22C55E; }
