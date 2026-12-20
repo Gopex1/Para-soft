@@ -1499,7 +1499,7 @@ public sealed class TrayApp : ApplicationContext
                     if (bl.TryGetProperty("z", out var z) && z.ValueKind == JsonValueKind.Object)
                         foreach (var zz in z.EnumerateObject()) if (zz.Value.ValueKind == JsonValueKind.Number) zones[zz.Name] = zz.Value.GetInt32();
                 }
-                list.Add(new CorpoMate(name ?? "Membre", what, where, hp, zones));
+                list.Add(new CorpoMate(Str(r, "profile_id") ?? Guid.NewGuid().ToString("N"), name ?? "Membre", what, where, hp, zones));
             }
             list.Sort((a, b) => string.Compare(a.Name, b.Name, StringComparison.CurrentCultureIgnoreCase));
             _corpoMates = list;
