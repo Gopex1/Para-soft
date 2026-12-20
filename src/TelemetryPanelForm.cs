@@ -112,7 +112,7 @@ public sealed class TelemetryPanelForm : Form
         _mates.Clear();
         var i = cards.FindIndex(c => c.Def.Id == "corpo");
         if (i < 0) return cards;
-        var list = new List<(CardDef, CardValue)>(cards);
+        var list = new List<(CardDef Def, CardValue Value)>(cards);
         var corpo = list[i];
         list.RemoveAt(i);
         var mates = MatesShown.Take(CorpoMax).Select(m => (new CardDef("corpo:" + m.Id, "corpo", "Corpo en direct", m.Name, "team", "g", _ => null), corpo.Value)).ToList();
