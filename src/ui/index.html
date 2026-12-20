@@ -232,7 +232,13 @@
                         </div>
                         <label class="field ck-gadget"><span class="field-label">Gadget posé sur le rocher</span><select class="input" data-role="gadget"></select></label>
                         <label class="ck-check"><input type="checkbox" data-role="actives"> Compter les modules actifs (déclenchés pendant la charge)</label>
-                        <label class="ck-check ck-solo-opt" data-role="mole-solo-wrap" hidden><input type="checkbox" data-role="mole-solo"> MOLE en solo : je suis seul, une tête à la fois (le calcul conseille la meilleure tête)</label>
+                        <div class="ck-crew" data-role="mole-crew-wrap" hidden>
+                            <span class="field-label">Opérateurs dans les tourelles du MOLE</span>
+                            <div class="ck-mtabs ck-crew-tabs" role="group" aria-label="Nombre d'opérateurs" data-role="mole-crew">
+                                <button type="button" data-crew="1">1 · seul</button><button type="button" data-crew="2">2</button><button type="button" data-crew="3" class="is-on">3 · complet</button>
+                            </div>
+                            <small>Avec 1 ou 2 opérateurs, le calcul choisit les têtes à utiliser.</small>
+                        </div>
                     </article>
                     <article class="panel" data-role="lo-editor" hidden aria-labelledby="ck-edit-title">
                         <div class="panel-head"><h2 class="panel-title" id="ck-edit-title" data-role="lo-edit-title">Nouveau loadout</h2><span class="hint">enregistré sur votre compte</span></div>
@@ -387,7 +393,13 @@
                     <button type="button" data-cf="jeu" class="on">En jeu <i data-role="cf-jeu">0</i></button>
                     <button type="button" data-cf="tous">Tous <i data-role="cf-tous">0</i></button>
                 </div>
-                <button class="btn btn-ghost btn-small" type="button" data-action="corpo-pick">Choisir les cartes</button>
+                <div class="tel-bar-r">
+                    <div class="tabs" data-role="corpo-view" aria-label="Affichage">
+                        <button type="button" data-cv="normal" class="on">Normal</button>
+                        <button type="button" data-cv="compact">Réduit</button>
+                    </div>
+                    <button class="btn btn-ghost btn-small" type="button" data-action="corpo-pick" data-role="corpo-pick-btn">Choisir les cartes</button>
+                </div>
             </div>
             <article class="panel corpo-picker" data-role="corpo-picker" hidden>
                 <h2 class="panel-title">Cartes affichées pour chaque membre <span class="tag" data-role="cp-count"></span></h2>

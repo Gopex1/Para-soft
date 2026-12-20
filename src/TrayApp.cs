@@ -1433,7 +1433,7 @@ public sealed class TrayApp : ApplicationContext
             // Toutes les cartes de la télémétrie : chacun choisit lesquelles voir. Le solde seulement si le membre l'a accepté.
             ["share_balance"] = _settings.ShareBalance,
             ["cards"] = f == null ? null : TelemetryCards.Evaluate(f)
-                .Where(c => c.Value != null && (c.Def.Id != "solde" || _settings.ShareBalance))
+                .Where(c => c.Value != null && c.Def.Id != "corpo" && (c.Def.Id != "solde" || _settings.ShareBalance))
                 .GroupBy(c => c.Def.Id).Select(g => g.First())
                 .ToDictionary(c => c.Def.Id, c => (object)new Dictionary<string, object?>
                 {
@@ -1466,6 +1466,46 @@ public sealed class TrayApp : ApplicationContext
         }
         catch (Exception ex) { Diagnostic.Log("Corpo en direct : " + ex.Message); _presenceAt = DateTime.UtcNow; }
         finally { _presenceBusy = false; }
+    }
+
+    private List<CorpoMate> _corpoMates = new();
+    private DateTime _corpoOverlayNext = DateTime.MinValue;
+
+    /// <summary>Membres en jeu pour la carte « Corpo en direct » affichée par-dessus le jeu (sans soi-même).</summary>
+    private async Task LoadCorpoOverlayAsync()
+    {
+        try
+        {
+            using var doc = await SiteApi.GetAsync("member_presence?select=profile_id,online,in_game,updated_at,ship,location,system,locomotion,health,cards,profiles(pseudo)&online=eq.true&in_game=eq.true&limit=100");
+            var me = AuthService.Profile?.Id;
+            var list = new List<CorpoMate>();
+            foreach (var r in doc.RootElement.EnumerateArray())
+            {
+                string? Str(JsonElement e, string k) => e.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+                if (Str(r, "profile_id") == me) continue;
+                if (!DateTimeOffset.TryParse(Str(r, "updated_at"), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var at)
+                    || DateTimeOffset.UtcNow - at > TimeSpan.FromMinutes(2)) continue;
+                var name = r.TryGetProperty("profiles", out var pr) && pr.ValueKind == JsonValueKind.Object ? Str(pr, "pseudo") : null;
+                var ship = Str(r, "ship");
+                var loco = r.TryGetProperty("locomotion", out var lo) && lo.ValueKind == JsonValueKind.Number ? lo.GetInt32() : 0;
+                var what = !string.IsNullOrWhiteSpace(ship) ? ship! : loco switch { 1 => "À pied", 2 => "En EVA", 3 => "Assis", _ => "En jeu" };
+                var where = string.Join(", ", new[] { Str(r, "location"), Str(r, "system") }.Where(x => !string.IsNullOrWhiteSpace(x)).Distinct());
+                float? hp = r.TryGetProperty("health", out var h) && h.ValueKind == JsonValueKind.Number ? (float)h.GetDouble() : null;
+                Dictionary<string, int>? zones = null;
+                if (r.TryGetProperty("cards", out var cards) && cards.ValueKind == JsonValueKind.Object
+                    && cards.TryGetProperty("blessures", out var bl) && bl.ValueKind == JsonValueKind.Object)
+                {
+                    zones = new Dictionary<string, int>();
+                    if (bl.TryGetProperty("z", out var z) && z.ValueKind == JsonValueKind.Object)
+                        foreach (var zz in z.EnumerateObject()) if (zz.Value.ValueKind == JsonValueKind.Number) zones[zz.Name] = zz.Value.GetInt32();
+                }
+                list.Add(new CorpoMate(name ?? "Membre", what, where, hp, zones));
+            }
+            list.Sort((a, b) => string.Compare(a.Name, b.Name, StringComparison.CurrentCultureIgnoreCase));
+            _corpoMates = list;
+            TelemetryCards.CorpoValue = new CardValue(list.Count == 0 ? "Personne en jeu" : $"{list.Count} en jeu", list.Count > 0 ? 1 : 0, list.Count > 0 ? null : "w");
+        }
+        catch (Exception ex) { Diagnostic.Log("Corpo en direct (affichage en jeu) : " + ex.Message); }
     }
 
     private async Task LoadCorpoAsync()
@@ -1780,6 +1820,13 @@ public sealed class TrayApp : ApplicationContext
             try { System.Media.SystemSounds.Exclamation.Play(); } catch { /* pas de son */ }
         }
         var alert = _settings.TelemetryAlerts ? _alerts.Current : null;
+        // Carte « Corpo en direct » choisie pour l'affichage en jeu : membres relus toutes les 10 s
+        if (SelectedCards().Contains("corpo") && AuthService.SignedIn && DateTime.UtcNow >= _corpoOverlayNext)
+        {
+            _corpoOverlayNext = DateTime.UtcNow.AddSeconds(10);
+            _ = LoadCorpoOverlayAsync();
+        }
+        _telPanel.CorpoMates = _corpoMates;
         var game = GameScreen.GameWindow();
         var foreground = game != IntPtr.Zero && GetForegroundWindow() == game;
         if (_telPanel.Editing)

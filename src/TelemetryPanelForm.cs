@@ -7,8 +7,15 @@ namespace ParallaxSignature;
 /// Verrouillé : il laisse passer les clics, ne prend jamais le focus et n'apparaît pas dans nos captures.
 /// Mode placement : il couvre l'écran du jeu (assombri) et chaque carte se déplace à la souris.
 /// </summary>
+/// <summary>Un membre de la corpo en jeu, pour la carte « Corpo en direct » (zones : niveau de blessure 1 grave … 3 légère ; null = inconnu).</summary>
+public sealed record CorpoMate(string Name, string What, string Where, float? Health, Dictionary<string, int>? Zones);
+
 public sealed class TelemetryPanelForm : Form
 {
+    /// <summary>Membres affichés par la carte « Corpo en direct ».</summary>
+    public List<CorpoMate> CorpoMates { get; set; } = new();
+    private const int CorpoMax = 12;
+
     private const int WS_EX_TOPMOST = 0x8, WS_EX_TRANSPARENT = 0x20, WS_EX_TOOLWINDOW = 0x80, WS_EX_LAYERED = 0x80000, WS_EX_NOACTIVATE = 0x08000000;
     private const int GWL_EXSTYLE = -20;
     private static readonly IntPtr HWND_TOPMOST = new(-1);
@@ -90,6 +97,26 @@ public sealed class TelemetryPanelForm : Form
     private int Gap => (int)(6 * _scale);
     private const int Columns = 4;
 
+    private List<CorpoMate> MatesShown => CorpoMates.Count == 0 && Editing
+        ? new List<CorpoMate> { new("Joueur 1", "À pied", "Lorville, Stanton", 1f, new()), new("Joueur 2", "Argo MOLE", "Pyro", .42f, new() { ["leftArm"] = 2 }), new("Joueur 3", "Drake Cutlass", "Nyx", .9f, null) }
+        : CorpoMates;
+    private int TileW => (int)(100 * _scale);
+    private int TileH => (int)(132 * _scale);
+    private int CorpoPad => (int)(8 * _scale);
+    private int CorpoHead => (int)(22 * _scale);
+
+    /// <summary>Taille d'une carte : la carte « Corpo en direct » grandit avec le nombre de membres.</summary>
+    private Size SizeOf(string id)
+    {
+        if (id != "corpo") return new Size(CellW, CellH);
+        var n = Math.Min(MatesShown.Count, CorpoMax);
+        var cols = Math.Clamp(n, 1, 4);
+        var rows = Math.Max(1, (n + cols - 1) / cols);
+        var extra = MatesShown.Count > CorpoMax ? (int)(16 * _scale) : 0;
+        if (n == 0) return new Size((int)(220 * _scale), CorpoHead + CorpoPad * 2 + (int)(18 * _scale));
+        return new Size(CorpoPad * 2 + cols * TileW + (cols - 1) * Gap, CorpoHead + CorpoPad + rows * TileH + (rows - 1) * Gap + CorpoPad + extra);
+    }
+
     /* ---------------------------------------------------------- placement */
     /// <summary>Déverrouille les cartes : elles se déplacent à la souris jusqu'à « Valider ».</summary>
     public void BeginPlacement(Dictionary<string, PointF> positions)
@@ -165,16 +192,24 @@ public sealed class TelemetryPanelForm : Form
         var right = corner.EndsWith("droite", StringComparison.Ordinal);
         var top = corner.StartsWith("haut", StringComparison.Ordinal);
         var free = _cards.Where(c => _positions.ContainsKey(c.Def.Id)).ToList();
-        var grid = _cards.Where(c => !_positions.ContainsKey(c.Def.Id)).ToList();
+        var grid = _cards.Where(c => !_positions.ContainsKey(c.Def.Id) && c.Def.Id != "corpo").ToList();
 
         foreach (var (def, _) in free)
         {
             var p = _positions[def.Id];
+            var sz = SizeOf(def.Id);
             var x = _screen.X + (int)(p.X * _screen.Width);
             var y = _screen.Y + (int)(p.Y * _screen.Height);
-            x = Math.Clamp(x, _screen.Left, _screen.Right - CellW);
-            y = Math.Clamp(y, _screen.Top, _screen.Bottom - CellH);
-            _rects[def.Id] = new Rectangle(x, y, CellW, CellH);
+            x = Math.Clamp(x, _screen.Left, Math.Max(_screen.Left, _screen.Right - sz.Width));
+            y = Math.Clamp(y, _screen.Top, Math.Max(_screen.Top, _screen.Bottom - sz.Height));
+            _rects[def.Id] = new Rectangle(new Point(x, y), sz);
+        }
+        // Corpo en direct pas encore placée : en haut, du côté opposé aux autres cartes
+        if (_cards.Any(c => c.Def.Id == "corpo") && !_positions.ContainsKey("corpo"))
+        {
+            var sz = SizeOf("corpo");
+            var cx = right ? _screen.Left + margin : _screen.Right - sz.Width - margin;
+            _rects["corpo"] = new Rectangle(new Point(cx, _screen.Top + 120), sz);
         }
 
         var cols = Math.Min(Columns, Math.Max(1, grid.Count));
@@ -243,10 +278,11 @@ public sealed class TelemetryPanelForm : Form
         // Aimantation tous les 8 px pour aligner facilement
         var x = (e.X - _dragOffset.X + Bounds.X - _screen.X) / 8 * 8;
         var y = (e.Y - _dragOffset.Y + Bounds.Y - _screen.Y) / 8 * 8;
-        x = Math.Clamp(x, 0, Math.Max(0, _screen.Width - CellW));
-        y = Math.Clamp(y, 0, Math.Max(0, _screen.Height - CellH));
+        var dsz = SizeOf(_drag);
+        x = Math.Clamp(x, 0, Math.Max(0, _screen.Width - dsz.Width));
+        y = Math.Clamp(y, 0, Math.Max(0, _screen.Height - dsz.Height));
         _positions[_drag] = new PointF((float)x / _screen.Width, (float)y / _screen.Height);
-        _rects[_drag] = new Rectangle(_screen.X + x, _screen.Y + y, CellW, CellH);
+        _rects[_drag] = new Rectangle(new Point(_screen.X + x, _screen.Y + y), dsz);
         Invalidate();
     }
 
@@ -275,7 +311,8 @@ public sealed class TelemetryPanelForm : Form
                 using var bg = new SolidBrush(Color.FromArgb(20, 24, 30));
                 g.FillRectangle(bg, lr);
             }
-            DrawCard(g, lr, def, val);
+            if (def.Id == "corpo") DrawCorpo(g, lr);
+            else DrawCard(g, lr, def, val);
             if (Editing)
             {
                 using var pen = new Pen(def.Id == _drag ? Color.FromArgb(229, 9, 20) : Color.FromArgb(150, 229, 9, 20), def.Id == _drag ? 2f : 1f)
@@ -358,6 +395,121 @@ public sealed class TelemetryPanelForm : Form
             g.DrawString(def.Label.ToUpperInvariant(), labelFont, muted, new RectangleF(tx, r.Y + 7 * _scale, r.Right - tx - 4, 13 * _scale), nowrap);
             g.DrawString(v.Text, valueFont, white, new RectangleF(tx, r.Y + 20 * _scale, r.Right - tx - 4, 20 * _scale), nowrap);
         }
+    }
+
+    /* ---------------------------------------------- carte Corpo en direct */
+    // Bonhomme des blessures (même tracé que la page du programme), repère 120 × 268
+    private static readonly (string Zone, string D)[] Figure =
+    {
+        ("head", "M56.8 1 52.6 1.8 47.4 3.8 43.2 6.6 39.4 10.2 37.2 13.2 35.2 17 33.8 22 33.4 27.6 33.8 31.2 35.4 36.8 38 41.6 42.4 46.6 47.2 50 52.6 52.2 56.8 53 62 53 66 52.2 71 50.2 75.2 47.4 78.8 43.8 81.4 40 83.8 34.4 84.8 29.2 84.8 24.4 84 19.8 81.8 14.2 79.2 10.4 75.2 6.4 71.6 4 67 2 62.2 1Z"),
+        ("torso", "M31.6 59.6 28.4 62 26.8 63.8 25.2 66.8 24.6 69.6 24.6 151 25.4 153.4 27.8 155.4 29.8 156 88.4 156 91.2 155 93 153 93.6 151.2 93.6 69.8 93.2 67.4 92.2 65 90.8 63 87 59.8 83 57.8 77.2 56.4 71.4 56.4 71.2 56.2 69.6 56.4 66.6 56.4 66.4 56.2 41.2 56.4 37.2 57.2 34.8 58Z"),
+        ("leftArm", "M97 65.2 96.2 65.6 96 66 96.8 69.6 96.8 142.6 97.4 145 98.4 147 100.8 149.6 103 150.8 104.8 151.4 107 151.6 109.8 151 112.4 149.6 114 148 114.8 146.6 116 143.2 116.2 141.6 116.2 99.4 116 99.2 115.8 93.6 115.2 89.2 114 83.8 112.6 80 110.4 75.6 107.4 71.6 103.8 68.2 99.8 65.8Z"),
+        ("rightArm", "M21.2 65 19 65.2 14.8 67.6 10.2 71.8 8.2 74.4 6.4 77.2 4.6 81.2 2.8 87.2 1.8 94.8 1.8 98 1.6 98.2 1.6 141.4 1.8 143 2.4 145.2 4 148 6.4 150.2 9.8 151.4 13.2 151.4 17 149.8 20 146.4 21 144 21.4 141.8 21.4 68.2 22 65.8Z"),
+        ("leftLeg", "M63.8 159.2 62.6 160 62.2 161 62.2 260.6 62.4 261.4 64 264.2 66.4 265.6 67.8 266 71.2 266 71.4 266.2 72.2 266 90 266 90.2 266.2 95 266 97.6 265 99.2 263.4 100.2 261.6 100.4 258.4 100 256.8 98 253.2 95.2 250.4 92.2 248.2 91 246.8 91 160.8 90.6 160 89.4 159.2Z"),
+        ("rightLeg", "M29 159.2 28.2 159.6 27.4 160.8 27.4 246.8 26.8 247.6 22.2 251.2 20 253.6 18 257.6 17.8 260.8 18.2 262.2 19 263.6 20.6 265 23 266 26 266 26.2 266.2 27.8 266 51 266 53.6 265 55.2 263.6 56.2 261.8 56.6 259.8 56.6 255 56.4 254.8 56.4 251.2 56.6 251 56.4 249.6 56.6 247.8 56.6 243.4 56.4 243.2 56.4 237.4 56.6 237.2 56.6 234.6 56.4 234.4 56.6 234.2 56.6 230.2 56.4 230 56.4 226 56.6 225.8 56.6 223.8 56.4 223.6 56.6 222.6 56.6 217.6 56.4 217.4 56.4 212.8 56.6 212.6 56.6 200.8 56.4 200.6 56.4 198.4 56.6 198.2 56.6 188 56.4 187.8 56.6 163 56.4 162.8 56.4 160.6 55.6 159.6 54.8 159.2Z")
+    };
+    private static readonly Dictionary<string, PointF[]> FigurePoints = Figure.ToDictionary(f => f.Zone, f =>
+    {
+        var n = f.D.Trim('M', 'Z').Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(v => float.Parse(v, System.Globalization.CultureInfo.InvariantCulture)).ToArray();
+        return Enumerable.Range(0, n.Length / 2).Select(i => new PointF(n[2 * i], n[2 * i + 1])).ToArray();
+    });
+    // Dégradé haut, bas et contour : sain, puis T3 légère, T2 moyenne, T1 grave
+    private static readonly Dictionary<int, (Color Top, Color Bottom, Color Line)> FigureFill = new()
+    {
+        [0] = (Color.FromArgb(0x6C, 0xF5, 0x1E), Color.FromArgb(0x1F, 0xA3, 0x00), Color.FromArgb(0x8B, 0xFF, 0x3C)),
+        [3] = (Color.FromArgb(0xFF, 0xD3, 0xA1), Color.FromArgb(0xFB, 0x92, 0x3C), Color.FromArgb(0xFF, 0xE2, 0xBF)),
+        [2] = (Color.FromArgb(0xFF, 0x9A, 0x3D), Color.FromArgb(0xC2, 0x41, 0x0C), Color.FromArgb(0xFF, 0xB3, 0x6B)),
+        [1] = (Color.FromArgb(0xFF, 0x5A, 0x5F), Color.FromArgb(0xB0, 0x06, 0x0F), Color.FromArgb(0xFF, 0x8A, 0x8E))
+    };
+    private static readonly Color Unknown = Color.FromArgb(70, 74, 80);
+
+    private void DrawFigure(Graphics g, RectangleF box, Dictionary<string, int>? zones)
+    {
+        var k = Math.Min(box.Width / 124f, box.Height / 272f);
+        var ox = box.X + (box.Width - 120 * k) / 2;
+        var oy = box.Y + (box.Height - 268 * k) / 2;
+        foreach (var (zone, _) in Figure)
+        {
+            var pts = FigurePoints[zone].Select(p => new PointF(ox + p.X * k, oy + p.Y * k)).ToArray();
+            var tier = zones != null && zones.TryGetValue(zone, out var t) && FigureFill.ContainsKey(t) ? t : 0;
+            var (top, bottom, line) = FigureFill[tier];
+            if (zones == null) { top = Unknown; bottom = Color.FromArgb(48, 52, 58); line = Color.FromArgb(96, 100, 108); }
+            var bounds = new RectangleF(ox, oy, 120 * k, 268 * k);
+            using var brush = new System.Drawing.Drawing2D.LinearGradientBrush(bounds, top, bottom, 80f);
+            using var pen = new Pen(line, Math.Max(1f, 2.2f * k));
+            g.FillPolygon(brush, pts);
+            g.DrawPolygon(pen, pts);
+        }
+    }
+
+    private static Color HpColor(float? hp) => hp is not float v ? Color.FromArgb(160, 166, 175)
+        : v <= 0.001f ? Color.FromArgb(229, 9, 20) : v < 0.2f ? Color.FromArgb(249, 115, 22) : v < 0.5f ? Color.FromArgb(245, 165, 36) : Color.FromArgb(74, 222, 128);
+
+    private void DrawCorpo(Graphics g, Rectangle r)
+    {
+        var s = _scale;
+        using (var bg = new SolidBrush(Color.FromArgb(14, 17, 22)))
+        using (var border = new Pen(Color.FromArgb(48, 54, 62)))
+        using (var path = Rounded(r, (int)(8 * s)))
+        {
+            g.FillPath(bg, path);
+            g.DrawPath(border, path);
+        }
+        var mates = MatesShown;
+        using var white = new SolidBrush(Color.FromArgb(242, 243, 245));
+        using var muted = new SolidBrush(Color.FromArgb(160, 166, 175));
+        using var dim = new SolidBrush(Color.FromArgb(120, 126, 135));
+        using var labelFont = new Font(_label.FontFamily, _label.Size * s, _label.Style);
+        using var nameFont = new Font("Segoe UI Semibold", 8.5f * s, FontStyle.Bold);
+        using var smallFont = new Font("Segoe UI", 7f * s);
+        using var tinyFont = new Font("Segoe UI", 6.5f * s);
+        using var hpFont = new Font("Segoe UI Semibold", 7.5f * s, FontStyle.Bold);
+        var nowrap = new StringFormat { Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap };
+        var center = new StringFormat(nowrap) { Alignment = StringAlignment.Center };
+        // En-tête
+        using (var accent = new SolidBrush(Color.FromArgb(229, 9, 20))) g.FillRectangle(accent, r.X + CorpoPad, r.Y + 9 * s, 3 * s, 10 * s);
+        g.DrawString($"CORPO EN DIRECT · {CorpoMates.Count} EN JEU", labelFont, muted, new RectangleF(r.X + CorpoPad + 8 * s, r.Y + 7 * s, r.Width - CorpoPad * 2, 14 * s), nowrap);
+        if (mates.Count == 0)
+        {
+            g.DrawString("Personne d'autre n'est en jeu.", smallFont, dim, new RectangleF(r.X + CorpoPad, r.Y + CorpoHead + 2 * s, r.Width - CorpoPad * 2, 16 * s), nowrap);
+            return;
+        }
+        var cols = Math.Clamp(Math.Min(mates.Count, CorpoMax), 1, 4);
+        for (var i = 0; i < Math.Min(mates.Count, CorpoMax); i++)
+        {
+            var m = mates[i];
+            var t = new Rectangle(r.X + CorpoPad + (i % cols) * (TileW + Gap), r.Y + CorpoHead + (i / cols) * (TileH + Gap), TileW, TileH);
+            var hp = m.Health;
+            var dead = hp is float v0 && v0 <= 0.001f;
+            var tint = hp is not float hv ? Color.FromArgb(22, 26, 32) : dead ? Color.FromArgb(80, 12, 16) : hv < 0.2f ? Color.FromArgb(74, 32, 12) : hv < 0.5f ? Color.FromArgb(62, 46, 14) : Color.FromArgb(22, 26, 32);
+            var edge = hp is not float he || he >= 0.5f ? Color.FromArgb(48, 54, 62) : HpColor(hp);
+            using (var tb = new SolidBrush(tint))
+            using (var tp = new Pen(edge))
+            using (var path = Rounded(t, (int)(6 * s)))
+            {
+                g.FillPath(tb, path);
+                g.DrawPath(tp, path);
+            }
+            var y = t.Y + 5 * s;
+            g.DrawString(m.Name, nameFont, white, new RectangleF(t.X + 3, y, t.Width - 6, 15 * s), center); y += 15 * s;
+            g.DrawString(m.What, smallFont, muted, new RectangleF(t.X + 3, y, t.Width - 6, 12 * s), center); y += 12 * s;
+            if (!string.IsNullOrEmpty(m.Where)) g.DrawString(m.Where, tinyFont, dim, new RectangleF(t.X + 3, y, t.Width - 6, 11 * s), center);
+            y += 13 * s;
+            var figH = t.Bottom - y - 26 * s;
+            DrawFigure(g, new RectangleF(t.X, y, t.Width, figH), m.Zones);
+            // Points de vie
+            var by = t.Bottom - 22 * s;
+            var bar = new RectangleF(t.X + 8 * s, by, t.Width - 16 * s, 4 * s);
+            using (var track = new SolidBrush(Color.FromArgb(40, 44, 50))) g.FillRectangle(track, bar);
+            var col = HpColor(hp);
+            if (hp is float hpv && hpv > 0.005f)
+                using (var fill = new SolidBrush(col)) g.FillRectangle(fill, bar.X, bar.Y, bar.Width * Math.Clamp(hpv, 0, 1), bar.Height);
+            using var hpBrush = new SolidBrush(col);
+            g.DrawString(hp is float hv2 ? (dead ? "Mort" : $"{Math.Round(hv2 * 100)} PV") : "—", hpFont, hpBrush, new RectangleF(t.X, by + 5 * s, t.Width, 13 * s), center);
+        }
+        if (mates.Count > CorpoMax)
+            g.DrawString($"+ {mates.Count - CorpoMax} autre{(mates.Count - CorpoMax > 1 ? "s" : "")} (page Corpo en direct)", tinyFont, dim,
+                new RectangleF(r.X + CorpoPad, r.Bottom - CorpoPad - 13 * s, r.Width - CorpoPad * 2, 13 * s), nowrap);
     }
 
     private static void DrawRing(Graphics g, Rectangle r, float? ratio, Color color, float start, float span, float width)

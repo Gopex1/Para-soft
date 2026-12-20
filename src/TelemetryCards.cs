@@ -39,6 +39,7 @@ public static partial class TelemetryCards
         ["pin"] = "M12 21C12 21 6 15 6 10A6 6 0 0 1 18 10C18 15 12 21 12 21ZM12 10h.01",
         ["planet"] = "M12 3A9 9 0 1 0 12 21A9 9 0 1 0 12 3ZM3 12h18",
         ["law"] = "M12 3l8 4v5C20 17 16 20 12 21C8 20 4 17 4 12V7Z",
+        ["team"] = "M9 8a3 3 0 1 0 6 0a3 3 0 1 0 -6 0M3 20C4 16 8 14 12 14S20 16 21 20M3.5 11a2 2 0 1 0 4 0a2 2 0 1 0 -4 0M16.5 11a2 2 0 1 0 4 0a2 2 0 1 0 -4 0",
         ["wallet"] = "M4 7h14a2 2 0 0 1 2 2v9a2 2 0 0 1 -2 2H4ZM4 7l11 -3v3M16 13h2",
         ["ship"] = "M12 3l3 7l6 3l-6 2l-3 6l-3 -6l-6 -2l6 -3Z",
         ["shield"] = "M12 3l8 3v6C20 17 16 20 12 21C8 20 4 17 4 12V6Z",
@@ -67,7 +68,7 @@ public static partial class TelemetryCards
 
     public static readonly (string Id, string Label)[] Categories =
     {
-        ("perso", "Personnage"), ("vaisseau", "Vaisseau"), ("systemes", "Systèmes"), ("armes", "Armes")
+        ("perso", "Personnage"), ("vaisseau", "Vaisseau"), ("systemes", "Systèmes"), ("armes", "Armes"), ("corpo", "Corpo")
     };
 
     /* ------------------------------------------------------------ formats */
@@ -130,6 +131,9 @@ public static partial class TelemetryCards
     /* ------------------------------------------------------------ cartes */
     public static readonly CardDef[] All = Build();
 
+    /// <summary>Valeur de la carte « Corpo en direct » (nombre de membres en jeu), tenue à jour par le programme.</summary>
+    public static CardValue? CorpoValue;
+
     private static CardDef[] Build()
     {
         var l = new List<CardDef>();
@@ -155,6 +159,8 @@ public static partial class TelemetryCards
             f => f.OperatorMode is int op && OperatorModes.TryGetValue(op, out var m) ? new CardValue(m, 1) : null);
         C("crimestat", "perso", "État", "CrimeStat", "law", "g",
             f => new CardValue(N(f.CrimeStat), R(f.CrimeStat / 5f), f.CrimeStat > 0 ? "r" : null));
+        // Vignettes des membres de la corpo en jeu (dessinées à part : pseudo, vaisseau ou à pied, zone, bonhomme, points de vie)
+        C("corpo", "corpo", "Corpo en direct", "Corpo en direct", "team", "g", _ => CorpoValue);
         C("solde", "perso", "État", "Solde", "wallet", "g", f => f.Balance is long b ? new CardValue($"{N(b)} aUEC", 1) : null);
 
         C("lieu", "perso", "Lieu", "Lieu", "pin", "w", f => f.Place is string p ? new CardValue(p) : null);

@@ -774,6 +774,9 @@
     /* ---------------- corpo en direct ---------------- */
     let corpo = null;
     let corpoFilter = 'jeu';
+    // Affichage « Réduit » : une vignette par joueur (pseudo, vaisseau ou à pied, zone, bonhomme, points de vie)
+    let corpoView = 'normal';
+    try { corpoView = localStorage.getItem('parallax-corpo-view') === 'compact' ? 'compact' : 'normal'; } catch { /* stockage indisponible */ }
     const fresh = (r, now) => now - new Date(r.updated_at).getTime() < 120000;
     /* ---------------- blessures : bonhomme vu de face (sa droite à gauche de l'image) ---------------- */
     const INJ_ZONES = [['head', 'Tête'], ['torso', 'Torse'], ['rightArm', 'Bras droit'], ['leftArm', 'Bras gauche'], ['rightLeg', 'Jambe droite'], ['leftLeg', 'Jambe gauche']];
@@ -855,6 +858,11 @@
         $$('[data-cf]').forEach((b) => b.classList.toggle('on', b.dataset.cf === corpoFilter));
         const order = { 'En jeu': 0, Menus: 1, 'En ligne': 2, 'Hors ligne': 3 };
         const list = (corpoFilter === 'jeu' ? playing : rows).sort((a, b) => order[a.st[0]] - order[b.st[0]] || (a.profiles?.pseudo || '').localeCompare(b.profiles?.pseudo || '', 'fr'));
+        const compact = corpoView === 'compact';
+        $$('[data-cv]').forEach((b) => b.classList.toggle('on', b.dataset.cv === corpoView));
+        $('[data-role="corpo-list"]').classList.toggle('compact', compact);
+        $('[data-role="corpo-pick-btn"]').hidden = compact;
+        if (compact) { $('[data-role="corpo-list"]').innerHTML = list.length ? list.map((r) => compactMate(r, now)).join('') : `<p class="hint">${corpoFilter === 'jeu' ? 'Personne n’est en jeu en ce moment.' : 'Aucun membre ne partage son état pour l’instant.'}</p>`; return; }
         $('[data-role="corpo-list"]').innerHTML = list.length ? list.map((r) => {
             const name = r.profiles?.pseudo || 'Membre';
             const av = r.profiles?.avatar_url ? `<img class="av" src="${esc(r.profiles.avatar_url)}" alt="">` : `<span class="av">${esc(name[0] || '?')}</span>`;
@@ -886,7 +894,39 @@
             </div>${fig}</article>`;
         }).join('') : `<p class="hint">${corpoFilter === 'jeu' ? 'Personne n’est en jeu en ce moment.' : 'Aucun membre ne partage son état pour l’instant.'}</p>`;
     }
+    function compactMate(r, now) {
+        const name = r.profiles?.pseudo || 'Membre';
+        const live = r.st[0] === 'En jeu';
+        const what = !live ? (r.st[0] === 'Hors ligne' ? `Vu ${ago(r.updated_at, now)}` : r.st[0] === 'Menus' ? 'Dans les menus' : 'Programme lancé')
+            : r.ship ? r.ship : ({ 1: 'À pied', 2: 'En EVA', 3: 'Assis' }[r.locomotion] || 'En jeu');
+        const where = live ? [r.location, r.system].filter(Boolean).filter((x, i, a) => a.indexOf(x) === i).join(', ') : '';
+        const hp = live ? r.health : null;
+        const dead = hp != null && hp <= 0.001;
+        const hpCls = hp == null ? '' : dead ? 'hp-dead' : hp < 0.2 ? 'hp-crit' : hp < 0.5 ? 'hp-low' : '';
+        const bz = live && r.cards?.blessures ? (r.cards.blessures.z || {}) : null;
+        const fig = live ? `<div class="cm-fig${bz ? '' : ' unk'}" title="${bz ? 'Blessures' : 'Blessures non partagées'}">${injuryFig(bz || {}, 44)}</div>` : '';
+        const hurt = bz ? INJ_ZONES.filter(([k]) => bz[k]).map(([k]) => bz[k]) : [];
+        const worst = hurt.length ? Math.min(...hurt) : 0;
+        const hpCol = hp == null ? '' : dead ? '#E50914' : hp < 0.2 ? '#F97316' : hp < 0.5 ? '#F5A524' : '#4ADE80';
+        const bar = hp == null ? '' : `<div class="cm-hp"><span class="cm-bar"><i style="width:${Math.max(0, Math.min(100, hp * 100))}%;background:${hpCol}"></i></span><b style="color:${hpCol}">${dead ? 'Mort' : `${Math.round(hp * 100)} PV`}</b></div>`;
+        return `<article class="cmate ${r.st[0] === 'Hors ligne' ? 'off' : ''} ${hpCls}" title="${esc(name)}">
+            <strong class="cm-name">${esc(name)}</strong>
+            <span class="cm-what">${esc(what)}</span>
+            ${where ? `<span class="cm-where">${esc(where)}</span>` : ''}
+            ${fig}
+            ${!live ? '' : worst ? `<span class="cm-inj" style="color:${INJ_COL[worst]}">T${worst} · ${hurt.length} zone${hurt.length > 1 ? 's' : ''}</span>` : `<span class="cm-inj ${bz ? 'inj-ok' : 'muted'}">${bz ? 'Aucune blessure' : 'Blessures ?'}</span>`}
+            ${bar}
+        </article>`;
+    }
     document.addEventListener('click', (e) => {
+        const v = e.target.closest('[data-cv]');
+        if (v) {
+            corpoView = v.dataset.cv;
+            try { localStorage.setItem('parallax-corpo-view', corpoView); } catch { /* stockage indisponible */ }
+            if (corpoView === 'compact') $('[data-role="corpo-picker"]').hidden = true;
+            renderCorpo();
+            return;
+        }
         const b = e.target.closest('[data-cf]');
         if (b) { corpoFilter = b.dataset.cf; renderCorpo(); return; }
         const tab = e.target.closest('[data-cptab]');
@@ -913,7 +953,7 @@
         const t = state.telemetry;
         const chosen = state.settings.corpoCards || ['sante', 'coque', 'saut'];
         $('[data-role="cp-count"]').textContent = `${chosen.length} / 12`;
-        $('[data-role="cp-tabs"]').innerHTML = (t.categories || []).map((c) =>
+        $('[data-role="cp-tabs"]').innerHTML = (t.categories || []).filter((c) => c.id !== 'corpo').map((c) =>
             `<button type="button" class="${c.id === cpTab ? 'on' : ''}" data-cptab="${c.id}">${esc(c.label)}</button>`).join('');
         // Exemple de valeur : la mienne si je suis en jeu
         const mine = new Map((lastTel?.cards || []).map((c) => [c.id, c]));
