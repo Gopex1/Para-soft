@@ -381,6 +381,9 @@ public sealed class TrayApp : ApplicationContext
             case "gearLoad":
                 _ = LoadGearAsync();
                 break;
+            case "cassableApi":
+                _ = CassableApiAsync(m);
+                break;
             case "setShareStats":
                 _settings.ShareStats = m.TryGetProperty("on", out var share) && share.GetBoolean();
                 _settings.Save();
@@ -1219,6 +1222,47 @@ public sealed class TrayApp : ApplicationContext
         catch (Exception ex)
         {
             Toast("Équipement de minage indisponible : " + ex.Message, "error");
+        }
+    }
+
+    /// <summary>Page « Cassable ? » : lire, enregistrer et supprimer ses loadouts de minage (base du site).</summary>
+    private async Task CassableApiAsync(JsonElement m)
+    {
+        var id = m.TryGetProperty("id", out var i) && i.TryGetInt32(out var n) ? n : 0;
+        var op = m.TryGetProperty("op", out var o) ? o.GetString() : null;
+        var args = m.TryGetProperty("args", out var a) ? a.Clone() : default; // le message est libéré après le premier await
+        try
+        {
+            if (!AuthService.SignedIn || AuthService.Profile == null) throw new SiteException("connectez-vous au site");
+            object? data = null;
+            switch (op)
+            {
+                case "list":
+                    using (var doc = await SiteApi.GetAsync($"mining_loadouts?select=*&profile_id=eq.{AuthService.Profile.Id}&order=created_at"))
+                        data = doc.RootElement.Clone();
+                    break;
+                case "save":
+                    using (var doc = await SiteApi.RpcAsync("mining_loadout_save", new
+                    {
+                        p_id = args.TryGetProperty("id", out var lid) && lid.ValueKind == JsonValueKind.String ? lid.GetString() : null,
+                        p_name = args.GetProperty("name").GetString(),
+                        p_ship = args.GetProperty("ship").GetString(),
+                        p_heads = args.GetProperty("heads"),
+                        p_default = args.TryGetProperty("isDefault", out var d) && d.ValueKind == JsonValueKind.True
+                    }))
+                        data = doc.RootElement.Clone();
+                    break;
+                case "delete":
+                    using (await SiteApi.RpcAsync("mining_loadout_delete", new { p_id = args.GetProperty("id").GetString() })) { }
+                    break;
+                default:
+                    throw new SiteException("action inconnue");
+            }
+            _window.Post("cassableApi", new { id, ok = true, data });
+        }
+        catch (Exception ex)
+        {
+            _window.Post("cassableApi", new { id, ok = false, error = ex.Message });
         }
     }
 
