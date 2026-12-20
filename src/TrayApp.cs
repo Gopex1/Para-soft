@@ -378,6 +378,9 @@ public sealed class TrayApp : ApplicationContext
             case "statsLoad":
                 _ = LoadStatsAsync();
                 break;
+            case "gearLoad":
+                _ = LoadGearAsync();
+                break;
             case "setShareStats":
                 _settings.ShareStats = m.TryGetProperty("on", out var share) && share.GetBoolean();
                 _settings.Save();
@@ -1196,6 +1199,27 @@ public sealed class TrayApp : ApplicationContext
         if (_settings.ShareStats != true || !AuthService.SignedIn) return;
         try { await _stats.FlushAsync(); }
         catch { /* hors ligne : nouvel essai dans 5 minutes */ }
+    }
+
+    /// <summary>Page « Cassable ? » : têtes, modules et gadgets de minage (base du site) et signatures des minerais.</summary>
+    private async Task LoadGearAsync()
+    {
+        if (!AuthService.SignedIn)
+        {
+            Toast("Connectez-vous au site pour charger l'équipement de minage.", "error");
+            return;
+        }
+        try
+        {
+            using var gear = await SiteApi.GetAsync("sc_mining_gear?select=*");
+            var sigs = SignatureData.Current.Where(o => o.Type == "ship")
+                .Select(o => new { resource_name = o.Name, signature = o.Signature }).ToList();
+            _window.Post("gear", new { gear = gear.RootElement.Clone(), sigs });
+        }
+        catch (Exception ex)
+        {
+            Toast("Équipement de minage indisponible : " + ex.Message, "error");
+        }
     }
 
     private async Task LoadStatsAsync()
