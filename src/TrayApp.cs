@@ -950,7 +950,8 @@ public sealed class TrayApp : ApplicationContext
             var rect = zone.Zone.ToScreen(screen);
             // Image inchangée depuis la dernière lecture (moins de 10 s) : rien à refaire
             var skip = DateTime.UtcNow - _valueLastOcr < TimeSpan.FromSeconds(10) ? _valueHash : 0;
-            var (texts, hash) = await Reader.ReadPanelAsync(rect, quick: true, skip);
+            // Lecture complète (5 images) même en automatique : un caillou sur fond clair est souvent mal lu en lecture rapide
+            var (texts, hash) = await Reader.ReadPanelAsync(rect, quick: false, skip, saveDiagnostic: false);
             if (texts == null) { _valuePanel.KeepAlive(); return; }   // image inchangée : le caillou est toujours là
             _valueHash = hash;
             _valueLastOcr = DateTime.UtcNow;
@@ -962,6 +963,10 @@ public sealed class TrayApp : ApplicationContext
             }
             var reading = RockParser.Parse(texts, SignatureData.Current.Select(o => o.Name));
             if (reading != null) PostRock(reading);
+            // Mode diagnostic : lecture incomplète (total loin de 100 %) notée avec le texte lu, pour corriger la lecture
+            if (Diagnostic.Enabled && (reading == null || reading.Materials.Sum(x => x.Percent) < 98))
+                Diagnostic.Log($"Lecture auto RESULTS incomplète → {(reading == null ? "rien" : string.Join(", ", reading.Materials.Select(x => $"{x.Name} {x.Percent:0.##}%")))} · texte : "
+                    + string.Join(" | ", texts.Select(t => t.Replace('\n', ' / '))));
             if (reading == null || reading.Scu is null)
             {
                 // Panneau toujours à l'écran mais mal lu cette fois (scintillement, « LOCK · TARG · AUTO » par-dessus…) :

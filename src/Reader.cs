@@ -62,14 +62,14 @@ public static partial class Reader
     /// Lit le texte d'un panneau (ex. RESULTS du scanner de minage). quick = 2 lectures (lecture auto),
     /// sinon 4 (touche). Renvoie aussi une empreinte de l'image pour ne pas relire un panneau inchangé.
     /// </summary>
-    public static async Task<(List<string>? Texts, long Hash)> ReadPanelAsync(Rectangle zone, bool quick, long skipIfHash = 0)
+    public static async Task<(List<string>? Texts, long Hash)> ReadPanelAsync(Rectangle zone, bool quick, long skipIfHash = 0, bool saveDiagnostic = true)
     {
         var engine = Engine ?? throw new InvalidOperationException(
             "Le lecteur de texte de Windows n’est pas disponible. Ajoutez la langue « English (United States) » dans Paramètres Windows > Heure et langue.");
         using var shot = Capture(zone);
         var hash = Fingerprint(shot);
         if (skipIfHash != 0 && hash == skipIfHash) return (null, hash);   // image inchangée : pas de lecture
-        if (!quick) Diagnostic.Save(shot);
+        if (!quick && saveDiagnostic) Diagnostic.Save(shot);
         var max = (int)OcrEngine.MaxImageDimension;
         var factor = Math.Min(3.0, (max - 16) / (double)Math.Max(shot.Width, shot.Height));
         using var big = Upscale(shot, factor);
@@ -83,6 +83,8 @@ public static partial class Reader
             using (var bin = Binarize(lum, big.Width, big.Height, 120)) texts.Add(await RecognizeLinesAsync(engine, bin, rows: true));
             var white = Measure(big, Feature.White);
             using (var w = Gray(white, big.Width, big.Height, invert: true)) texts.Add(await RecognizeLinesAsync(engine, w, rows: true));
+            // Texte seul (fond clair ou soleil derrière le panneau) : on ne garde que les pixels très lumineux
+            using (var hi = Binarize(lum, big.Width, big.Height, 200)) texts.Add(await RecognizeLinesAsync(engine, hi, rows: true));
         }
         return (texts, hash);
     }
