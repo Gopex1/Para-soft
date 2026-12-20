@@ -64,6 +64,8 @@ public sealed class Settings
     public string OverlayPosition { get; set; } = "top";  // top | middle | bottom
     public int OverlaySeconds { get; set; } = 7;
     public bool RefineryAlerts { get; set; } = true;
+    /// <summary>Raffinages perso (page « Mes raffinages » du site) déjà signalés.</summary>
+    public List<string> NotifiedPersonalRefineries { get; set; } = new();
     public string? GameLogPath { get; set; }
     public bool Diagnostic { get; set; }
     public bool StartMinimized { get; set; }

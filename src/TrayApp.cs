@@ -155,6 +155,7 @@ public sealed class TrayApp : ApplicationContext
                 if (_log.Watching) { _nextBackupSync = DateTime.MinValue; PushState(); }
             }
             _ = SessionTickAsync();
+            if (++_personalTick % 2 == 1) _ = PersonalRefineriesTickAsync();
         };
         _sessionTimer.Start();
         _presenceTimer.Tick += (_, _) => _ = PresenceTickAsync(false);
@@ -1190,6 +1191,61 @@ public sealed class TrayApp : ApplicationContext
     }
 
     /// <summary>Le jeu annonce la fin d'un raffinage : on retrouve la sortie concernée.</summary>
+    private int _personalTick;
+    private bool _personalBusy;
+
+    /// <summary>
+    /// Raffinages perso (page « Mes raffinages » du site) : prévient quand l'heure de fin est passée,
+    /// même si le site est fermé. Chaque raffinage n'est signalé qu'une fois.
+    /// </summary>
+    private async Task PersonalRefineriesTickAsync()
+    {
+        if (_personalBusy || !AuthService.SignedIn || AuthService.Profile == null) return;
+        _personalBusy = true;
+        try
+        {
+            var now = DateTime.UtcNow;
+            var since = now.AddHours(-12).ToString("yyyy-MM-ddTHH:mm:ssZ");
+            var until = now.ToString("yyyy-MM-ddTHH:mm:ssZ");
+            using var doc = await SiteApi.GetAsync($"personal_refineries?select=id,name,station,refined_scu,material&profile_id=eq.{AuthService.Profile.Id}&collected_at=is.null&hidden=is.false&expected_at=gte.{since}&expected_at=lte.{until}&order=expected_at");
+            var fresh = doc.RootElement.EnumerateArray()
+                .Where(r => r.GetProperty("id").GetString() is string id && !_settings.NotifiedPersonalRefineries.Contains(id)).ToList();
+            if (fresh.Count == 0) return;
+            foreach (var r in fresh)
+            {
+                string? Str(string k) => r.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+                var station = System.Text.RegularExpressions.Regex.Replace(Str("station") ?? "", @"^Refinement Processing\s*-\s*", "");
+                var qty = r.TryGetProperty("refined_scu", out var q) && q.ValueKind == JsonValueKind.Number ? $"{q.GetDouble().ToString("0.##", CultureInfo.GetCultureInfo("fr-FR"))} SCU" : null;
+                var message = string.Join(" · ", new[] { $"« {Str("name")} » est prêt", station, qty }.Where(x => !string.IsNullOrWhiteSpace(x)));
+                _refinery.Insert(0, new RefineryEntry(message, DateTime.Now));
+                _settings.NotifiedPersonalRefineries.Add(r.GetProperty("id").GetString()!);
+                if (_settings.RefineryAlerts)
+                {
+                    _tray.ShowBalloonTip(8000, "Raffinage perso terminé", message + ". Récupérez-le sur le site, page Mes raffinages.", ToolTipIcon.Info);
+                    _overlay.ShowMessage("Raffinage perso terminé", new[] { message }, null, ResultKind.Info, _settings);
+                }
+            }
+            if (_settings.NotifiedPersonalRefineries.Count > 300)
+                _settings.NotifiedPersonalRefineries = _settings.NotifiedPersonalRefineries.TakeLast(300).ToList();
+            _settings.Save();
+            PushState();
+        }
+        catch (Exception ex) { Diagnostic.Log("Raffinages perso : " + ex.Message); }
+        finally { _personalBusy = false; }
+    }
+
+    /// <summary>Un raffinage perso en attente à cette station ? (alors la fin lue dans le journal ne concerne pas forcément une sortie)</summary>
+    private async Task<bool> HasPersonalRefineryAsync(string station)
+    {
+        if (AuthService.Profile == null || string.IsNullOrWhiteSpace(station)) return false;
+        try
+        {
+            using var doc = await SiteApi.GetAsync($"personal_refineries?select=id&profile_id=eq.{AuthService.Profile.Id}&collected_at=is.null&station=ilike.*{Uri.EscapeDataString(station)}*&limit=1");
+            return doc.RootElement.GetArrayLength() > 0;
+        }
+        catch { return false; }
+    }
+
     private async Task OnRefineryCompletedAsync(string message, string station)
     {
         var key = System.Text.RegularExpressions.Regex.Match(station, @"[A-Z]{3}-L\d").Value;
@@ -1219,6 +1275,12 @@ public sealed class TrayApp : ApplicationContext
             if (candidates.Count == 1)
             {
                 await CompleteRefineryAsync(candidates[0].splitId!, key, candidates[0].name);
+                return;
+            }
+            // Aucune sortie, mais un raffinage perso à cette station : c'est sans doute lui (signalé à part)
+            if (candidates.Count == 0 && await HasPersonalRefineryAsync(key))
+            {
+                _ = PersonalRefineriesTickAsync();
                 return;
             }
             // Plusieurs sorties possibles, ou aucune : on demande
