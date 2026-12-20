@@ -19,8 +19,18 @@ public static class RockParser
 
     private static readonly Regex MassRe = new(@"MAS+E?\W*([0-9OoQ@]{1,6})", RegexOptions.IgnoreCase);
     // « RES: 22% » / « INST: 35.70 » (en français « RÉS. », « INST. »)
-    private static readonly Regex ResRe = new(@"\bR[EÉ]S(?:ISTANCE)?\W{0,4}([0-9]{1,3}(?:[.,][0-9]{1,2})?)\s*%", RegexOptions.IgnoreCase);
-    private static readonly Regex InstRe = new(@"\bINST(?:AB[A-ZÉ]*)?\W{0,4}([0-9]{1,5}(?:[.,][0-9]{1,2})?)", RegexOptions.IgnoreCase);
+    private static readonly Regex ResLineRe = new(@"^\W*R[EÉ]S(?:ISTANCE)?\b", RegexOptions.IgnoreCase);
+    private static readonly Regex InstLineRe = new(@"^\W*INST(?:AB[A-ZÉ]*)?\b", RegexOptions.IgnoreCase);
+    private static readonly Regex PercentRe = new(@"([0-9]{1,3}(?:[.,][0-9]{1,2})?)\s*%");
+    private static readonly Regex NumberRe = new(@"[0-9]+(?:[.,][0-9]+)?");
+    private sealed record Row(int Text, double Pct, string Name, int? Q);
+
+    private static bool OneCharApart(double a, double b)
+    {
+        var x = a.ToString("0.00", CultureInfo.InvariantCulture);
+        var y = b.ToString("0.00", CultureInfo.InvariantCulture);
+        return x.Length == y.Length && x.Zip(y).Count(p => p.First != p.Second) == 1;
+    }
     /// <summary>Le scanner n'a rien sous la main : « NO DATA » (« AUCUNE DONNÉE » en français).</summary>
     public static bool IsNoData(IEnumerable<string> texts) => texts.Any(t => Regex.IsMatch(t ?? "", @"NO\s*DATA|AUCUNE\s*DONN", RegexOptions.IgnoreCase));
     private static readonly Regex CompRe = new(@"C[O0][MN]P(?:OSITION)?\W*([0-9][0-9.,]*)\s*([mk]?)\s*S\s*C\s*U", RegexOptions.IgnoreCase);
@@ -36,7 +46,7 @@ public static class RockParser
         var comps = new List<double>();
         var resList = new List<double>();
         var instList = new List<double>();
-        var mats = new Dictionary<string, List<(double Pct, int? Q)>>(StringComparer.OrdinalIgnoreCase);
+        var rows = new List<Row>();
         var textCount = 0;
         foreach (var raw in texts)
         {
@@ -44,51 +54,70 @@ public static class RockParser
             var t = Clean(raw ?? "");
             var m = MassRe.Match(t);
             if (m.Success && int.TryParse(m.Groups[1].Value.Replace('O', '0').Replace('o', '0').Replace('Q', '0'), out var mass) && mass > 0) masses.Add(mass);
-            if (ResRe.Match(t) is { Success: true } rm && Num(rm.Groups[1].Value) is double res && res <= 100) resList.Add(res);
-            if (InstRe.Match(t) is { Success: true } im && Num(im.Groups[1].Value) is double inst) instList.Add(inst);
+            // « RES: +25% 24% » quand le laser modifie la résistance : la valeur du caillou est la dernière de la ligne
+            foreach (var line in t.Split('\n'))
+            {
+                if (ResLineRe.IsMatch(line) && PercentRe.Matches(line).LastOrDefault() is { } rp && Num(rp.Groups[1].Value) is double res && res <= 100) resList.Add(res);
+                if (InstLineRe.IsMatch(line) && NumberRe.Matches(line).LastOrDefault() is { } ip && Num(ip.Value) is double inst) instList.Add(inst);
+            }
             var c = CompRe.Match(t);
             if (c.Success && Num(c.Groups[1].Value) is double comp && comp > 0)
                 comps.Add(c.Groups[2].Value.ToLowerInvariant() switch { "m" => comp / 1000, "k" => comp * 1000, _ => comp });
-            // Un même minerai peut apparaître sur deux lignes (deux qualités) : chaque ligne est gardée.
-            // Les noms mal lus (« TITANJIJM », « ASLAMTECRAW) ») sont ramenés au minerai connu le plus proche,
-            // pour que les différentes lectures de la même ligne se regroupent.
-            var seen = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
             foreach (Match mm in MatRe.Matches(t))
             {
                 var rawName = Regex.Replace(mm.Groups[2].Value.Trim(), @"\s+", " ").ToUpperInvariant();
                 if (rawName.StartsWith("COMP") || rawName.Length < 2) continue;
-                var name = Canonical(rawName, names);
-                var occ = seen[name] = seen.TryGetValue(name, out var o) ? o + 1 : 1;
-                var key = occ > 1 ? $"{name}#{occ}" : name;
-                var list = mats.TryGetValue(key, out var l) ? l : mats[key] = new();
-                list.Add((PctToken(mm.Groups[1].Value), int.TryParse(mm.Groups[3].Value, out var q) ? q : null));
+                var pct = PctToken(mm.Groups[1].Value);
+                if (pct < 0 || pct > 100) continue;
+                rows.Add(new Row(textCount, pct, Canonical(rawName, names), int.TryParse(mm.Groups[3].Value, out var q) && q <= 1000 ? q : null));
             }
         }
-        if (mats.Count == 0) return null;
+        if (rows.Count == 0) return null;
 
-        // Nom resté inconnu (lecture ratée sur une seule image) : on le rattache au minerai connu
-        // qui a le même pourcentage, sinon on l'oublie s'il n'apparaît que dans une lecture sur plusieurs.
-        var isKnown = (string k) => { var b = k.Split('#')[0]; return b == "INERT MATERIALS" || names.Any(n => n.Name == b); };
-        if (names.Count > 0 && textCount > 1)
+        // Regroupement des lectures par pourcentage (les chiffres sont bien mieux lus que les noms) :
+        // deux lignes du même minerai (deux qualités) restent séparées, les noms ratés rejoignent leur ligne.
+        var knownSet = new HashSet<string>(names.Select(n => n.Name)) { "INERT MATERIALS" };
+        var groups = new List<List<Row>>();
+        foreach (var r in rows)
         {
-            foreach (var k in mats.Keys.Where(k => !isKnown(k)).ToList())
+            var g = groups.FirstOrDefault(x => Math.Abs(x[0].Pct - r.Pct) < 0.005);
+            if (g != null) g.Add(r); else groups.Add(new() { r });
+        }
+        string GroupName(List<Row> g) => g.GroupBy(r => r.Name).OrderByDescending(x => knownSet.Contains(x.Key)).ThenByDescending(x => x.Count()).First().Key;
+        int Support(List<Row> g) => g.Select(r => r.Text).Distinct().Count();
+        // Un chiffre mal lu (4.80 → 4.88, 95.03 → 95.83) : même minerai, un seul caractère d'écart → même ligne
+        for (var changed = true; changed;)
+        {
+            changed = false;
+            foreach (var a in groups.ToList())
+            foreach (var b in groups.ToList())
             {
-                var pcts = mats[k].Select(x => Math.Round(x.Pct, 2)).ToList();
-                var twin = mats.Keys.Where(isKnown).FirstOrDefault(o => mats[o].Any(x => pcts.Any(p => Math.Abs(p - x.Pct) <= 0.06)));
-                if (twin != null) mats[twin].AddRange(mats[k]);
-                if (twin != null || mats[k].Count < 2) mats.Remove(k);
+                if (a == b || !groups.Contains(a) || !groups.Contains(b) || GroupName(a) != GroupName(b)) continue;
+                if (!OneCharApart(a[0].Pct, b[0].Pct)) continue;
+                var (keep, drop) = Support(a) >= Support(b) ? (a, b) : (b, a);
+                keep.AddRange(drop.Select(r => r with { Pct = keep[0].Pct }));
+                groups.Remove(drop);
+                changed = true;
             }
-            if (mats.Count == 0) return null;
+        }
+        // Nom resté inconnu et vu une seule fois sur plusieurs lectures : bruit
+        if (textCount > 1) groups.RemoveAll(g => !knownSet.Contains(GroupName(g)) && Support(g) < 2 && groups.Count > 1);
+        // Total au-dessus de 100 % : une ligne en trop (chiffre perdu, ex. « 3.03 » pour « 95.03 ») — on retire la moins vue
+        while (groups.Count > 1 && groups.Sum(g => g[0].Pct) > 100.5)
+        {
+            var weakest = groups.OrderBy(Support).ThenBy(g => g[0].Pct).First();
+            var after = groups.Sum(g => g[0].Pct) - weakest[0].Pct;
+            if (Math.Abs(after - 100) >= Math.Abs(groups.Sum(g => g[0].Pct) - 100) || Support(weakest) >= Support(groups.OrderByDescending(Support).First())) break;
+            groups.Remove(weakest);
         }
 
-        // Pourcentage : on garde la valeur la plus fréquente pour chaque matériau
-        var materials = mats.Select(kv =>
+        var materials = groups.Select(g =>
         {
-            var pcts = kv.Value.Select(x => x.Pct).Where(x => x >= 0).ToList();
-            var pct = pcts.Count == 0 ? -1 : pcts.GroupBy(x => Math.Round(x, 2)).OrderByDescending(g => g.Count()).First().Key;
-            var qual = kv.Value.Select(x => x.Q).Where(x => x is >= 0 and <= 1000).GroupBy(x => x).OrderByDescending(g => g.Count()).Select(g => g.Key).FirstOrDefault();
-            var hash = kv.Key.IndexOf('#');
-            return new RockMaterial(hash > 0 ? kv.Key[..hash] : kv.Key, pct, qual);
+            // Qualité : la plus fréquente, en préférant les valeurs à 3 chiffres (un chiffre perdu donne « 8 » pour « 588 »)
+            var qs = g.Select(r => r.Q).Where(q => q is >= 0 and <= 1000).Select(q => q!.Value).ToList();
+            var pool = qs.Any(q => q >= 100) ? qs.Where(q => q >= 100).ToList() : qs;
+            int? qual = pool.Count > 0 ? pool.GroupBy(q => q).OrderByDescending(x => x.Count()).First().Key : null;
+            return new RockMaterial(GroupName(g), g[0].Pct, qual);
         }).ToList();
         materials = FixPercents(materials);
 
