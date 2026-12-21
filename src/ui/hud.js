@@ -71,7 +71,7 @@ ${part('rightLeg', 'M48 102 L33 102 L34 150 L37 190 C37 194 45 194 45 190 L47 15
             .map((e) => row(SLOT[e.slot], esc(e.name))).join('');
         const weps = eq.filter((e) => WSLOT[e.slot]).sort((a, b) => (a.slot === 'weapon_attach_hand_right' ? -1 : b.slot === 'weapon_attach_hand_right' ? 1 : 0))
             .map((e) => `<div class="hd-wep ${e.slot === 'weapon_attach_hand_right' ? 'on' : ''}"><span>${esc(e.name)}</span><i>${WSLOT[e.slot]}</i></div>`).join('');
-        return { armor: armor ? `<article class="panel hd-card"><h2 class="hd-ct">Équipement <span>lu dans le journal du jeu</span></h2>${armor}</article>` : '',
+        return { armor: armor ? `<article class="panel hd-card"><h2 class="hd-ct">Équipement porté</h2>${armor}</article>` : '',
             weps: weps ? `<article class="panel hd-card"><h2 class="hd-ct">Armes et objets</h2>${weps}</article>` : '' };
     }
     const ZONE_FR = { head: 'Tête', torso: 'Torse', leftArm: 'Bras gauche', rightArm: 'Bras droit', leftLeg: 'Jambe gauche', rightLeg: 'Jambe droite' };
