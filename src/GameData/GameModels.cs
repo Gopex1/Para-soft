@@ -220,6 +220,16 @@ public sealed class GameModels : IDisposable
     { "Armor_Helmet", "Armor_Torso", "Armor_Arms", "Armor_Legs", "Armor_Undersuit", "backpack", "weapon_attach_hand_right", "wep_stocked_2", "wep_stocked_3", "wep_sidearm" };
 
     public IEnumerable<string> PropNames => _props.Keys;
+    public IEnumerable<string> SkinNames => _skins.Keys;
+    /// <summary>Fichier brut du jeu (mode test seulement, pour comprendre un modèle mal lu).</summary>
+    public byte[]? Raw(string path) => _p4k.Read(path);
+    /// <summary>Un objet seul, tel que lu (mode test).</summary>
+    public byte[]? ItemView(string itemClass, HoloRender.View view)
+    {
+        var m = Item(itemClass);
+        if (m == null || m.V.Length == 0) return null;
+        return HoloRender.Png(HoloRender.Render(m, view), view.Width, view.Height);
+    }
 
     private static Vector3 Axis(string a)
     {
@@ -303,8 +313,10 @@ public sealed class GameModels : IDisposable
                 parts.Add(Place(inHand, wf, wu, fwd, Vector3.UnitZ, Vector3.Zero, hand + V3(t.Hand)));
             }
             // Armes dans le dos : en diagonale, crosse en bas
+            // Le journal ne note pas quand une arme quitte le dos : si c'est la même que celle en main, on ne la dessine qu'en main
+            kit.TryGetValue("weapon_attach_hand_right", out var handCls);
             foreach (var (slot, mirror) in new[] { ("wep_stocked_2", 1f), ("wep_stocked_3", -1f) })
-                if (Get(slot) is { } w)
+                if (!(kit.TryGetValue(slot, out var sc) && string.Equals(sc, handCls, StringComparison.OrdinalIgnoreCase)) && Get(slot) is { } w)
                 {
                     var (wm, wx) = Box(w.V);
                     var a = t.BackAngle * MathF.PI / 180;

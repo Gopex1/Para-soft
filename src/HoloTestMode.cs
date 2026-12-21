@@ -80,6 +80,26 @@ public static class HoloTestMode
                 var png = gm.CharacterView(kit, view);
                 if (png != null) File.WriteAllBytes(Path.Combine(Folder, $"perso_{name}.png"), png);
             }
+            // Chaque objet seul, et ses fichiers bruts, pour comprendre un modèle mal lu
+            var views = new[] { ("face", new HoloRender.View(360, 360, 180, 0, .9f)), ("cote", new HoloRender.View(360, 360, 90, 0, .9f)), ("dessus", new HoloRender.View(360, 360, 0, 90, .9f)) };
+            foreach (var kv in kit.Where(k => k.Key is "backpack" or "weapon_attach_hand_right" or "wep_stocked_3" or "wep_sidearm"))
+            {
+                var model = gm.ItemModel(kv.Value);
+                if (model == null)
+                {
+                    var tok = string.Join("_", kv.Value.Split('_').Take(2));
+                    info.AppendLine($"  modèles proches de {tok} : " + string.Join(", ", gm.SkinNames.Concat(props).Where(n => n.Contains(tok, StringComparison.OrdinalIgnoreCase)).Take(30)));
+                    continue;
+                }
+                foreach (var (vn, v) in views)
+                {
+                    var png = gm.ItemView(kv.Value, v);
+                    if (png != null) File.WriteAllBytes(Path.Combine(Folder, $"objet_{kv.Key}_{vn}.png"), png);
+                }
+                var raw = Path.Combine(Folder, "brut"); Directory.CreateDirectory(raw);
+                foreach (var f in new[] { model, model.EndsWith("m", StringComparison.OrdinalIgnoreCase) ? model[..^1] : null })
+                    if (f != null && gm.Raw(f) is { } bytes) File.WriteAllBytes(Path.Combine(raw, Path.GetFileName(f)), bytes);
+            }
             var c = gm.Character(kit);
             if (c != null) File.WriteAllBytes(Path.Combine(Folder, "perso_programme.png"), c.Value.Base);
             info.AppendLine();
