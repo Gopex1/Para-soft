@@ -158,7 +158,7 @@ public sealed class TrayApp : ApplicationContext
             if (++_personalTick % 2 == 1) _ = PersonalRefineriesTickAsync();
         };
         _sessionTimer.Start();
-        _presenceTimer.Tick += (_, _) => _ = PresenceTickAsync(false);
+        _presenceTimer.Tick += (_, _) => { _ = PresenceTickAsync(false); if (!HoloStore.Ready) _ = HoloStore.EnsureAsync(); };
         _presenceTimer.Start();
         _valueTimer.Tick += (_, _) => _ = AutoValueTickAsync();
         _valueTimer.Start();
@@ -1498,6 +1498,8 @@ public sealed class TrayApp : ApplicationContext
             ["ship"] = inVehicle ? (string.IsNullOrWhiteSpace(f!.ShipName) ? f.ShipKey : f.ShipName) : null,
             ["location"] = f?.Place,
             ["system"] = f?.StarSystem,
+            ["body"] = f?.Body,
+            ["ship_class"] = inVehicle ? f!.ShipKey : null,
             ["locomotion"] = f?.Locomotion,
             ["health"] = Ratio(f?.HealthCur, f?.HealthMax),
             ["hunger"] = Ratio(f?.HungerCur, f?.HungerMax),
@@ -1624,7 +1626,15 @@ public sealed class TrayApp : ApplicationContext
         try
         {
             using var doc = await SiteApi.GetAsync("member_presence?select=*,profiles(pseudo,avatar_url,grade)&order=updated_at.desc&limit=200");
-            _window.Post("corpo", new { rows = doc.RootElement.Clone(), me = AuthService.Profile?.Id, share = _settings.ShareLive, now = DateTime.UtcNow.ToString("o") });
+            var rows = System.Text.Json.Nodes.JsonNode.Parse(doc.RootElement.GetRawText()) as System.Text.Json.Nodes.JsonArray ?? new();
+            foreach (var r in rows.OfType<System.Text.Json.Nodes.JsonObject>())
+            {
+                var id = HoloStore.IdFor(r["ship_class"]?.GetValue<string?>(), r["ship"]?.GetValue<string?>());
+                if (id != null && HoloStore.Ready) r["holo"] = id;
+            }
+            var t = _telemetry.Latest;
+            var mine = t is { GameState: 3 } ? new { location = t.Place, body = t.Body, system = t.StarSystem } : null;
+            _window.Post("corpo", new { rows, mine, me = AuthService.Profile?.Id, share = _settings.ShareLive, now = DateTime.UtcNow.ToString("o") });
         }
         catch (Exception ex) { Diagnostic.Log("Corpo en direct (lecture) : " + ex.Message); }
     }
@@ -2113,12 +2123,39 @@ public sealed class TrayApp : ApplicationContext
         inGame = f is { GameState: 3 },
         vehicle = f?.HasVehicle ?? false,
         shipKey = f?.ShipKey,
+        holo = HoloStore.Ready && f is { HasVehicle: true } ? HoloStore.IdFor(f.ShipKey, f.ShipName) : null,
+        hud = f == null ? null : HudView(f),
         cards = f == null ? Array.Empty<object>() : TelemetryCards.Evaluate(f).Select(c => (object)new
         {
             id = c.Def.Id, cat = c.Def.Cat, sec = c.Def.Section, label = c.Def.Label, icon = c.Def.Icon,
             color = c.Value?.Color ?? c.Def.Color, text = c.Value?.Text, ratio = c.Value?.Ratio
         }).ToArray()
     };
+
+    /// <summary>Valeurs brutes pour les HUD Vol et À pied (affichage seulement, rien n'agit sur le jeu).</summary>
+    private object HudView(TelemetryFrame f)
+    {
+        static float? R(float? c, float? m) => c is float cv && m is float mv && mv > 0 ? cv / mv : null;
+        return new
+        {
+            ship = string.IsNullOrWhiteSpace(f.ShipName) ? f.ShipKey : f.ShipName,
+            maker = f.Manufacturer,
+            speed = f.Speed, alt = f.Altitude, radarAlt = f.RadarAltitude, vs = f.VerticalSpeed, heading = f.Heading,
+            g = f.GCurrent, gMax = f.GMax, hull = f.Hull, shield = f.ShieldLevel, faces = f.ShieldFaces,
+            h2 = f.Hydrogen, qf = f.QuantumFuel, boost = f.BoostReserve, boosting = f.BoostEngaged,
+            mode = f.MasterMode, gear = f.Gear, lights = f.Lights, doorLock = f.DoorLock, landed = f.Landed,
+            qt = f.QtState, qtSpool = f.QtSpool, qtDest = f.QtDestination, qtEta = f.QtEta, qtLeft = f.QtRemaining,
+            weapons = f.Weapons.Select(w => new { n = w.Name, on = w.Powered }), preset = f.WeaponPreset, gimbals = f.GimbalsLocked,
+            decoys = f.Decoys, noise = f.Noise,
+            ann = f.Annunciators, assists = f.Assists,
+            health = R(f.HealthCur, f.HealthMax), o2 = R(f.OxygenCur, f.OxygenMax), hunger = R(f.HungerCur, f.HungerMax), thirst = R(f.ThirstCur, f.ThirstMax),
+            bodyTemp = f.BodyTemp, heart = f.HeartRate, gravity = f.Gravity, pressure = f.Pressure, intox = f.Intoxication,
+            extTemp = f.ExternalTemp, rad = f.Radiation, breathable = f.Breathable, crime = f.CrimeStat, armistice = f.Armistice,
+            jurisdiction = f.Jurisdiction, loco = f.Locomotion, place = f.Place, body = f.Body, system = f.StarSystem,
+            contract = f.ContractTitle, objective = f.ContractObjective,
+            helmet = _telPanel.HelmetWarning != null
+        };
+    }
 
     /* --------------------------------------------- raids : équipage en direct */
     /// <summary>Envoie au site le vaisseau, le lieu et l'état du saut quantique, seulement pendant un raid où le membre est inscrit.</summary>

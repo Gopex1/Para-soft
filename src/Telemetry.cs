@@ -116,6 +116,8 @@ public sealed class TelemetryFrame
 
     /// <summary>Lieu le plus précis (« People's Service Station Alpha »).</summary>
     public string? Place => Location.Count > 0 ? Pretty(Location[^1]) : null;
+    /// <summary>Planète (avec ses lunes) où se trouve le joueur, pour le radar de la corpo (« microTech »).</summary>
+    public string? Body => Location.Count > 2 ? Pretty(Location[1]) : null;
     /// <summary>Système (« Nyx »).</summary>
     public string? StarSystem => Location.Count > 0 ? Pretty(Location[0]).Replace(" System", "").Replace("Système ", "") : null;
 

@@ -113,6 +113,15 @@ public sealed class MainWindow : Form
     {
         var path = new Uri(e.Request.Uri).AbsolutePath.TrimStart('/');
         if (string.IsNullOrEmpty(path)) path = "index.html";
+        // Hologrammes (Fankit CIG) : déchiffrés en mémoire, servis seulement à l'interface du programme
+        if (path.StartsWith("holo/", StringComparison.OrdinalIgnoreCase))
+        {
+            var img = HoloStore.Get(path.Substring(5));
+            e.Response = img == null
+                ? env.CreateWebResourceResponse(null, 404, "Not Found", "")
+                : env.CreateWebResourceResponse(new MemoryStream(img), 200, "OK", "Content-Type: image/webp\nCache-Control: no-store");
+            return;
+        }
         var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("ui/" + path);
         if (stream == null)
         {

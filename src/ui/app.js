@@ -38,6 +38,7 @@
         if (page === 'raffinage' && state) { seenRefinery = state.refinery.length; renderBadge(); }
         if (page === 'stats') send('statsLoad');
         if (page === 'corpo') send('corpoLoad');
+        if (page === 'hud') window.ParallaxHud?.show();
     }
     $$('.side-link[data-page]').forEach((b) => b.addEventListener('click', () => go(b.dataset.page)));
 
@@ -908,7 +909,7 @@
     let corpoFilter = 'jeu';
     // Affichage « Réduit » : une vignette par joueur (pseudo, vaisseau ou à pied, zone, bonhomme, points de vie)
     let corpoView = 'normal';
-    try { const v = localStorage.getItem('parallax-corpo-view'); corpoView = ['compact', 'raid'].includes(v) ? v : 'normal'; } catch { /* stockage indisponible */ }
+    try { const v = localStorage.getItem('parallax-corpo-view'); corpoView = ['compact', 'raid', 'radar'].includes(v) ? v : 'normal'; } catch { /* stockage indisponible */ }
     const fresh = (r, now) => now - new Date(r.updated_at).getTime() < 120000;
     /* ---------------- blessures : bonhomme vu de face (sa droite à gauche de l'image) ---------------- */
     const INJ_ZONES = [['head', 'Tête'], ['torso', 'Torse'], ['rightArm', 'Bras droit'], ['leftArm', 'Bras gauche'], ['rightLeg', 'Jambe droite'], ['leftLeg', 'Jambe gauche']];
@@ -995,6 +996,8 @@
         $('[data-role="corpo-list"]').classList.toggle('compact', corpoView === 'compact');
         $('[data-role="corpo-list"]').classList.toggle('raid', corpoView === 'raid');
         $('[data-role="corpo-pick-btn"]').hidden = compact;
+        $('[data-role="corpo-list"]').classList.toggle('radar', corpoView === 'radar');
+        if (corpoView === 'radar') { $('[data-role="corpo-list"]').innerHTML = window.ParallaxHud.radar(rows, corpo.mine, corpo.me); return; }
         if (corpoView === 'raid') { $('[data-role="corpo-list"]').innerHTML = list.length ? list.map((r) => raidFrame(r)).join('') : `<p class="hint">${corpoFilter === 'jeu' ? 'Personne n’est en jeu en ce moment.' : 'Aucun membre ne partage son état pour l’instant.'}</p>`; return; }
         if (compact) { $('[data-role="corpo-list"]').innerHTML = list.length ? list.map((r) => compactMate(r, now)).join('') : `<p class="hint">${corpoFilter === 'jeu' ? 'Personne n’est en jeu en ce moment.' : 'Aucun membre ne partage son état pour l’instant.'}</p>`; return; }
         $('[data-role="corpo-list"]').innerHTML = list.length ? list.map((r) => {
@@ -1172,7 +1175,7 @@
     function receive(msg) {
         if (!msg || !msg.type) return;
         const p = msg.payload || {};
-        if (msg.type === 'state') { state = p; render(); }
+        if (msg.type === 'state') { state = p; render(); window.ParallaxHud?.injuries(p.injuries); }
         else if (msg.type === 'result') {
             if (p.store && p.view && p.view.source !== 'manuel') showResult(p.view, p.preview, p.image);
             if (!p.view) { $('[data-role="manual-result"]').innerHTML = ''; }
@@ -1182,7 +1185,7 @@
             }
         }
         else if (msg.type === 'toast') toast(p.text, p.kind);
-        else if (msg.type === 'telemetry') { lastTel = p; renderTelemetry(p); }
+        else if (msg.type === 'telemetry') { lastTel = p; renderTelemetry(p); window.ParallaxHud?.telemetry(p); }
         else if (msg.type === 'update') renderUpdate(p);
         else if (msg.type === 'refineryCapture') openRefinery(p);
         else if (msg.type === 'refinerySaved') { if (p.ok) $('[data-role="refinery-modal"]').hidden = true; saving = false; }
@@ -1193,7 +1196,7 @@
         else if (msg.type === 'siteMenu') siteMenuFromHtml(p.html);
         else if (msg.type === 'statsSyncDone') window.__statsSyncDone?.();
         else if (msg.type === 'corpo') { corpo = p; renderCorpo(); }
-        else if (msg.type === 'injuries') { if (state) state.injuries = p; renderTelemetry(lastTel); }
+        else if (msg.type === 'injuries') { if (state) state.injuries = p; renderTelemetry(lastTel); window.ParallaxHud?.injuries(p); }
         else if (msg.type === 'navigate') go(p.page);
         else if (msg.type === 'joyCaptured') {
             if (joyWaiting !== p.which) return;

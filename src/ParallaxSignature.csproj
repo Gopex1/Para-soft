@@ -23,6 +23,8 @@
   <ItemGroup>
     <EmbeddedResource Include="signatures.json" LogicalName="signatures.json" />
     <EmbeddedResource Include="helmet-alert.wav" LogicalName="helmet-alert.wav" />
+    <!-- Hologrammes des vaisseaux (Fankit CIG), chiffrés : la clé n'est donnée qu'aux membres connectés -->
+    <EmbeddedResource Include="holo.pak" LogicalName="holo.pak" />
     <!-- Interface (HTML/CSS/JS) intégrée au programme -->
     <EmbeddedResource Include="ui\*.*" LogicalName="ui/%(Filename)%(Extension)" />
   </ItemGroup>

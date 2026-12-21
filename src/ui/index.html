@@ -54,6 +54,10 @@
                 Télémétrie
                 <span class="side-live" data-role="tel-badge" hidden>EN DIRECT</span>
             </button>
+            <button class="side-link" type="button" data-page="hud">
+                <svg viewBox="0 0 24 24"><path d="M12 3 4 8v8l8 5 8-5V8z"/><path d="M4 8l8 5 8-5M12 13v8"/></svg>
+                HUD en jeu
+            </button>
         </nav>
 
         <div data-role="site-nav-wrap"></div>
@@ -400,6 +404,7 @@
                         <button type="button" data-cv="normal" class="on">Normal</button>
                         <button type="button" data-cv="compact">Réduit</button>
                         <button type="button" data-cv="raid">Raid</button>
+                        <button type="button" data-cv="radar">Radar</button>
                     </div>
                     <button class="btn btn-ghost btn-small" type="button" data-action="corpo-pick" data-role="corpo-pick-btn">Choisir les cartes</button>
                 </div>
@@ -413,6 +418,28 @@
             </article>
             <div class="mates" data-role="corpo-list"></div>
             <p class="hint source">La vie, le vaisseau et le lieu viennent de la télémétrie officielle du jeu : un membre sans télémétrie activée apparaît « En ligne » sans détails. Visible seulement par les membres de la corpo.</p>
+        </section>
+
+        <!-- ---------- HUD en jeu ---------- -->
+        <section class="page" data-page="hud">
+            <header class="page-head tel-head">
+                <div>
+                    <p class="eyebrow">Télémétrie officielle du jeu</p>
+                    <h1 data-role="hud-title">HUD en jeu</h1>
+                    <p class="lead">Vos informations de vol ou à pied, en direct. Affichage seulement : rien n’agit sur le jeu.</p>
+                </div>
+                <div class="tabs" aria-label="Affichage">
+                    <button type="button" data-hud="auto">Auto</button>
+                    <button type="button" data-hud="vol">Vol</button>
+                    <button type="button" data-hud="pied">À pied</button>
+                </div>
+            </header>
+            <article class="panel tel-empty" data-role="hud-wait">
+                <h2 class="panel-title">En attente du jeu</h2>
+                <p class="hint">Le HUD apparaît dès que vous êtes en jeu avec la télémétrie activée (Réglages &gt; Télémétrie du jeu). En mode Auto, il passe tout seul de Vol à À pied.</p>
+            </article>
+            <div data-role="hud-body" hidden></div>
+            <div data-role="hud-fankit" hidden></div>
         </section>
 
         <!-- ---------- Télémétrie ---------- -->
@@ -754,7 +781,9 @@
                         <li>L’image est lue en mémoire puis effacée : aucune capture n’est enregistrée (sauf mode diagnostic).</li>
                         <li>Il ne lit ni la mémoire du jeu, ni le réseau, et n’envoie aucune touche au jeu.</li>
                         <li>Seules les signatures des minerais sont téléchargées depuis le site Parallax Solutions.</li>
+                        <li>Hologrammes des vaisseaux : modèles 3D du Fankit officiel de CIG, utilisés avec l’accord de CIG et uniquement dans ce programme (ils ne sont ni enregistrés ni partagés). Made by the Community.</li>
                     </ul>
+                    <p class="muted">Star Citizen®, Squadron 42®, Roberts Space Industries® et Cloud Imperium® sont des marques déposées de Cloud Imperium Rights LLC. Tous les contenus du jeu sont la propriété de Cloud Imperium Rights LLC et Cloud Imperium Rights Ltd.</p>
                     <p class="muted" data-role="data-line"></p>
                     <div class="row-actions">
                         <button class="btn btn-ghost btn-small" type="button" data-action="refresh-data">Mettre à jour les signatures</button>
@@ -857,6 +886,7 @@
 <div class="toast" data-role="toast" hidden></div>
 <script src="site-menu.js"></script>
 <script src="refinery-parse.js"></script>
+<script src="hud.js"></script>
 <script src="app.js"></script>
 <script src="cassable.js"></script>
 </body>
