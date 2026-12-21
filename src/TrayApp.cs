@@ -1893,6 +1893,7 @@ public sealed class TrayApp : ApplicationContext
             try { System.Media.SystemSounds.Exclamation.Play(); } catch { /* pas de son */ }
         }
         var alert = _settings.TelemetryAlerts ? _alerts.Current : null;
+        _telPanel.HelmetWarning = _settings.TelemetryAlerts ? _alerts.NoHelmet : null;
         // Carte « Corpo en direct » choisie pour l'affichage en jeu : membres relus toutes les 10 s
         if (SelectedCards().Contains("corpo") && AuthService.SignedIn && DateTime.UtcNow >= _corpoOverlayNext)
         {

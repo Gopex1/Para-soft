@@ -15,6 +15,10 @@ public sealed class TelemetryPanelForm : Form
     /// <summary>Membres affichés par la carte « Corpo en direct » : une petite carte par joueur, chacune placée où l'on veut.</summary>
     public List<CorpoMate> CorpoMates { get; set; } = new();
     private const int CorpoMax = 16;
+    /// <summary>Alerte casque clignotante (niveau d'oxygène), ou null.</summary>
+    public float? HelmetWarning { get; set; }
+    private Rectangle _helmetRect;
+
     /// <summary>Mode Raid : tous les membres dans une seule liste de cadres (pseudo, vie, blessures).</summary>
     public bool CorpoRaid { get; set; }
     public int CorpoRaidColumns { get; set; } = 2;
@@ -199,10 +203,16 @@ public sealed class TelemetryPanelForm : Form
             if (!Visible) Show();
             return;
         }
-        if (_cards.Count == 0 && alert == null) { if (Visible) Hide(); return; }
+        if (_cards.Count == 0 && alert == null && HelmetWarning == null) { if (Visible) Hide(); return; }
 
         var all = _rects.Values.ToList();
         if (_alertText != null) all.Add(_alertRect);
+        if (HelmetWarning != null)
+        {
+            var hw = (int)(460 * _scale); var hh = (int)(74 * _scale);
+            _helmetRect = new Rectangle(_screen.X + (_screen.Width - hw) / 2, _screen.Y + (int)(_screen.Height * 0.16), hw, hh);
+            all.Add(_helmetRect);
+        }
         var bounds = all.Aggregate(Rectangle.Union);
         if (Bounds != bounds) Bounds = bounds;
         var op = Math.Clamp(opacityPct, 30, 100) / 100.0;
@@ -358,6 +368,7 @@ public sealed class TelemetryPanelForm : Form
                 g.DrawRectangle(pen, lr.X, lr.Y, lr.Width - 1, lr.Height - 1);
             }
         }
+        if (HelmetWarning is float o2 && !Editing) DrawHelmet(g, Local(_helmetRect), o2);
         // Bandeau de validation dessiné en dernier : toujours au-dessus des cartes
         if (Editing) DrawBanner(g);
         if (_alertText != null && !Editing)
@@ -367,6 +378,39 @@ public sealed class TelemetryPanelForm : Form
             using var white = new SolidBrush(Color.White);
             g.DrawString("⚠ " + _alertText, _alert, white, new RectangleF(rect.X + 14, rect.Y + 10, rect.Width - 28, rect.Height - 14));
         }
+    }
+
+    /// <summary>Bandeau « CASQUE ! » qui clignote (rouge vif / rouge sombre deux fois par seconde).</summary>
+    private void DrawHelmet(Graphics g, Rectangle r, float o2)
+    {
+        var s = _scale;
+        var on = DateTime.Now.Millisecond < 500;
+        using (var bg = new SolidBrush(on ? Color.FromArgb(229, 9, 20) : Color.FromArgb(90, 6, 10)))
+        using (var path = Rounded(r, (int)(10 * s)))
+        {
+            g.FillPath(bg, path);
+            using var pen = new Pen(on ? Color.FromArgb(255, 140, 145) : Color.FromArgb(229, 9, 20), 2f * s);
+            g.DrawPath(pen, path);
+        }
+        // Casque stylisé barré
+        var ic = new RectangleF(r.X + 18 * s, r.Y + (r.Height - 42 * s) / 2, 42 * s, 42 * s);
+        using (var pen = new Pen(Color.White, 3.2f * s) { StartCap = System.Drawing.Drawing2D.LineCap.Round, EndCap = System.Drawing.Drawing2D.LineCap.Round })
+        {
+            g.DrawArc(pen, ic.X + 3 * s, ic.Y + 3 * s, ic.Width - 6 * s, ic.Height - 4 * s, 180, 180);
+            g.DrawLine(pen, ic.X + 3 * s, ic.Y + ic.Height / 2 + 1, ic.X + 3 * s, ic.Bottom - 8 * s);
+            g.DrawLine(pen, ic.Right - 3 * s, ic.Y + ic.Height / 2 + 1, ic.Right - 3 * s, ic.Bottom - 8 * s);
+            g.DrawLine(pen, ic.X + 3 * s, ic.Bottom - 8 * s, ic.Right - 3 * s, ic.Bottom - 8 * s);
+            g.DrawArc(pen, ic.X + 10 * s, ic.Y + 12 * s, ic.Width - 20 * s, 14 * s, 0, 180);
+        }
+        using (var slash = new Pen(Color.FromArgb(255, 230, 120), 4f * s) { StartCap = System.Drawing.Drawing2D.LineCap.Round, EndCap = System.Drawing.Drawing2D.LineCap.Round })
+            g.DrawLine(slash, ic.X - 2 * s, ic.Bottom - 2 * s, ic.Right + 2 * s, ic.Y + 2 * s);
+        using var big = new Font("Segoe UI", 20f * s, FontStyle.Bold);
+        using var small = new Font("Segoe UI", 9.5f * s, FontStyle.Bold);
+        using var white = new SolidBrush(Color.White);
+        using var soft = new SolidBrush(Color.FromArgb(235, 255, 255, 255));
+        var tx = ic.Right + 16 * s;
+        g.DrawString("CASQUE !", big, white, tx, r.Y + 8 * s);
+        g.DrawString($"Air non respirable · oxygène en baisse : {Math.Round(o2 * 100)} %", small, soft, tx + 2 * s, r.Y + 44 * s);
     }
 
     private void DrawBanner(Graphics g)
@@ -681,14 +725,43 @@ public sealed class TelemetryAlerts
     public (string Text, bool Major)? Current =>
         _current is { } c && DateTime.UtcNow < c.Until ? (c.Text, c.Major) : null;
 
-    public void Reset() { _fired.Clear(); _badSince.Clear(); _current = null; }
+    public void Reset() { _fired.Clear(); _badSince.Clear(); _current = null; NoHelmet = null; _o2.Clear(); }
+
+    /// <summary>
+    /// Alerte casque : air non respirable et oxygène du sang en baisse. La télémétrie ne dit pas si le casque
+    /// est porté ; avec un casque, l'oxygène reste stable. Null = pas d'alerte, sinon le niveau d'oxygène (0 à 1).
+    /// </summary>
+    public float? NoHelmet { get; private set; }
+    private readonly Queue<(DateTime At, float R)> _o2 = new();
+
+    private void EvaluateHelmet(TelemetryFrame f, DateTime now)
+    {
+        if (f.GameState != 3 || f.Breathable || f.OxygenCur is not float o || f.OxygenMax is not float om || om <= 0)
+        {
+            NoHelmet = null; _o2.Clear(); return;
+        }
+        var r = Math.Clamp(o / om, 0, 1);
+        _o2.Enqueue((now, r));
+        while (_o2.Count > 0 && now - _o2.Peek().At > TimeSpan.FromSeconds(4)) _o2.Dequeue();
+        var oldest = _o2.Peek().R;
+        var falling = oldest - r >= 0.004f;          // baisse sur les 4 dernières secondes
+        var rising = r - oldest >= 0.004f;           // casque remis : l'oxygène remonte
+        if (NoHelmet == null)
+        {
+            if (falling && r < 0.985f) NoHelmet = r;
+        }
+        else if (rising || r >= 0.995f) NoHelmet = null;
+        else NoHelmet = r;
+    }
 
     /// <summary>Évalue l'image ; renvoie vrai si une nouvelle alerte vient de se déclencher.</summary>
     public bool Evaluate(TelemetryFrame f)
     {
-        if (f.GameState != 3) return false;   // seulement en jeu
-        var fresh = false;
         var now = DateTime.UtcNow;
+        var hadHelmetAlert = NoHelmet != null;
+        EvaluateHelmet(f, now);
+        if (f.GameState != 3) return false;   // seulement en jeu
+        var fresh = !hadHelmetAlert && NoHelmet != null;
         void Check(string key, bool bad, bool recovered, string text, bool major)
         {
             // La valeur doit rester mauvaise 3 s d'affilée : pas d'alerte sur une valeur passagère (démarrage, coupure des moteurs)
