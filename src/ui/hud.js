@@ -228,8 +228,7 @@ ${part('rightLeg', 'M48 102 L33 102 L34 150 L37 190 C37 194 45 194 45 190 L47 15
         if (view === 'vol' && !p.vehicle) { box.innerHTML = '<p class="hint">Vous n’êtes pas dans un vaisseau.</p>'; return; }
         box.innerHTML = view === 'vol' ? renderFlight(h, p.holo) : renderFoot(h, p);
         const fk = $('[data-role="hud-fankit"]');
-        fk.hidden = !((view === 'vol' && p.holo) || (view === 'pied' && bodyReady));
-        if (!fk.hidden && !fk.innerHTML) fk.innerHTML = fankitNote();
+        fk.hidden = true;
     }
 
     document.addEventListener('click', (e) => {
@@ -298,7 +297,7 @@ ${part('rightLeg', 'M48 102 L33 102 L34 150 L37 190 C37 194 45 194 45 190 L47 15
     }
 
     function fankitNote() {
-        return '<p class="hd-fankit">Hologrammes : fabriqués par le programme à partir des fichiers du jeu de ce PC, et seulement dans ce programme. Star Citizen®, Roberts Space Industries® et Cloud Imperium® sont des marques déposées de Cloud Imperium Rights LLC. Non affilié à CIG.</p>';
+        return '';
     }
 
     window.ParallaxHud = {
