@@ -1919,7 +1919,7 @@ public sealed class TrayApp : ApplicationContext
     }
 
     /* ---------------------------------------------- site de la corpo dans la fenêtre */
-    public const string SiteUrl = "https://parallax-solutions.org";
+    public const string SiteRoot = "https://parallax-solutions.org";
     private static readonly HttpClient SiteHttp = new() { Timeout = TimeSpan.FromSeconds(15) };
 
     /// <summary>
@@ -1956,7 +1956,7 @@ public sealed class TrayApp : ApplicationContext
     {
         try
         {
-            var html = await SiteHttp.GetStringAsync(SiteUrl + "/espace/index.html");
+            var html = await SiteHttp.GetStringAsync(SiteRoot + "/espace/index.html");
             var i = html.IndexOf("<nav aria-label=\"Espace membre\">", StringComparison.Ordinal);
             var j = i < 0 ? -1 : html.IndexOf("</nav>", i, StringComparison.Ordinal);
             if (i < 0 || j < 0) return;
