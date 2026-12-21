@@ -1,8 +1,8 @@
 /* ==========================================================================
    PARALLAX SIGNATURE — HUD Vol, HUD À pied et Radar de la corpo
    Affichage seulement : rien ici n'agit sur le jeu.
-   Les hologrammes viennent du Fankit officiel de CIG (servis par le programme
-   depuis « holo/… », jamais enregistrés ni envoyés ailleurs). Sans eux, on
+   Les hologrammes viennent des modèles 3D du jeu, avec l'accord de CIG (servis
+   par le programme depuis « holo/… », jamais enregistrés ni envoyés ailleurs). Sans eux, on
    dessine nos propres silhouettes.
    ========================================================================== */
 (() => {
@@ -19,7 +19,7 @@
     const TIER = { 1: '#FF3B42', 2: '#FF8A1F', 3: '#FFC86B' };
     const HOLO = '#5CC8FF';
 
-    /* ---------- silhouettes maison (vaisseaux absents du Fankit) ---------- */
+    /* ---------- silhouettes maison (vaisseaux dont on n’a pas le modèle) ---------- */
     const SHAPES = {
         fighter: 'M50 4 L56 30 L60 34 L92 52 L92 60 L60 56 L58 74 L70 84 L70 90 L54 88 L50 96 L46 88 L30 90 L30 84 L42 74 L40 56 L8 60 L8 52 L40 34 L44 30 Z',
         cargo: 'M50 3 L60 12 L62 24 L74 26 L74 78 L64 80 L62 92 L38 92 L36 80 L26 78 L26 26 L38 24 L40 12 Z',
@@ -34,7 +34,7 @@
     function shapeSvg(name, w) {
         return `<svg viewBox="-6 -6 112 112" class="hd-holo-svg" style="width:${w}px"><path d="${SHAPES[shapeOf(name)]}" fill="${HOLO}" fill-opacity=".14" stroke="${HOLO}" stroke-width="1.6"/><path d="${SHAPES[shapeOf(name)]}" fill="none" stroke="${HOLO}" stroke-opacity=".35" stroke-width=".6" transform="translate(50 50) scale(.72) translate(-50 -50)"/></svg>`;
     }
-    /** Hologramme d'un vaisseau : modèle du Fankit si on l'a, sinon notre silhouette. */
+    /** Hologramme d'un vaisseau : modèle du jeu si on l’a, sinon notre silhouette. */
     function shipHolo(id, name, view, w) {
         if (id) return `<img class="hd-holo-img" src="holo/${esc(id)}_${view}.webp" alt="" style="width:${w}px" onerror="this.replaceWith(document.createRange().createContextualFragment(this.dataset.f))" data-f="${esc(shapeSvg(name, Math.round(w * (view === 'top' ? 1 : 0.55))))}">`;
         return shapeSvg(name, Math.round(w * (view === 'top' ? 1 : 0.55)));
@@ -52,6 +52,15 @@ ${part('rightArm', 'M28 46 C22 48 19 54 18 62 L14 100 C14 104 20 105 21 101 L28 
 ${part('leftLeg', 'M52 102 L67 102 L66 150 L63 190 C63 194 55 194 55 190 L53 150 Z')}
 ${part('rightLeg', 'M48 102 L33 102 L34 150 L37 190 C37 194 45 194 45 190 L47 150 Z')}
 <g stroke="${HOLO}" stroke-opacity=".25" stroke-width=".5" fill="none"><line x1="50" y1="42" x2="50" y2="98"/><line x1="32" y1="70" x2="68" y2="70"/></g></svg>`;
+    }
+    /** Hologramme du personnage tiré du jeu : silhouette + une couche par zone, teintée selon la blessure. */
+    let bodyReady = false;
+    function bodyHolo(z, w) {
+        if (!bodyReady) return bodySvg(z, Math.round(w * 0.62));
+        const layers = ['head', 'torso', 'leftArm', 'rightArm', 'leftLeg', 'rightLeg']
+            .filter((k) => z && TIER[z[k]])
+            .map((k) => `<i style="-webkit-mask-image:url(holo/body_${k}.webp);mask-image:url(holo/body_${k}.webp);background:${TIER[z[k]]}"></i>`).join('');
+        return `<div class="hd-bodyh" style="width:${w}px"><img src="holo/body_base.webp" alt="">${layers}</div>`;
     }
     const ZONE_FR = { head: 'Tête', torso: 'Torse', leftArm: 'Bras gauche', rightArm: 'Bras droit', leftLeg: 'Jambe gauche', rightLeg: 'Jambe droite' };
 
@@ -171,7 +180,7 @@ ${part('rightLeg', 'M48 102 L33 102 L34 150 L37 190 C37 194 45 194 45 190 L47 15
 </div>
 <article class="panel hd-center foot">
  <div class="hd-flags">${h.armistice ? '<span class="pill">ZONE D’ARMISTICE</span>' : '<span></span>'}<span class="pill ${h.crime ? 'red' : 'on'}">CRIMESTAT ${nf0.format(h.crime || 0)}</span></div>
- <div class="hd-body">${bodySvg(z, 190)}<div class="hd-base"></div></div>
+ <div class="hd-body">${bodyHolo(z, 240)}<div class="hd-base"></div></div>
  <div class="hd-tags">${tags || (injuries?.available ? '<span class="mut">Aucune blessure</span>' : '<span class="mut">Blessures : journal du jeu non trouvé</span>')}</div>
  <p class="hd-cap">${esc(LOCO[h.loco] || 'En jeu')}${h.place ? ` · ${esc(h.place)}` : ''}</p>
 </article>
@@ -204,7 +213,7 @@ ${part('rightLeg', 'M48 102 L33 102 L34 150 L37 190 C37 194 45 194 45 190 L47 15
         if (view === 'vol' && !p.vehicle) { box.innerHTML = '<p class="hint">Vous n’êtes pas dans un vaisseau.</p>'; return; }
         box.innerHTML = view === 'vol' ? renderFlight(h, p.holo) : renderFoot(h);
         const fk = $('[data-role="hud-fankit"]');
-        fk.hidden = !(view === 'vol' && p.holo);
+        fk.hidden = !((view === 'vol' && p.holo) || (view === 'pied' && bodyReady));
         if (!fk.hidden && !fk.innerHTML) fk.innerHTML = fankitNote();
     }
 
@@ -218,7 +227,8 @@ ${part('rightLeg', 'M48 102 L33 102 L34 150 L37 190 C37 194 45 194 45 190 L47 15
     });
 
     /* ================================ Radar ================================ */
-    function radar(rows, mine, meId) {
+    function radar(rows, mine, meId, hasBody) {
+        if (hasBody != null) bodyReady = !!hasBody;
         const W = 640, H = 560, cx = W / 2, cy = H / 2;
         const R = [102, 165, 225, 272], P = [0, 70, 134, 195, 250];
         const here = mine?.location, body = mine?.body, sys = mine?.system;
@@ -251,10 +261,10 @@ ${part('rightLeg', 'M48 102 L33 102 L34 150 L37 190 C37 194 45 194 45 190 L47 15
             if (r.ship) return `<div class="rd-h">${shipHolo(r.holo, r.ship, '34', 150)}<b>${esc(r.ship)}</b><small>${name}</small><div class="hd-two">${gauge('Coque', r.hull, '#3DD68C')}${gauge('Boucliers', r.shield, '#328BFF')}</div></div>`;
             const z = r.cards?.blessures?.z || {};
             const worst = Object.entries(z).filter(([, t]) => TIER[t]).sort((a, b) => a[1] - b[1])[0];
-            return `<div class="rd-h">${bodySvg(z, 46)}<b>${name}</b><small>${{ 1: 'À pied', 2: 'En EVA', 3: 'Assis' }[r.locomotion] || 'En jeu'}${worst ? ` · <span style="color:${TIER[worst[1]]}">T${worst[1]} ${ZONE_FR[worst[0]] || ''}</span>` : ''}</small>${gauge('Santé', r.health, hpCol(r.health))}</div>`;
+            return `<div class="rd-h">${bodyHolo(z, 74)}<b>${name}</b><small>${{ 1: 'À pied', 2: 'En EVA', 3: 'Assis' }[r.locomotion] || 'En jeu'}${worst ? ` · <span style="color:${TIER[worst[1]]}">T${worst[1]} ${ZONE_FR[worst[0]] || ''}</span>` : ''}</small>${gauge('Santé', r.health, hpCol(r.health))}</div>`;
         }).join('') : '<p class="hint">Aucun membre au même endroit que vous.</p>';
         const farHtml = far.length ? far.map((r) => `<div class="hd-row"><b>${esc(r.profiles?.pseudo || 'Membre')}</b><span class="${r.health != null && r.health <= 0.001 ? 'bad' : ''}">${r.health != null && r.health <= 0.001 ? 'MORT · ' : ''}${esc([r.ship || ({ 1: 'À pied', 2: 'EVA', 3: 'Assis' }[r.locomotion] || ''), [r.location, r.system].filter(Boolean).join(', ')].filter(Boolean).join(' · '))}</span></div>`).join('') : '<p class="hint">Personne d’autre en jeu.</p>';
-        const anyHolo = near.some((r) => r.holo);
+        const anyHolo = near.some((r) => r.holo) || (bodyReady && near.some((r) => !r.ship));
         return `<div class="rd-grid">
 <article class="panel rd-box">${s}${marks}<div class="rd-lg"><span><i style="background:#3DD68C"></i>En forme</span><span><i style="background:#F5A524"></i>Blessé</span><span><i style="background:#F97316"></i>Critique</span><span><i style="background:#E50914"></i>Mort</span></div></article>
 <div class="hd-col">
@@ -266,11 +276,11 @@ ${part('rightLeg', 'M48 102 L33 102 L34 150 L37 190 C37 194 45 194 45 190 L47 15
     }
 
     function fankitNote() {
-        return '<p class="hd-fankit">Modèles 3D : Fankit officiel de CIG, utilisés avec l’accord de CIG et seulement dans ce programme. Made by the Community. Star Citizen®, Roberts Space Industries® et Cloud Imperium® sont des marques déposées de Cloud Imperium Rights LLC. Non affilié à CIG.</p>';
+        return '<p class="hd-fankit">Hologrammes : modèles 3D des fichiers du jeu, utilisés avec l’accord de CIG et seulement dans ce programme. Star Citizen®, Roberts Space Industries® et Cloud Imperium® sont des marques déposées de Cloud Imperium Rights LLC. Non affilié à CIG.</p>';
     }
 
     window.ParallaxHud = {
-        telemetry(p) { lastTel = p; if ($('.page[data-page="hud"]')?.classList.contains('is-active')) renderHud(); },
+        telemetry(p) { lastTel = p; if (p && p.bodyHolo != null) bodyReady = !!p.bodyHolo; if ($('.page[data-page="hud"]')?.classList.contains('is-active')) renderHud(); },
         injuries(p) { injuries = p; if ($('.page[data-page="hud"]')?.classList.contains('is-active')) renderHud(); },
         show() { renderHud(); },
         radar,

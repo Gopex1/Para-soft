@@ -997,7 +997,7 @@
         $('[data-role="corpo-list"]').classList.toggle('raid', corpoView === 'raid');
         $('[data-role="corpo-pick-btn"]').hidden = compact;
         $('[data-role="corpo-list"]').classList.toggle('radar', corpoView === 'radar');
-        if (corpoView === 'radar') { $('[data-role="corpo-list"]').innerHTML = window.ParallaxHud.radar(rows, corpo.mine, corpo.me); return; }
+        if (corpoView === 'radar') { $('[data-role="corpo-list"]').innerHTML = window.ParallaxHud.radar(rows, corpo.mine, corpo.me, corpo.bodyHolo); return; }
         if (corpoView === 'raid') { $('[data-role="corpo-list"]').innerHTML = list.length ? list.map((r) => raidFrame(r)).join('') : `<p class="hint">${corpoFilter === 'jeu' ? 'Personne n’est en jeu en ce moment.' : 'Aucun membre ne partage son état pour l’instant.'}</p>`; return; }
         if (compact) { $('[data-role="corpo-list"]').innerHTML = list.length ? list.map((r) => compactMate(r, now)).join('') : `<p class="hint">${corpoFilter === 'jeu' ? 'Personne n’est en jeu en ce moment.' : 'Aucun membre ne partage son état pour l’instant.'}</p>`; return; }
         $('[data-role="corpo-list"]').innerHTML = list.length ? list.map((r) => {

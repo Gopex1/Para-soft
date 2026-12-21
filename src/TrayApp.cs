@@ -1634,7 +1634,7 @@ public sealed class TrayApp : ApplicationContext
             }
             var t = _telemetry.Latest;
             var mine = t is { GameState: 3 } ? new { location = t.Place, body = t.Body, system = t.StarSystem } : null;
-            _window.Post("corpo", new { rows, mine, me = AuthService.Profile?.Id, share = _settings.ShareLive, now = DateTime.UtcNow.ToString("o") });
+            _window.Post("corpo", new { rows, mine, bodyHolo = HoloStore.HasBody, me = AuthService.Profile?.Id, share = _settings.ShareLive, now = DateTime.UtcNow.ToString("o") });
         }
         catch (Exception ex) { Diagnostic.Log("Corpo en direct (lecture) : " + ex.Message); }
     }
@@ -2125,6 +2125,7 @@ public sealed class TrayApp : ApplicationContext
         shipKey = f?.ShipKey,
         holo = HoloStore.Ready && f is { HasVehicle: true } ? HoloStore.IdFor(f.ShipKey, f.ShipName) : null,
         hud = f == null ? null : HudView(f),
+        bodyHolo = HoloStore.HasBody,
         cards = f == null ? Array.Empty<object>() : TelemetryCards.Evaluate(f).Select(c => (object)new
         {
             id = c.Def.Id, cat = c.Def.Cat, sec = c.Def.Section, label = c.Def.Label, icon = c.Def.Icon,

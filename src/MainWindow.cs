@@ -113,7 +113,7 @@ public sealed class MainWindow : Form
     {
         var path = new Uri(e.Request.Uri).AbsolutePath.TrimStart('/');
         if (string.IsNullOrEmpty(path)) path = "index.html";
-        // Hologrammes (Fankit CIG) : déchiffrés en mémoire, servis seulement à l'interface du programme
+        // Hologrammes (modèles du jeu, accord de CIG) : déchiffrés en mémoire, servis seulement à l'interface du programme
         if (path.StartsWith("holo/", StringComparison.OrdinalIgnoreCase))
         {
             var img = HoloStore.Get(path.Substring(5));

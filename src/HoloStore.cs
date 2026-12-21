@@ -7,8 +7,8 @@ using System.Text.RegularExpressions;
 namespace ParallaxSignature;
 
 /// <summary>
-/// Hologrammes des vaisseaux, tirés des modèles 3D du Fankit officiel de CIG.
-/// CIG autorise leur usage à condition qu'ils restent strictement dans le programme : les images sont donc
+/// Hologrammes des vaisseaux et du personnage, tirés des modèles 3D des fichiers du jeu.
+/// CIG autorise leur usage à condition qu'ils restent strictement dans le programme (pas de diffusion, pas de vente) : les images sont donc
 /// livrées chiffrées (holo.pak), la clé n'est ni dans le dépôt ni dans le programme. Elle est donnée par le site
 /// aux seuls membres connectés, et les images ne sont déchiffrées qu'en mémoire (jamais écrites sur le disque).
 /// </summary>
@@ -19,36 +19,49 @@ public static class HoloStore
 
     public static bool Ready => _files != null;
 
-    /// <summary>Vaisseaux du Fankit : identifiant de l'image et motifs reconnus (classe du jeu ou nom affiché).</summary>
-    private static readonly (string Id, Regex Match)[] Ships =
+    /// <summary>Synonymes : classes du jeu qui partagent la coque d'un autre modèle.</summary>
+    private static readonly Dictionary<string, string> Alias = new(StringComparer.OrdinalIgnoreCase)
     {
-        ("sabre", new(@"^aegs[_ ]sabre(?![_ ](raven|peregrine))|^sabre(?! (raven|peregrine))", RegexOptions.IgnoreCase)),
-        ("f7cm", new(@"^anvl[_ ]hornet[_ ]f7c[_ ]?m|^f7c-?m\b", RegexOptions.IgnoreCase)),
-        ("khartu", new(@"^xian[_ ]scout|khartu", RegexOptions.IgnoreCase)),
-        ("mpuv", new(@"^argo[_ ]mpuv(?![_ ](passenger|transport|tractor))|^mpuv(?! (passenger|transport|tractor|personnel))", RegexOptions.IgnoreCase)),
-        ("defender", new(@"^banu[_ ]defender|^defender\b", RegexOptions.IgnoreCase)),
-        ("mustang", new(@"^cnou[_ ]mustang|^mustang\b", RegexOptions.IgnoreCase)),
-        ("mercury", new(@"^crus[_ ]star[_ ]?runner|mercury", RegexOptions.IgnoreCase)),
-        ("cutlass", new(@"^drak[_ ]cutlass[_ ](black|blue|red)|^cutlass (black|blue|red)", RegexOptions.IgnoreCase)),
-        ("blade", new(@"^vncl[_ ]blade|^(esperia )?blade$", RegexOptions.IgnoreCase)),
-        ("merlin", new(@"^krig[_ ]p52|merlin", RegexOptions.IgnoreCase)),
-        ("freelancer", new(@"^misc[_ ]freelancer|^freelancer", RegexOptions.IgnoreCase)),
-        ("600i", new(@"^orig[_ ]600i|^600i", RegexOptions.IgnoreCase)),
-        ("constellation", new(@"^rsi[_ ]constellation|^constellation", RegexOptions.IgnoreCase)),
-        ("cyclone", new(@"^tmbl[_ ]cyclone|^cyclone", RegexOptions.IgnoreCase)),
+        ["drak_cutlass"] = "drak_cutlass_black", ["drak_cutlass_steel"] = "drak_cutlass_black", ["drak_cutlass_tactical"] = "drak_cutlass_black",
+        ["xian_khartu"] = "xian_scout", ["crus_mercury"] = "crus_star_runner", ["krig_merlin"] = "krig_p52_merlin",
+        ["rsi_ursa"] = "rsi_ursa_rover", ["argo_mpuv_cargo"] = "argo_mpuv", ["argo_mpuv_passenger"] = "argo_mpuv_transport"
     };
 
-    /// <summary>Identifiant d'hologramme pour un vaisseau (classe du jeu ou nom), ou null s'il n'est pas dans le Fankit.</summary>
+    private static string Norm(string s) => Regex.Replace(s.Trim().ToLowerInvariant().Replace('-', '_').Replace(' ', '_'), "_+", "_");
+
+    /// <summary>Identifiant d'hologramme pour un vaisseau (classe du jeu, ou nom affiché), ou null si on n'a pas son modèle.</summary>
     public static string? IdFor(string? shipClass, string? shipName = null)
     {
-        foreach (var s in new[] { shipClass, shipName })
+        if (_ids == null) return null;
+        if (!string.IsNullOrWhiteSpace(shipClass))
         {
-            if (string.IsNullOrWhiteSpace(s)) continue;
-            var t = s.Trim();
-            foreach (var (id, re) in Ships) if (re.IsMatch(t)) return id;
+            var c = Norm(shipClass);
+            // La plus longue correspondance : « misc_freelancer_max » avant « misc_freelancer »
+            string? best = null;
+            foreach (var id in _ids)
+                if ((c == id || c.StartsWith(id + "_")) && (best == null || id.Length > best.Length)) best = id;
+            foreach (var (k, v) in Alias)
+                if ((c == k || c.StartsWith(k + "_")) && _ids.Contains(v) && (best == null || k.Length > best.Length)) best = v;
+            if (best != null) return best;
+        }
+        if (!string.IsNullOrWhiteSpace(shipName))
+        {
+            var n = Norm(shipName);
+            string? best = null;
+            foreach (var id in _ids)
+            {
+                var bare = id.Contains('_') ? id[(id.IndexOf('_') + 1)..] : id;
+                if ((n == bare || n.StartsWith(bare + "_")) && (best == null || bare.Length > best.Length)) best = id;
+            }
+            return best;
         }
         return null;
     }
+
+    private static HashSet<string>? _ids;
+
+    /// <summary>L'hologramme du personnage (corps et zones de blessure) est disponible.</summary>
+    public static bool HasBody => _files != null && _files.ContainsKey("body_base.webp");
 
     /// <summary>Récupère la clé auprès du site (membres connectés) et déchiffre les images en mémoire.</summary>
     public static async Task EnsureAsync()
@@ -66,6 +79,7 @@ public static class HoloStore
             s.CopyTo(ms);
             var all = ms.ToArray();
             _files = Parse(Decrypt(all, Convert.FromBase64String(b64)));
+            _ids = new HashSet<string>(_files.Keys.Where(k => k.EndsWith("_34.webp")).Select(k => k[..^8]), StringComparer.OrdinalIgnoreCase);
         }
         catch (Exception ex) { Diagnostic.Log("Hologrammes : " + ex.Message); }
         finally { _loading = false; }
