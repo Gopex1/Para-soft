@@ -545,7 +545,7 @@ public sealed class TrayApp : ApplicationContext
                     if (m.TryGetProperty("scale", out var osc) && osc.TryGetInt32(out var sc)) _settings.TelemetryScale = Math.Clamp(sc, 60, 200);
                     if (m.TryGetProperty("opacity", out var oop) && oop.TryGetInt32(out var opv)) _settings.TelemetryOpacity = Math.Clamp(opv, 30, 100);
                     if (m.TryGetProperty("corpoMode", out var ocm) && ocm.GetString() is string cm && cm is "vignettes" or "raid") _settings.CorpoOverlayMode = cm;
-                    if (m.TryGetProperty("corpoCols", out var occ) && occ.TryGetInt32(out var cc)) _settings.CorpoRaidColumns = Math.Clamp(cc, 1, 3);
+                    if (m.TryGetProperty("corpoCols", out var occ) && occ.TryGetInt32(out var ccols)) _settings.CorpoRaidColumns = Math.Clamp(ccols, 1, 3);
                     _settings.Save();
                     PushState();
                     break;
