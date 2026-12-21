@@ -758,10 +758,9 @@ public sealed class TelemetryAlerts
     public bool Evaluate(TelemetryFrame f)
     {
         var now = DateTime.UtcNow;
-        var hadHelmetAlert = NoHelmet != null;
         EvaluateHelmet(f, now);
         if (f.GameState != 3) return false;   // seulement en jeu
-        var fresh = !hadHelmetAlert && NoHelmet != null;
+        var fresh = false;   // l'alerte casque a son propre son, joué en boucle par le programme
         void Check(string key, bool bad, bool recovered, string text, bool major)
         {
             // La valeur doit rester mauvaise 3 s d'affilée : pas d'alerte sur une valeur passagère (démarrage, coupure des moteurs)

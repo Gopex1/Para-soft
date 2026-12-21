@@ -1532,6 +1532,32 @@ public sealed class TrayApp : ApplicationContext
         finally { _presenceBusy = false; }
     }
 
+    private System.Media.SoundPlayer? _helmetPlayer;
+    private bool _helmetPlaying;
+
+    /// <summary>Son de l'alerte casque : joué en boucle tant que le bandeau est affiché, coupé dès qu'il disparaît.</summary>
+    private void HelmetSound(bool on)
+    {
+        if (on == _helmetPlaying) return;
+        try
+        {
+            if (on)
+            {
+                if (_helmetPlayer == null)
+                {
+                    var stream = typeof(TrayApp).Assembly.GetManifestResourceStream("helmet-alert.wav");
+                    if (stream == null) return;
+                    _helmetPlayer = new System.Media.SoundPlayer(stream);
+                    _helmetPlayer.Load();
+                }
+                _helmetPlayer.PlayLooping();
+            }
+            else _helmetPlayer?.Stop();
+            _helmetPlaying = on;
+        }
+        catch (Exception ex) { Diagnostic.Log("Son de l'alerte casque : " + ex.Message); _helmetPlaying = on; }
+    }
+
     private void SyncCorpoPanel()
     {
         _telPanel.CorpoMates = _corpoMates;
@@ -1883,6 +1909,7 @@ public sealed class TrayApp : ApplicationContext
     {
         if (!_settings.TelemetryEnabled)
         {
+            HelmetSound(false);
             if (_telPanel.Visible) _telPanel.Hide();
             return;
         }
@@ -1903,6 +1930,8 @@ public sealed class TrayApp : ApplicationContext
         SyncCorpoPanel();
         var game = GameScreen.GameWindow();
         var foreground = game != IntPtr.Zero && GetForegroundWindow() == game;
+        // Son en boucle seulement quand le bandeau est vraiment à l'écran
+        HelmetSound(_telPanel.HelmetWarning != null && !_telPanel.Editing && foreground && f is { GameState: 3, MenuOpen: false });
         if (_telPanel.Editing)
         {
             // Placement en cours : toutes les cartes choisies, même sans valeur, pour pouvoir les placer
@@ -2075,6 +2104,7 @@ public sealed class TrayApp : ApplicationContext
     {
         _window.Quitting = true;
         _tray.Visible = false;
+        HelmetSound(false);
         _tray.Dispose();
         _hotkeys.Dispose();
         _log.Dispose();

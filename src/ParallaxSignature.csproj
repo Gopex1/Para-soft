@@ -22,6 +22,7 @@
 
   <ItemGroup>
     <EmbeddedResource Include="signatures.json" LogicalName="signatures.json" />
+    <EmbeddedResource Include="helmet-alert.wav" LogicalName="helmet-alert.wav" />
     <!-- Interface (HTML/CSS/JS) intégrée au programme -->
     <EmbeddedResource Include="ui\*.*" LogicalName="ui/%(Filename)%(Extension)" />
   </ItemGroup>
