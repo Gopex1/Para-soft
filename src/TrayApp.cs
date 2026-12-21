@@ -1510,6 +1510,8 @@ public sealed class TrayApp : ApplicationContext
             ["shield"] = inVehicle ? f!.ShieldLevel : null,
             ["qt_state"] = inVehicle ? QtLabel(f!.QtState) : null,
             ["qt_destination"] = inVehicle && f!.QtState == 4 ? f.QtDestination : null,
+            ["equip"] = EquipShare(),
+            ["combat"] = CombatShare(f),
             // Toutes les cartes de la télémétrie : chacun choisit lesquelles voir. Le solde seulement si le membre l'a accepté.
             ["share_balance"] = _settings.ShareBalance,
             ["cards"] = f == null ? null : TelemetryCards.Evaluate(f)
@@ -1632,6 +1634,18 @@ public sealed class TrayApp : ApplicationContext
             {
                 var id = HoloStore.IdFor(r["ship_class"]?.GetValue<string?>(), r["ship"]?.GetValue<string?>());
                 if (id != null && HoloStore.Ready) r["holo"] = id;
+                // Personnage avec l'équipement partagé par le membre, redessiné à partir des fichiers du jeu de ce PC
+                if (r["equip"] is System.Text.Json.Nodes.JsonArray eq && HoloStore.Ready)
+                {
+                    var kit = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                    foreach (var e in eq.OfType<System.Text.Json.Nodes.JsonObject>())
+                        if (e["s"]?.GetValue<string>() is { Length: > 0 and < 60 } s && e["c"]?.GetValue<string>() is { Length: > 0 and < 120 } c)
+                            kit[s] = c;
+                    r["charKey"] = HoloStore.KitKey(kit);
+                    var gm = HoloStore.Models;
+                    r["equipNames"] = new System.Text.Json.Nodes.JsonArray(kit.Select(kv => (System.Text.Json.Nodes.JsonNode)new System.Text.Json.Nodes.JsonObject
+                        { ["slot"] = kv.Key, ["name"] = gm?.ItemName(kv.Value) ?? kv.Value }).ToArray());
+                }
             }
             var t = _telemetry.Latest;
             var mine = t is { GameState: 3 } ? new { location = t.Place, body = t.Body, system = t.StarSystem } : null;
@@ -1993,9 +2007,76 @@ public sealed class TrayApp : ApplicationContext
         _gameSeen = running;
     }
 
+    /* ------------------------------------------------ coups reçus en vaisseau */
+    // Une face de bouclier qui baisse = des tirs arrivent de ce côté. La coque n'a qu'une valeur globale dans la télémétrie.
+    private float[] _prevFaces = Array.Empty<float>();
+    private float? _prevHull;
+    private string? _prevShipKey;
+    private readonly List<(int Face, long At)> _hits = new();
+    private long _hullAt;
+    private float _hullLoss;
+    private DateTime _fireSentAt;
+    private const long FireWindowMs = 12000;
+
+    private static long NowMs => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+    private bool UnderFire => _hits.Count > 0 || NowMs - _hullAt < FireWindowMs;
+
+    private void CombatTick(TelemetryFrame? f)
+    {
+        var now = NowMs;
+        _hits.RemoveAll(h => now - h.At > FireWindowMs);
+        if (now - _hullAt > FireWindowMs) _hullLoss = 0;
+        if (f is not { HasVehicle: true } || f.ShipKey != _prevShipKey)
+        {
+            _prevFaces = f is { HasVehicle: true } ? f.ShieldFaces.ToArray() : Array.Empty<float>();
+            _prevHull = f is { HasVehicle: true } ? f.Hull : null;
+            _prevShipKey = f?.HasVehicle == true ? f.ShipKey : null;
+            if (f is not { HasVehicle: true }) { _hits.Clear(); _hullAt = 0; _hullLoss = 0; }
+            return;
+        }
+        var faces = f.ShieldFaces;
+        for (var i = 0; i < Math.Min(faces.Count, _prevFaces.Length); i++)
+            if (_prevFaces[i] - faces[i] > 0.004f)
+            {
+                _hits.RemoveAll(h => h.Face == i);
+                _hits.Add((i, now));
+            }
+        if (f.Hull is float h && _prevHull is float ph && ph - h > 0.0005f)
+        {
+            _hullLoss = (now - _hullAt < FireWindowMs ? _hullLoss : 0) + (ph - h);
+            _hullAt = now;
+        }
+        _prevFaces = faces.ToArray();
+        _prevHull = f.Hull;
+        // Sous le feu : la corpo est prévenue toutes les 2 secondes au lieu de 10
+        if (UnderFire && _settings.ShareLive && DateTime.UtcNow - _fireSentAt > TimeSpan.FromSeconds(2))
+        {
+            _fireSentAt = DateTime.UtcNow;
+            _ = PresenceTickAsync(true);
+        }
+    }
+
+    private object? CombatShare(TelemetryFrame? f)
+    {
+        if (f is not { HasVehicle: true }) return null;
+        return new Dictionary<string, object?>
+        {
+            ["faces"] = f.ShieldFaces.Take(8).Select(v => Math.Round(v, 2)).ToArray(),
+            ["hits"] = _hits.Select(h => new { f = h.Face, t = h.At }).ToArray(),
+            ["hullAt"] = _hullAt > 0 ? _hullAt : null,
+            ["hullLoss"] = _hullLoss > 0 ? Math.Round(_hullLoss, 3) : null,
+        };
+    }
+
+    /// <summary>Équipement partagé avec la corpo : seulement les noms d'objets du jeu (pas de modèles), pour que chacun le redessine chez lui.</summary>
+    private object[]? EquipShare() => _log.Watching
+        ? _log.Equipment.Take(24).Select(kv => (object)new { s = kv.Key, c = kv.Value }).ToArray()
+        : null;
+
     private void TelemetryTick()
     {
         CheckGameStart();
+        if (_settings.TelemetryEnabled) CombatTick(_telemetry.Latest);
         if (!_settings.TelemetryEnabled)
         {
             HelmetSound(false);

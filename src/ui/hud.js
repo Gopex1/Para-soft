@@ -242,52 +242,59 @@ ${part('rightLeg', 'M48 102 L33 102 L34 150 L37 190 C37 194 45 194 45 190 L47 15
     });
 
     /* ================================ Radar ================================ */
+    // Vue « Hologrammes » de Corpo en direct : une carte par membre en jeu, avec son vaisseau ou son personnage équipé.
+    function memberCard(r) {
+        const name = esc(r.profiles?.pseudo || 'Membre');
+        if (r.ship) return shipCard(r, name);
+        const z = r.cards?.blessures?.z || {};
+        const worst = Object.entries(z).filter(([, t]) => TIER[t]).sort((a, b) => a[1] - b[1])[0];
+        const dead = r.health != null && r.health <= 0.001;
+        const inHand = (r.equipNames || []).find((e) => e.slot === 'weapon_attach_hand_right');
+        return `<div class="rd-h ${dead ? 'dead' : ''}">${bodyHolo(z, 84, r.charKey || 'nu')}<b>${name}</b><small>${dead ? '<em>MORT</em>' : ({ 1: 'À pied', 2: 'En EVA', 3: 'Assis' }[r.locomotion] || 'En jeu')}${worst ? ` · <span style="color:${TIER[worst[1]]}">T${worst[1]} ${ZONE_FR[worst[0]] || ''}</span>` : ''}</small>${inHand ? `<div class="rd-wep">${esc(inHand.name)}</div>` : ''}${gauge('Santé', r.health, hpCol(r.health))}</div>`;
+    }
     function radar(rows, mine, meId, hasBody) {
         if (hasBody != null) bodyReady = !!hasBody;
-        const W = 640, H = 560, cx = W / 2, cy = H / 2;
-        const R = [102, 165, 225, 272], P = [0, 70, 134, 195, 250];
-        const here = mine?.location, body = mine?.body, sys = mine?.system;
-        const lab = [here || 'Mon lieu', body || 'Ma planète', sys || 'Mon système', 'Ailleurs'];
-        const ring = (r) => (!r.in_game ? 4 : here && r.location === here ? 1 : body && r.body && r.body === body ? 2 : sys && r.system === sys ? 3 : 4);
-        const others = rows.filter((r) => r.profile_id !== meId && r.st[0] !== 'Hors ligne');
-        let s = `<svg class="rd-svg" viewBox="0 0 ${W} ${H}"><defs><radialGradient id="rdsw"><stop offset="0" stop-color="rgba(92,200,255,0)"/><stop offset="1" stop-color="rgba(92,200,255,.12)"/></radialGradient></defs>`;
-        R.forEach((r, i) => { s += `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="rgba(92,200,255,${0.35 - i * 0.06})" ${i ? 'stroke-dasharray="3 5"' : ''}/><text x="${cx + 6}" y="${cy - r + 14}" fill="rgba(176,179,184,.8)" font-size="10" letter-spacing="2">${esc(String(lab[i]).toUpperCase())}</text>`; });
-        s += `<line x1="${cx - 272}" y1="${cy}" x2="${cx + 272}" y2="${cy}" stroke="rgba(92,200,255,.08)"/><line x1="${cx}" y1="${cy - 272}" x2="${cx}" y2="${cy + 272}" stroke="rgba(92,200,255,.08)"/>`;
-        s += `<g class="rd-sweep" style="transform-origin:${cx}px ${cy}px"><path d="M${cx} ${cy} L${cx + 272 * Math.cos(-0.5)} ${cy + 272 * Math.sin(-0.5)} A272 272 0 0 0 ${cx + 272} ${cy} Z" fill="url(#rdsw)"/></g></svg>`;
-        let marks = `<div class="rd-m me" style="left:${(cx / W) * 100}%;top:${(cy / H) * 100}%">${bodySvg(null, 26)}<b>Moi</b></div>`;
-        const byRing = { 1: [], 2: [], 3: [], 4: [] };
-        others.forEach((r) => byRing[ring(r)].push(r));
-        Object.entries(byRing).forEach(([k, list]) => {
-            list.forEach((r, i) => {
-                const a = (i / Math.max(1, list.length)) * Math.PI * 2 + Number(k) * 0.7 - Math.PI / 2;
-                const x = cx + P[k] * Math.cos(a), y = cy + P[k] * Math.sin(a);
-                const hp = r.in_game ? r.health : null;
-                const dead = hp != null && hp <= 0.001;
-                const z = r.cards?.blessures?.z || {};
-                const t1 = Object.values(z).includes(1);
-                const sub = !r.in_game ? (r.st[0] === 'Menus' ? 'menus' : 'en ligne') : dead ? '<em>MORT</em>' : esc(r.ship || ({ 1: 'À pied', 2: 'EVA', 3: 'Assis' }[r.locomotion] || ''));
-                marks += `<div class="rd-m" style="left:${(x / W) * 100}%;top:${(y / H) * 100}%" title="${esc([r.location, r.body, r.system].filter(Boolean).join(' · '))}"><i style="background:${hpCol(hp)}${t1 ? ';box-shadow:0 0 0 3px rgba(255,59,66,.5)' : ''}"></i><b>${esc(r.profiles?.pseudo || 'Membre')}</b><small>${sub}</small></div>`;
-            });
+        const here = mine?.location;
+        const live = rows.filter((r) => r.profile_id !== meId && r.in_game && r.st?.[0] !== 'Hors ligne');
+        const fireFirst = (a, b) => (underFire(b) ? 1 : 0) - (underFire(a) ? 1 : 0);
+        const near = here ? live.filter((r) => r.location === here).sort(fireFirst) : [];
+        const groups = {};
+        live.filter((r) => !near.includes(r)).forEach((r) => {
+            const k = [r.location, r.body, r.system].filter(Boolean).join(' · ') || 'Lieu inconnu';
+            (groups[k] ||= []).push(r);
         });
-        const near = byRing[1];
-        const far = [...byRing[2], ...byRing[3], ...byRing[4]].filter((r) => r.in_game);
-        const nearHtml = near.length ? near.map((r) => {
-            const name = esc(r.profiles?.pseudo || 'Membre');
-            if (r.ship) return `<div class="rd-h">${shipHolo(r.holo, r.ship, '34', 150)}<b>${esc(r.ship)}</b><small>${name}</small><div class="hd-two">${gauge('Coque', r.hull, '#3DD68C')}${gauge('Boucliers', r.shield, '#328BFF')}</div></div>`;
-            const z = r.cards?.blessures?.z || {};
-            const worst = Object.entries(z).filter(([, t]) => TIER[t]).sort((a, b) => a[1] - b[1])[0];
-            return `<div class="rd-h">${bodyHolo(z, 74, 'nu')}<b>${name}</b><small>${{ 1: 'À pied', 2: 'En EVA', 3: 'Assis' }[r.locomotion] || 'En jeu'}${worst ? ` · <span style="color:${TIER[worst[1]]}">T${worst[1]} ${ZONE_FR[worst[0]] || ''}</span>` : ''}</small>${gauge('Santé', r.health, hpCol(r.health))}</div>`;
-        }).join('') : '<p class="hint">Aucun membre au même endroit que vous.</p>';
-        const farHtml = far.length ? far.map((r) => `<div class="hd-row"><b>${esc(r.profiles?.pseudo || 'Membre')}</b><span class="${r.health != null && r.health <= 0.001 ? 'bad' : ''}">${r.health != null && r.health <= 0.001 ? 'MORT · ' : ''}${esc([r.ship || ({ 1: 'À pied', 2: 'EVA', 3: 'Assis' }[r.locomotion] || ''), [r.location, r.system].filter(Boolean).join(', ')].filter(Boolean).join(' · '))}</span></div>`).join('') : '<p class="hint">Personne d’autre en jeu.</p>';
-        const anyHolo = near.some((r) => r.holo) || (bodyReady && near.some((r) => !r.ship));
-        return `<div class="rd-grid">
-<article class="panel rd-box">${s}${marks}<div class="rd-lg"><span><i style="background:#3DD68C"></i>En forme</span><span><i style="background:#F5A524"></i>Blessé</span><span><i style="background:#F97316"></i>Critique</span><span><i style="background:#E50914"></i>Mort</span></div></article>
-<div class="hd-col">
- <article class="panel hd-card"><h2 class="hd-ct">Près de vous${here ? ` · ${esc(here)}` : ''} <span>${near.length}</span></h2><div class="rd-near">${nearHtml}</div></article>
- <article class="panel hd-card"><h2 class="hd-ct">Plus loin <span>${far.length}</span></h2>${farHtml}</article>
- <p class="hint">Le jeu ne donne pas de coordonnées : les cercles sont des zones (même lieu, même planète, même système, ailleurs), pas des distances.${mine ? '' : ' Lancez le jeu pour vous placer au centre.'}</p>
- ${anyHolo ? fankitNote() : ''}
-</div></div>`;
+        const section = (title, list) => `<article class="panel hd-card"><h2 class="hd-ct">${title} <span>${list.length}</span></h2><div class="rd-near">${list.sort(fireFirst).map(memberCard).join('')}</div></article>`;
+        const parts = [];
+        if (near.length) parts.push(section(`Près de vous · ${esc(here)}`, near));
+        Object.entries(groups).sort((a, b) => b[1].length - a[1].length).forEach(([k, list]) => parts.push(section(esc(k), list)));
+        const anyHolo = live.some((r) => r.holo) || (bodyReady && live.some((r) => !r.ship));
+        return `<div class="rd-wrap">${parts.length ? parts.join('') : '<article class="panel hd-card"><p class="hint">Aucun autre membre en jeu pour le moment.</p></article>'}
+ <p class="hint">Personnages et vaisseaux redessinés sur ce PC à partir de l’équipement que chaque membre partage. Un membre sous le feu passe en tête, encadré de rouge.</p>
+ ${anyHolo ? fankitNote() : ''}</div>`;
+    }
+
+    // Combat : chaque membre envoie l'état de ses faces de bouclier et les coups reçus ces dernières secondes.
+    // Une face qui baisse = des tirs arrivent de ce côté. La coque n'a qu'une valeur globale dans la télémétrie du jeu.
+    const FACE_FR = ['avant', 'droite', 'arrière', 'gauche'];
+    function underFire(r) {
+        const c = r.combat; if (!c) return null;
+        const now = Date.now(), recent = (t) => t && now - t < 12000;
+        const faces = (c.hits || []).filter((h) => recent(h.t)).map((h) => h.f);
+        const hull = recent(c.hullAt);
+        return faces.length || hull ? { faces: [...new Set(faces)], hull, hullLoss: c.hullLoss } : null;
+    }
+    function shipCard(r, name) {
+        const fire = underFire(r);
+        const faces = r.combat?.faces?.length ? r.combat.faces : null;
+        let ring = shieldRing(faces, r.shield);
+        if (fire) fire.faces.forEach((i) => {
+            const rr = 74, a0 = ((-135 + i * 90 + 4) * Math.PI) / 180, a1 = ((-45 + i * 90 - 4) * Math.PI) / 180;
+            ring += `<path class="rd-hit" d="M${80 + rr * Math.cos(a0)} ${80 + rr * Math.sin(a0)} A${rr} ${rr} 0 0 1 ${80 + rr * Math.cos(a1)} ${80 + rr * Math.sin(a1)}" fill="none" stroke="#FF3B42" stroke-width="5" stroke-linecap="round"/>`;
+        });
+        const where = fire ? (fire.faces.length ? fire.faces.map((i) => FACE_FR[i]).join(' + ') : 'coque') : '';
+        return `<div class="rd-h rd-ship ${fire ? 'fire' : ''}">${fire ? `<div class="rd-fire">SOUS LE FEU · ${esc(where)}</div>` : ''}
+<div class="rd-shield"><svg viewBox="0 0 160 160">${ring}<foreignObject x="30" y="30" width="100" height="100"><div xmlns="http://www.w3.org/1999/xhtml" class="hd-shield-in">${shipHolo(r.holo, r.ship, 'top', 100)}</div></foreignObject></svg></div>
+<b>${esc(r.ship)}</b><small>${name}</small><div class="hd-two"><div class="${fire?.hull ? 'rd-hullhit' : ''}">${gauge('Coque', r.hull, '#3DD68C', fire?.hull && fire.hullLoss ? `−${Math.round(fire.hullLoss * 100)} · ${pct(r.hull)}` : undefined)}</div>${gauge('Boucliers', r.shield, '#328BFF')}</div></div>`;
     }
 
     function fankitNote() {
