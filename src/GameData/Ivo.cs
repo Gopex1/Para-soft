@@ -102,6 +102,19 @@ public static class Ivo
         var sMin = hasNodes && (mx2 - mn2).LengthSquared() > 0 ? mn2 : mn;
         var sMax = hasNodes && (mx2 - mn2).LengthSquared() > 0 ? mx2 : mx;
         var half = Vector3.Abs(sMax - sMin) / 2f; var center = (sMax + sMin) / 2f;
+        // Petits objets (armes, sacs) : les entiers sont déjà en mètres autour du centre (échelle 1) et non ramenés à la boîte.
+        // On le voit à ce que leurs valeurs ne dépassent pas la demi-taille de la boîte.
+        if (!useFloat)
+        {
+            var amax = Vector3.Zero;
+            for (int i = 0; i < nv; i++)
+            {
+                int p = vAt + i * vBpe;
+                amax = Vector3.Max(amax, Vector3.Abs(new Vector3(BitConverter.ToInt16(b, p), BitConverter.ToInt16(b, p + 2), BitConverter.ToInt16(b, p + 4)) / 32767f));
+            }
+            half = new Vector3(Fix(half.X, amax.X), Fix(half.Y, amax.Y), Fix(half.Z, amax.Z));
+            static float Fix(float h, float a) => h < 1f && a > 0 && a <= h * 1.02f ? 1f : h;
+        }
         for (int i = 0; i < nv; i++)
         {
             int p = vAt + i * vBpe;
