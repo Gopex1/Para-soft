@@ -359,7 +359,7 @@ public sealed class TrayApp : ApplicationContext
                 // Réservé à la direction (vérifié ici, pas seulement dans l'interface)
                 if (AuthService.SignedIn && AuthService.Profile?.Grade == "direction")
                 {
-                    if (m.TryGetProperty("on", out var on) && on.ValueKind == JsonValueKind.True) HoloTestMode.Start(() => _log.Equipment);
+                    if (m.TryGetProperty("on", out var hOn) && hOn.ValueKind == JsonValueKind.True) HoloTestMode.Start(() => _log.Equipment);
                     else HoloTestMode.Stop();
                 }
                 else HoloTestMode.Stop();
