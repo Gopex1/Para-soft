@@ -1,4 +1,3 @@
-#if HOLOTEST
 using System.Text;
 using System.Text.Json;
 using ParallaxSignature.GameData;
@@ -6,7 +5,7 @@ using ParallaxSignature.GameData;
 namespace ParallaxSignature;
 
 /// <summary>
-/// Version de test seulement (jamais publiée) : dessine le personnage équipé sous plusieurs angles dans
+/// Mode test des hologrammes, réservé à la direction : dessine le personnage équipé sous plusieurs angles dans
 /// « Téléchargements\Parallax test hologrammes », et recommence dès que le fichier de réglages « tune.json » change.
 /// </summary>
 public static class HoloTestMode
@@ -17,10 +16,24 @@ public static class HoloTestMode
 
     public static string Folder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads", "Parallax test hologrammes");
 
+    public static bool Active => _timer != null;
+
     public static void Start(Func<IReadOnlyDictionary<string, string>> equipment)
     {
+        if (_timer != null) return;
         Directory.CreateDirectory(Folder);
-        _timer = new System.Threading.Timer(_ => Tick(equipment), null, 3000, 2000);
+        GameModels.DrawGear = true;
+        _last = null;
+        _timer = new System.Threading.Timer(_ => Tick(equipment), null, 500, 2000);
+    }
+
+    public static void Stop()
+    {
+        _timer?.Dispose();
+        _timer = null;
+        GameModels.DrawGear = false;
+        GameModels.Tune = new();
+        HoloStore.Models?.ClearCharacters();
     }
 
     private static void Tick(Func<IReadOnlyDictionary<string, string>> equipment)
@@ -79,4 +92,3 @@ public static class HoloTestMode
         finally { _busy = false; }
     }
 }
-#endif

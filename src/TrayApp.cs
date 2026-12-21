@@ -264,9 +264,6 @@ public sealed class TrayApp : ApplicationContext
         var path = LogWatcher.FindGameLog(_settings.GameLogPath);
         _log.Start(path);
         HoloStore.Init(path);
-#if HOLOTEST
-        HoloTestMode.Start(() => _log.Equipment);
-#endif
         // Trouvé ailleurs que dans les dossiers habituels : on le retient pour les prochains démarrages
         if (path != null && !string.Equals(path, _settings.GameLogPath, StringComparison.OrdinalIgnoreCase)
             && !LogWatcher.DefaultPaths.Contains(path, StringComparer.OrdinalIgnoreCase))
@@ -358,6 +355,16 @@ public sealed class TrayApp : ApplicationContext
     {
         switch (type)
         {
+            case "holoTest":
+                // Réservé à la direction (vérifié ici, pas seulement dans l'interface)
+                if (AuthService.SignedIn && AuthService.Profile?.Grade == "direction")
+                {
+                    if (m.TryGetProperty("on", out var on) && on.ValueKind == JsonValueKind.True) HoloTestMode.Start(() => _log.Equipment);
+                    else HoloTestMode.Stop();
+                }
+                else HoloTestMode.Stop();
+                _window.Post("holoTest", new { on = HoloTestMode.Active, folder = HoloTestMode.Folder });
+                break;
             case "ready":
                 PushState();
                 PushUpdate();

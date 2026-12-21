@@ -212,6 +212,8 @@ public sealed class GameModels : IDisposable
         public Dictionary<string, string>? Kit { get; set; } // équipement imposé (mode test)
     }
     public static HoloTune Tune { get; set; } = new();
+    /// <summary>Armes et sac dessinés seulement en mode test (direction), tant que l'accroche n'est pas validée.</summary>
+    public static bool DrawGear { get; set; }
 
     /// <summary>Emplacements dessinés sur l'hologramme (le reste : chargeurs, medpens… est ignoré).</summary>
     public static readonly HashSet<string> DrawnPorts = new(StringComparer.OrdinalIgnoreCase)
@@ -276,7 +278,7 @@ public sealed class GameModels : IDisposable
         var parts = new List<Mesh?> { helmet ?? head, under ?? body, torso, arms, legs };
 
         var lm = Landmarks();
-        if (lm is var (hand, back, hip, H))
+        if (DrawGear && lm is var (hand, back, hip, H))
         {
             var t = Tune;
             var face = new Vector3(0, t.FaceSign, 0); var outward = new Vector3(t.RightSign, 0, 0);
