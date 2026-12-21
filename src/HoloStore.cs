@@ -65,17 +65,21 @@ public static class HoloStore
             using var ms = new MemoryStream();
             s.CopyTo(ms);
             var all = ms.ToArray();
-            var key = Convert.FromBase64String(b64);
-            var nonce = all.AsSpan(0, 12);
-            var tag = all.AsSpan(all.Length - 16, 16);
-            var cipher = all.AsSpan(12, all.Length - 28);
-            var plain = new byte[cipher.Length];
-            using (var gcm = new AesGcm(key, 16)) gcm.Decrypt(nonce, cipher, tag, plain, Encoding.ASCII.GetBytes("parallax-holo-v1"));
-            Array.Clear(key);
-            _files = Parse(plain);
+            _files = Parse(Decrypt(all, Convert.FromBase64String(b64)));
         }
         catch (Exception ex) { Diagnostic.Log("Hologrammes : " + ex.Message); }
         finally { _loading = false; }
+    }
+
+    private static byte[] Decrypt(byte[] all, byte[] key)
+    {
+        var nonce = all.AsSpan(0, 12);
+        var tag = all.AsSpan(all.Length - 16, 16);
+        var cipher = all.AsSpan(12, all.Length - 28);
+        var plain = new byte[cipher.Length];
+        using (var gcm = new AesGcm(key, 16)) gcm.Decrypt(nonce, cipher, tag, plain, Encoding.ASCII.GetBytes("parallax-holo-v1"));
+        Array.Clear(key);
+        return plain;
     }
 
     private static Dictionary<string, byte[]> Parse(byte[] b)
