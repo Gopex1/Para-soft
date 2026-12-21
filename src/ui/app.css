@@ -828,3 +828,8 @@ select.input option { background: #0a0b0d; }
 .hd-bodyh { position: relative; margin: 0 auto; aspect-ratio: 300 / 520; filter: drop-shadow(0 0 6px rgba(92, 200, 255, .35)); }
 .hd-bodyh img { position: absolute; inset: 0; width: 100%; height: 100%; }
 .hd-bodyh i { position: absolute; inset: 0; opacity: .7; -webkit-mask-size: 100% 100%; mask-size: 100% 100%; mix-blend-mode: screen; }
+
+.hd-wep { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 7px 9px; border: 1px solid var(--color-border-subtle); border-radius: 6px; margin-bottom: 7px; font-size: 12.5px; }
+.hd-wep i { font-style: normal; font-size: 10px; letter-spacing: .06em; padding: 2px 7px; border-radius: 10px; background: rgba(255, 255, 255, .08); color: var(--color-text-secondary); white-space: nowrap; }
+.hd-wep.on { border-color: var(--color-good); }
+.hd-wep.on i { background: var(--color-good); color: #0b1a10; }

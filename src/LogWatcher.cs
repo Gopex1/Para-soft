@@ -159,7 +159,33 @@ public sealed partial class LogWatcher : IDisposable
     public bool Watching => _timer.Enabled && _path != null;
 
     /* ------------------------------------------------------------ lecture */
-    private sealed record SavedState(string? SessionKey, long Position, Dictionary<string, Injury>? Injuries = null);
+    private sealed record SavedState(string? SessionKey, long Position, Dictionary<string, Injury>? Injuries = null, Dictionary<string, Gear>? Gear = null);
+
+    /* ------------------------------------------------------------ équipement */
+    /// <summary>Objet porté (lu dans les lignes « AttachmentReceived » du journal) : classe et emplacement actuel.</summary>
+    public sealed record Gear(string Class, string Port, DateTime At);
+    private readonly Dictionary<string, Gear> _gear = new();      // numéro de l'objet -> objet
+    private bool _gearDirty;
+    public event Action? GearChanged;
+    public static readonly HashSet<string> GearPorts = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "Armor_Helmet", "Armor_Torso", "Armor_Arms", "Armor_Legs", "Armor_Undersuit", "backpack",
+        "wep_stocked_2", "wep_stocked_3", "wep_sidearm", "weapon_attach_hand_right", "weapon_attach_hand_left",
+        "medPen_attach_1", "medPen_attach_2", "utility_attach_1", "utility_attach_2", "gadget_attach_1"
+    };
+    /// <summary>Équipement actuel : emplacement -> classe de l'objet.</summary>
+    public IReadOnlyDictionary<string, string> Equipment
+    {
+        get
+        {
+            var d = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var g in _gear.Values.OrderBy(g => g.At)) d[g.Port] = g.Class;
+            return d;
+        }
+    }
+
+    [GeneratedRegex(@"<AttachmentReceived> Player\[(?<p>[^\]]+)\] Attachment\[[^,\]]*, (?<cls>[^,\]]+), (?<id>\d+)\] Status\[[^\]]*\] Port\[(?<port>[^\]]+)\]")]
+    private static partial Regex AttachRe();
 
     private void LoadState()
     {
@@ -173,6 +199,7 @@ public sealed partial class LogWatcher : IDisposable
             _sessionKey = s.SessionKey;
             _position = s.Position;
             if (s.Injuries != null) foreach (var kv in s.Injuries) if (InjuryZones.Contains(kv.Key)) _injuries[kv.Key] = kv.Value;
+            if (s.Gear != null) foreach (var kv in s.Gear) _gear[kv.Key] = kv.Value;
         }
         catch { /* état illisible : on repart du début de la partie */ }
     }
@@ -182,7 +209,7 @@ public sealed partial class LogWatcher : IDisposable
         try
         {
             Directory.CreateDirectory(Settings.Folder);
-            File.WriteAllText(StatePath, JsonSerializer.Serialize(new SavedState(_sessionKey, _position, new Dictionary<string, Injury>(_injuries))));
+            File.WriteAllText(StatePath, JsonSerializer.Serialize(new SavedState(_sessionKey, _position, new Dictionary<string, Injury>(_injuries), new Dictionary<string, Gear>(_gear))));
         }
         catch { /* sans importance */ }
     }
@@ -224,6 +251,7 @@ public sealed partial class LogWatcher : IDisposable
             foreach (var line in lines.Take(lines.Length - 1)) ProcessLine(line.TrimEnd('\r'));
             SaveState();
             if (_injuriesDirty) { _injuriesDirty = false; InjuriesChanged?.Invoke(); }
+            if (_gearDirty) { _gearDirty = false; GearChanged?.Invoke(); }
         }
         catch (IOException) { /* fichier momentanément indisponible */ }
         catch (UnauthorizedAccessException) { /* idem */ }
@@ -293,6 +321,22 @@ public sealed partial class LogWatcher : IDisposable
         {
             Handle = pm.Groups["name"].Value;
             HandleFound?.Invoke(Handle);
+        }
+        // Équipement : chaque objet posé sur un emplacement du personnage (armure, armes, arme en main)
+        if (line.Contains("<AttachmentReceived>", StringComparison.Ordinal) && AttachRe().Match(line) is { Success: true } am
+            && (Handle == null || am.Groups["p"].Value.Equals(Handle, StringComparison.OrdinalIgnoreCase)))
+        {
+            var id = am.Groups["id"].Value; var port = am.Groups["port"].Value;
+            if (GearPorts.Contains(port))
+            {
+                // Un nouvel objet sur un emplacement d'armure remplace l'ancien
+                if (port.StartsWith("Armor_", StringComparison.OrdinalIgnoreCase) || port.Equals("backpack", StringComparison.OrdinalIgnoreCase))
+                    foreach (var k in _gear.Where(kv => kv.Value.Port.Equals(port, StringComparison.OrdinalIgnoreCase) && kv.Key != id).Select(kv => kv.Key).ToList()) _gear.Remove(k);
+                _gear[id] = new Gear(am.Groups["cls"].Value, port, at);
+                _gearDirty = true;
+            }
+            else if (_gear.Remove(id)) _gearDirty = true;   // l'objet est parti ailleurs (inventaire, caisse…)
+            if (_gear.Count > 64) foreach (var k in _gear.OrderBy(kv => kv.Value.At).Take(_gear.Count - 64).Select(kv => kv.Key).ToList()) _gear.Remove(k);
         }
         if (_playerEntityId == null && PlayerEntityRe().Match(line) is { Success: true } pe && long.TryParse(pe.Groups["id"].Value, out var eid))
             _playerEntityId = eid;

@@ -23,8 +23,6 @@
   <ItemGroup>
     <EmbeddedResource Include="signatures.json" LogicalName="signatures.json" />
     <EmbeddedResource Include="helmet-alert.wav" LogicalName="helmet-alert.wav" />
-    <!-- Hologrammes (modèles du jeu, accord de CIG), chiffrés : la clé n'est donnée qu'aux membres connectés -->
-    <EmbeddedResource Include="holo.pak" LogicalName="holo.pak" />
     <!-- Interface (HTML/CSS/JS) intégrée au programme -->
     <EmbeddedResource Include="ui\*.*" LogicalName="ui/%(Filename)%(Extension)" />
   </ItemGroup>
@@ -34,6 +32,8 @@
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.*" />
     <!-- Chiffrement de la session par Windows (DPAPI) -->
     <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="8.0.0" />
+    <!-- Décompression des fichiers du jeu (Data.p4k, format zstd) pour fabriquer les hologrammes -->
+    <PackageReference Include="ZstdSharp.Port" Version="0.9.1" />
   </ItemGroup>
 
 </Project>

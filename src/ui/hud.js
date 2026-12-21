@@ -55,12 +55,24 @@ ${part('rightLeg', 'M48 102 L33 102 L34 150 L37 190 C37 194 45 194 45 190 L47 15
     }
     /** Hologramme du personnage tiré du jeu : silhouette + une couche par zone, teintée selon la blessure. */
     let bodyReady = false;
-    function bodyHolo(z, w) {
+    function bodyHolo(z, w, key = 'nu') {
         if (!bodyReady) return bodySvg(z, Math.round(w * 0.62));
+        const k0 = encodeURIComponent(key || 'nu');
         const layers = ['head', 'torso', 'leftArm', 'rightArm', 'leftLeg', 'rightLeg']
             .filter((k) => z && TIER[z[k]])
-            .map((k) => `<i style="-webkit-mask-image:url(holo/body_${k}.webp);mask-image:url(holo/body_${k}.webp);background:${TIER[z[k]]}"></i>`).join('');
-        return `<div class="hd-bodyh" style="width:${w}px"><img src="holo/body_base.webp" alt="">${layers}</div>`;
+            .map((k) => `<i style="-webkit-mask-image:url(holo/char_${k0}_${k}.png);mask-image:url(holo/char_${k0}_${k}.png);background:${TIER[z[k]]}"></i>`).join('');
+        return `<div class="hd-bodyh" style="width:${w}px"><img src="holo/char_${k0}_base.png" alt="" onerror="this.style.visibility='hidden'">${layers}</div>`;
+    }
+    const SLOT = { Armor_Helmet: 'Casque', Armor_Torso: 'Torse', Armor_Arms: 'Bras', Armor_Legs: 'Jambes', Armor_Undersuit: 'Sous-combinaison', backpack: 'Sac à dos' };
+    const WSLOT = { weapon_attach_hand_right: 'EN MAIN', weapon_attach_hand_left: 'MAIN GAUCHE', wep_stocked_2: 'DOS', wep_stocked_3: 'DOS', wep_sidearm: 'CEINTURE', medPen_attach_1: 'MEDPEN', medPen_attach_2: 'MEDPEN', utility_attach_1: 'OUTIL', utility_attach_2: 'OUTIL', gadget_attach_1: 'GADGET' };
+    function equipCards(eq) {
+        if (!eq || !eq.length) return '';
+        const armor = Object.keys(SLOT).map((s) => eq.find((e) => e.slot === s)).filter(Boolean)
+            .map((e) => row(SLOT[e.slot], esc(e.name))).join('');
+        const weps = eq.filter((e) => WSLOT[e.slot]).sort((a, b) => (a.slot === 'weapon_attach_hand_right' ? -1 : b.slot === 'weapon_attach_hand_right' ? 1 : 0))
+            .map((e) => `<div class="hd-wep ${e.slot === 'weapon_attach_hand_right' ? 'on' : ''}"><span>${esc(e.name)}</span><i>${WSLOT[e.slot]}</i></div>`).join('');
+        return { armor: armor ? `<article class="panel hd-card"><h2 class="hd-ct">Équipement <span>lu dans le journal du jeu</span></h2>${armor}</article>` : '',
+            weps: weps ? `<article class="panel hd-card"><h2 class="hd-ct">Armes et objets</h2>${weps}</article>` : '' };
     }
     const ZONE_FR = { head: 'Tête', torso: 'Torse', leftArm: 'Bras gauche', rightArm: 'Bras droit', leftLeg: 'Jambe gauche', rightLeg: 'Jambe droite' };
 
@@ -162,7 +174,8 @@ ${part('rightLeg', 'M48 102 L33 102 L34 150 L37 190 C37 194 45 194 45 190 L47 15
     }
 
     const LOCO = { 1: 'À pied', 2: 'En EVA', 3: 'Assis' };
-    function renderFoot(h) {
+    function renderFoot(h, p) {
+        const eq = equipCards(p?.equip) || {};
         const z = {};
         Object.entries(injuries?.zones || {}).forEach(([k, v]) => { z[k] = v.t; });
         const tags = Object.entries(z).filter(([, t]) => TIER[t]).map(([k, t]) => `<span style="color:${TIER[t]}">${ZONE_FR[k] || k} · T${t}</span>`).join('');
@@ -177,10 +190,11 @@ ${part('rightLeg', 'M48 102 L33 102 L34 150 L37 190 C37 194 45 194 45 190 L47 15
   ${h.bodyTemp > 0 ? row('Température du corps', `${nf1.format(h.bodyTemp)} °C`, h.bodyTemp > 39 || h.bodyTemp < 35 ? 'bad' : '') : ''}
   ${row('Ivresse', h.intox ? nf0.format(h.intox) : 'aucune')}
  </article>
+ ${eq.armor || ''}
 </div>
 <article class="panel hd-center foot">
  <div class="hd-flags">${h.armistice ? '<span class="pill">ZONE D’ARMISTICE</span>' : '<span></span>'}<span class="pill ${h.crime ? 'red' : 'on'}">CRIMESTAT ${nf0.format(h.crime || 0)}</span></div>
- <div class="hd-body">${bodyHolo(z, 240)}<div class="hd-base"></div></div>
+ <div class="hd-body">${bodyHolo(z, 250, p?.charKey)}<div class="hd-base"></div></div>
  <div class="hd-tags">${tags || (injuries?.available ? '<span class="mut">Aucune blessure</span>' : '<span class="mut">Blessures : journal du jeu non trouvé</span>')}</div>
  <p class="hd-cap">${esc(LOCO[h.loco] || 'En jeu')}${h.place ? ` · ${esc(h.place)}` : ''}</p>
 </article>
@@ -194,6 +208,7 @@ ${part('rightLeg', 'M48 102 L33 102 L34 150 L37 190 C37 194 45 194 45 190 L47 15
   ${row('Radiation', nf2.format(h.rad ?? 0), h.rad > 1 ? 'bad' : '')}
   ${h.jurisdiction ? row('Juridiction', esc(h.jurisdiction)) : ''}
  </article>
+ ${eq.weps || ''}
  ${h.contract ? `<article class="panel hd-card"><h2 class="hd-ct">Mission</h2><strong>${esc(h.contract)}</strong>${h.objective ? `<p class="hint">${esc(h.objective)}</p>` : ''}</article>` : ''}
 </div></div>`;
     }
@@ -211,7 +226,7 @@ ${part('rightLeg', 'M48 102 L33 102 L34 150 L37 190 C37 194 45 194 45 190 L47 15
         const view = hudTab === 'auto' ? (p.vehicle ? 'vol' : 'pied') : hudTab;
         $('[data-role="hud-title"]').textContent = view === 'vol' ? `HUD Vol${h.ship ? ` · ${h.ship}` : ''}` : `HUD À pied${h.place ? ` · ${h.place}` : ''}`;
         if (view === 'vol' && !p.vehicle) { box.innerHTML = '<p class="hint">Vous n’êtes pas dans un vaisseau.</p>'; return; }
-        box.innerHTML = view === 'vol' ? renderFlight(h, p.holo) : renderFoot(h);
+        box.innerHTML = view === 'vol' ? renderFlight(h, p.holo) : renderFoot(h, p);
         const fk = $('[data-role="hud-fankit"]');
         fk.hidden = !((view === 'vol' && p.holo) || (view === 'pied' && bodyReady));
         if (!fk.hidden && !fk.innerHTML) fk.innerHTML = fankitNote();
@@ -261,7 +276,7 @@ ${part('rightLeg', 'M48 102 L33 102 L34 150 L37 190 C37 194 45 194 45 190 L47 15
             if (r.ship) return `<div class="rd-h">${shipHolo(r.holo, r.ship, '34', 150)}<b>${esc(r.ship)}</b><small>${name}</small><div class="hd-two">${gauge('Coque', r.hull, '#3DD68C')}${gauge('Boucliers', r.shield, '#328BFF')}</div></div>`;
             const z = r.cards?.blessures?.z || {};
             const worst = Object.entries(z).filter(([, t]) => TIER[t]).sort((a, b) => a[1] - b[1])[0];
-            return `<div class="rd-h">${bodyHolo(z, 74)}<b>${name}</b><small>${{ 1: 'À pied', 2: 'En EVA', 3: 'Assis' }[r.locomotion] || 'En jeu'}${worst ? ` · <span style="color:${TIER[worst[1]]}">T${worst[1]} ${ZONE_FR[worst[0]] || ''}</span>` : ''}</small>${gauge('Santé', r.health, hpCol(r.health))}</div>`;
+            return `<div class="rd-h">${bodyHolo(z, 74, 'nu')}<b>${name}</b><small>${{ 1: 'À pied', 2: 'En EVA', 3: 'Assis' }[r.locomotion] || 'En jeu'}${worst ? ` · <span style="color:${TIER[worst[1]]}">T${worst[1]} ${ZONE_FR[worst[0]] || ''}</span>` : ''}</small>${gauge('Santé', r.health, hpCol(r.health))}</div>`;
         }).join('') : '<p class="hint">Aucun membre au même endroit que vous.</p>';
         const farHtml = far.length ? far.map((r) => `<div class="hd-row"><b>${esc(r.profiles?.pseudo || 'Membre')}</b><span class="${r.health != null && r.health <= 0.001 ? 'bad' : ''}">${r.health != null && r.health <= 0.001 ? 'MORT · ' : ''}${esc([r.ship || ({ 1: 'À pied', 2: 'EVA', 3: 'Assis' }[r.locomotion] || ''), [r.location, r.system].filter(Boolean).join(', ')].filter(Boolean).join(' · '))}</span></div>`).join('') : '<p class="hint">Personne d’autre en jeu.</p>';
         const anyHolo = near.some((r) => r.holo) || (bodyReady && near.some((r) => !r.ship));
@@ -276,7 +291,7 @@ ${part('rightLeg', 'M48 102 L33 102 L34 150 L37 190 C37 194 45 194 45 190 L47 15
     }
 
     function fankitNote() {
-        return '<p class="hd-fankit">Hologrammes : modèles 3D des fichiers du jeu, utilisés avec l’accord de CIG et seulement dans ce programme. Star Citizen®, Roberts Space Industries® et Cloud Imperium® sont des marques déposées de Cloud Imperium Rights LLC. Non affilié à CIG.</p>';
+        return '<p class="hd-fankit">Hologrammes : fabriqués par le programme à partir des fichiers du jeu de ce PC, avec l’accord de CIG, et seulement dans ce programme. Star Citizen®, Roberts Space Industries® et Cloud Imperium® sont des marques déposées de Cloud Imperium Rights LLC. Non affilié à CIG.</p>';
     }
 
     window.ParallaxHud = {

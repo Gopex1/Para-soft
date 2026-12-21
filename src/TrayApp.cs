@@ -158,7 +158,7 @@ public sealed class TrayApp : ApplicationContext
             if (++_personalTick % 2 == 1) _ = PersonalRefineriesTickAsync();
         };
         _sessionTimer.Start();
-        _presenceTimer.Tick += (_, _) => { _ = PresenceTickAsync(false); if (!HoloStore.Ready) _ = HoloStore.EnsureAsync(); };
+        _presenceTimer.Tick += (_, _) => { _ = PresenceTickAsync(false); if (!HoloStore.Ready) HoloStore.Init(LogWatcher.FindGameLog(_settings.GameLogPath)); };
         _presenceTimer.Start();
         _valueTimer.Tick += (_, _) => _ = AutoValueTickAsync();
         _valueTimer.Start();
@@ -263,6 +263,7 @@ public sealed class TrayApp : ApplicationContext
         // Le journal sert au raffinage et aux stats : il est lu dès qu'il est trouvé
         var path = LogWatcher.FindGameLog(_settings.GameLogPath);
         _log.Start(path);
+        HoloStore.Init(path);
         // Trouvé ailleurs que dans les dossiers habituels : on le retient pour les prochains démarrages
         if (path != null && !string.Equals(path, _settings.GameLogPath, StringComparison.OrdinalIgnoreCase)
             && !LogWatcher.DefaultPaths.Contains(path, StringComparer.OrdinalIgnoreCase))
@@ -2126,12 +2127,21 @@ public sealed class TrayApp : ApplicationContext
         holo = HoloStore.Ready && f is { HasVehicle: true } ? HoloStore.IdFor(f.ShipKey, f.ShipName) : null,
         hud = f == null ? null : HudView(f),
         bodyHolo = HoloStore.HasBody,
+        charKey = HoloStore.KitKey(_log.Equipment),
+        equip = EquipView(),
         cards = f == null ? Array.Empty<object>() : TelemetryCards.Evaluate(f).Select(c => (object)new
         {
             id = c.Def.Id, cat = c.Def.Cat, sec = c.Def.Section, label = c.Def.Label, icon = c.Def.Icon,
             color = c.Value?.Color ?? c.Def.Color, text = c.Value?.Text, ratio = c.Value?.Ratio
         }).ToArray()
     };
+
+    /// <summary>Équipement lu dans le journal, avec les noms du jeu.</summary>
+    private object[] EquipView()
+    {
+        var gm = HoloStore.Models;
+        return _log.Equipment.Select(kv => (object)new { slot = kv.Key, cls = kv.Value, name = gm?.ItemName(kv.Value) ?? kv.Value }).ToArray();
+    }
 
     /// <summary>Valeurs brutes pour les HUD Vol et À pied (affichage seulement, rien n'agit sur le jeu).</summary>
     private object HudView(TelemetryFrame f)

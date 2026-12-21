@@ -1,117 +1,83 @@
-using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
-using System.Text.Json;
-using System.Text.RegularExpressions;
+using ParallaxSignature.GameData;
 
 namespace ParallaxSignature;
 
 /// <summary>
-/// Hologrammes des vaisseaux et du personnage, tirés des modèles 3D des fichiers du jeu.
-/// CIG autorise leur usage à condition qu'ils restent strictement dans le programme (pas de diffusion, pas de vente) : les images sont donc
-/// livrées chiffrées (holo.pak), la clé n'est ni dans le dépôt ni dans le programme. Elle est donnée par le site
-/// aux seuls membres connectés, et les images ne sont déchiffrées qu'en mémoire (jamais écrites sur le disque).
+/// Hologrammes des vaisseaux et du personnage, fabriqués par le programme à partir des fichiers du jeu installés sur ce PC
+/// (accord de CIG : les modèles restent dans le programme, rien n'est diffusé ni vendu). Lecture seule du dossier du jeu ;
+/// les images restent en mémoire et ne sont servies qu'à la fenêtre du programme.
 /// </summary>
 public static class HoloStore
 {
-    private static Dictionary<string, byte[]>? _files;
-    private static bool _loading;
+    private static GameModels? _gm;
+    private static string? _p4k;
+    private static Task? _loading;
+    private static readonly Dictionary<string, IReadOnlyDictionary<string, string>> _kits = new();
 
-    public static bool Ready => _files != null;
+    public static bool Ready => _gm != null;
+    public static bool HasBody => _gm != null;
+    public static GameModels? Models => _gm;
 
-    /// <summary>Synonymes : classes du jeu qui partagent la coque d'un autre modèle.</summary>
-    private static readonly Dictionary<string, string> Alias = new(StringComparer.OrdinalIgnoreCase)
+    /// <summary>Prépare la lecture des fichiers du jeu (en arrière-plan) à partir du chemin du Game.log.</summary>
+    public static void Init(string? gameLogPath)
     {
-        ["drak_cutlass"] = "drak_cutlass_black", ["drak_cutlass_steel"] = "drak_cutlass_black", ["drak_cutlass_tactical"] = "drak_cutlass_black",
-        ["xian_khartu"] = "xian_scout", ["crus_mercury"] = "crus_star_runner", ["krig_merlin"] = "krig_p52_merlin",
-        ["rsi_ursa"] = "rsi_ursa_rover", ["argo_mpuv_cargo"] = "argo_mpuv", ["argo_mpuv_passenger"] = "argo_mpuv_transport"
-    };
-
-    private static string Norm(string s) => Regex.Replace(s.Trim().ToLowerInvariant().Replace('-', '_').Replace(' ', '_'), "_+", "_");
-
-    /// <summary>Identifiant d'hologramme pour un vaisseau (classe du jeu, ou nom affiché), ou null si on n'a pas son modèle.</summary>
-    public static string? IdFor(string? shipClass, string? shipName = null)
-    {
-        if (_ids == null) return null;
-        if (!string.IsNullOrWhiteSpace(shipClass))
+        if (string.IsNullOrEmpty(gameLogPath)) return;
+        var dir = Path.GetDirectoryName(gameLogPath);
+        if (dir == null) return;
+        var p4k = Path.Combine(dir, "Data.p4k");
+        if (!File.Exists(p4k) || p4k.Equals(_p4k, StringComparison.OrdinalIgnoreCase) || _loading is { IsCompleted: false }) return;
+        _p4k = p4k;
+        _loading = Task.Run(() =>
         {
-            var c = Norm(shipClass);
-            // La plus longue correspondance : « misc_freelancer_max » avant « misc_freelancer »
-            string? best = null;
-            foreach (var id in _ids)
-                if ((c == id || c.StartsWith(id + "_")) && (best == null || id.Length > best.Length)) best = id;
-            foreach (var (k, v) in Alias)
-                if ((c == k || c.StartsWith(k + "_")) && _ids.Contains(v) && (best == null || k.Length > best.Length)) best = v;
-            if (best != null) return best;
-        }
-        if (!string.IsNullOrWhiteSpace(shipName))
-        {
-            var n = Norm(shipName);
-            string? best = null;
-            foreach (var id in _ids)
+            try
             {
-                var bare = id.Contains('_') ? id[(id.IndexOf('_') + 1)..] : id;
-                if ((n == bare || n.StartsWith(bare + "_")) && (best == null || bare.Length > best.Length)) best = id;
+                var cache = Path.Combine(Settings.Folder, "p4k-index.bin");
+                var gm = new GameModels(p4k, cache);
+                var old = _gm; _gm = gm; old?.Dispose();
+                Diagnostic.Log($"Hologrammes : {gm.ShipIds.Count} vaisseaux lus dans {p4k}");
             }
-            return best;
-        }
-        return null;
+            catch (Exception ex) { Diagnostic.Log("Hologrammes : fichiers du jeu illisibles : " + ex.Message); _p4k = null; }
+        });
     }
 
-    private static HashSet<string>? _ids;
+    /// <summary>Identifiant d'hologramme pour un vaisseau (classe du jeu ou nom affiché), ou null.</summary>
+    public static string? IdFor(string? shipClass, string? shipName = null) => _gm?.ShipId(shipClass, shipName);
 
-    /// <summary>L'hologramme du personnage (corps et zones de blessure) est disponible.</summary>
-    public static bool HasBody => _files != null && _files.ContainsKey("body_base.webp");
-
-    /// <summary>Récupère la clé auprès du site (membres connectés) et déchiffre les images en mémoire.</summary>
-    public static async Task EnsureAsync()
+    /// <summary>Clé courte d'un équipement (pour l'adresse de l'image), retenue pour pouvoir le redessiner.</summary>
+    public static string KitKey(IReadOnlyDictionary<string, string> kit)
     {
-        if (_files != null || _loading || !AuthService.SignedIn) return;
-        _loading = true;
+        var armor = kit.Where(k => k.Key.StartsWith("Armor_", StringComparison.OrdinalIgnoreCase))
+            .OrderBy(k => k.Key, StringComparer.OrdinalIgnoreCase).ToList();
+        if (armor.Count == 0) return "nu";
+        var key = Convert.ToHexString(SHA1.HashData(Encoding.UTF8.GetBytes(string.Join("|", armor.Select(k => k.Key + "=" + k.Value)))))[..12].ToLowerInvariant();
+        lock (_kits) _kits[key] = armor.ToDictionary(k => k.Key, k => k.Value);
+        return key;
+    }
+
+    /// <summary>Image demandée par l'interface : « vaisseau_34 », « vaisseau_top », « char_clé_base », « char_clé_head »…</summary>
+    public static byte[]? Get(string name)
+    {
+        var gm = _gm;
+        if (gm == null) return null;
+        var n = Path.GetFileNameWithoutExtension(name);
         try
         {
-            using var doc = await SiteApi.RpcAsync("holo_key", new { });
-            var b64 = doc.RootElement.ValueKind == JsonValueKind.String ? doc.RootElement.GetString() : null;
-            if (string.IsNullOrEmpty(b64)) return;
-            using var s = Assembly.GetExecutingAssembly().GetManifestResourceStream("holo.pak");
-            if (s == null) return;
-            using var ms = new MemoryStream();
-            s.CopyTo(ms);
-            var all = ms.ToArray();
-            _files = Parse(Decrypt(all, Convert.FromBase64String(b64)));
-            _ids = new HashSet<string>(_files.Keys.Where(k => k.EndsWith("_34.webp")).Select(k => k[..^8]), StringComparer.OrdinalIgnoreCase);
+            if (n.StartsWith("char_", StringComparison.OrdinalIgnoreCase))
+            {
+                var parts = n.Split('_', 3);
+                if (parts.Length < 3) return null;
+                IReadOnlyDictionary<string, string> kit = new Dictionary<string, string>();
+                if (parts[1] != "nu") lock (_kits) { if (!_kits.TryGetValue(parts[1], out var k)) return null; kit = k; }
+                var c = gm.Character(kit);
+                if (c == null) return null;
+                return parts[2] == "base" ? c.Value.Base : c.Value.Zones.TryGetValue(parts[2], out var z) && z.Length > 0 ? z : null;
+            }
+            var i = n.LastIndexOf('_');
+            if (i <= 0) return null;
+            return gm.Ship(n[..i], n[(i + 1)..]);
         }
-        catch (Exception ex) { Diagnostic.Log("Hologrammes : " + ex.Message); }
-        finally { _loading = false; }
+        catch (Exception ex) { Diagnostic.Log("Hologramme " + name + " : " + ex.Message); return null; }
     }
-
-    private static byte[] Decrypt(byte[] all, byte[] key)
-    {
-        var nonce = all.AsSpan(0, 12);
-        var tag = all.AsSpan(all.Length - 16, 16);
-        var cipher = all.AsSpan(12, all.Length - 28);
-        var plain = new byte[cipher.Length];
-        using (var gcm = new AesGcm(key, 16)) gcm.Decrypt(nonce, cipher, tag, plain, Encoding.ASCII.GetBytes("parallax-holo-v1"));
-        Array.Clear(key);
-        return plain;
-    }
-
-    private static Dictionary<string, byte[]> Parse(byte[] b)
-    {
-        var d = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
-        if (b.Length < 8 || Encoding.ASCII.GetString(b, 0, 4) != "HOLO") return d;
-        var n = BitConverter.ToInt32(b, 4);
-        var p = 8;
-        for (var i = 0; i < n && p < b.Length; i++)
-        {
-            int nl = BitConverter.ToUInt16(b, p); p += 2;
-            var name = Encoding.UTF8.GetString(b, p, nl); p += nl;
-            var len = BitConverter.ToInt32(b, p); p += 4;
-            d[name] = b.AsSpan(p, len).ToArray(); p += len;
-        }
-        return d;
-    }
-
-    /// <summary>Image déchiffrée (par ex. « cutlass_34.webp »), seulement pour l'interface du programme.</summary>
-    public static byte[]? Get(string name) => _files != null && _files.TryGetValue(name, out var v) ? v : null;
 }

@@ -113,13 +113,24 @@ public sealed class MainWindow : Form
     {
         var path = new Uri(e.Request.Uri).AbsolutePath.TrimStart('/');
         if (string.IsNullOrEmpty(path)) path = "index.html";
-        // Hologrammes (modèles du jeu, accord de CIG) : déchiffrés en mémoire, servis seulement à l'interface du programme
+        // Hologrammes : fabriqués en mémoire à partir des fichiers du jeu de ce PC (accord de CIG), servis seulement à cette fenêtre.
+        // Le dessin peut prendre une fraction de seconde : il se fait hors du fil de l'interface.
         if (path.StartsWith("holo/", StringComparison.OrdinalIgnoreCase))
         {
-            var img = HoloStore.Get(path.Substring(5));
-            e.Response = img == null
-                ? env.CreateWebResourceResponse(null, 404, "Not Found", "")
-                : env.CreateWebResourceResponse(new MemoryStream(img), 200, "OK", "Content-Type: image/webp\nCache-Control: no-store");
+            var deferral = e.GetDeferral();
+            var name = path.Substring(5);
+            Task.Run(() => HoloStore.Get(name)).ContinueWith(t =>
+            {
+                try
+                {
+                    var img = t.IsCompletedSuccessfully ? t.Result : null;
+                    e.Response = img == null
+                        ? env.CreateWebResourceResponse(null, 404, "Not Found", "")
+                        : env.CreateWebResourceResponse(new MemoryStream(img), 200, "OK", $"Content-Type: {(img.Length > 4 && img[0] == 0x89 && img[1] == 0x50 ? "image/png" : "image/webp")}\nCache-Control: max-age=3600");
+                }
+                catch { /* fenêtre fermée entre-temps */ }
+                finally { deferral.Complete(); }
+            }, TaskScheduler.FromCurrentSynchronizationContext());
             return;
         }
         var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("ui/" + path);
