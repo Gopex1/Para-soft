@@ -374,6 +374,12 @@
         if (document.activeElement !== opacity) opacity.value = ov.opacity;
         $('[data-role="ov-scale-v"]').textContent = `${scale.value} %`;
         $('[data-role="ov-opacity-v"]').textContent = `${opacity.value} %`;
+        // Corpo en direct en jeu : vignettes ou mode Raid
+        $('[data-role="ov-corpo"]').hidden = !chosen.includes('corpo');
+        const cMode = ov.corpoMode || 'vignettes';
+        $$('[data-corpo-mode]').forEach((b) => b.classList.toggle('is-on', b.dataset.corpoMode === cMode));
+        $('[data-role="ov-corpo-cols"]').hidden = cMode !== 'raid';
+        $$('[data-corpo-cols]').forEach((b) => b.classList.toggle('is-on', Number(b.dataset.corpoCols) === (ov.corpoCols || 2)));
         // Aperçu : les cartes choisies, avec leurs vraies valeurs
         const byId = new Map(cards.map((c) => [c.id, c]));
         const shown = chosen.map((id) => byId.get(id)).filter((c) => c && c.text != null);
@@ -408,6 +414,10 @@
         }
         const st = e.target.closest('[data-style]');
         if (st) { sendOverlay({ style: st.dataset.style }); return; }
+        const cm = e.target.closest('[data-corpo-mode]');
+        if (cm) { sendOverlay({ corpoMode: cm.dataset.corpoMode }); return; }
+        const cc = e.target.closest('[data-corpo-cols]');
+        if (cc) { sendOverlay({ corpoCols: Number(cc.dataset.corpoCols) }); return; }
         const co = e.target.closest('[data-corner]');
         if (co) sendOverlay({ corner: co.dataset.corner });
     });
@@ -776,7 +786,7 @@
     let corpoFilter = 'jeu';
     // Affichage « Réduit » : une vignette par joueur (pseudo, vaisseau ou à pied, zone, bonhomme, points de vie)
     let corpoView = 'normal';
-    try { corpoView = localStorage.getItem('parallax-corpo-view') === 'compact' ? 'compact' : 'normal'; } catch { /* stockage indisponible */ }
+    try { const v = localStorage.getItem('parallax-corpo-view'); corpoView = ['compact', 'raid'].includes(v) ? v : 'normal'; } catch { /* stockage indisponible */ }
     const fresh = (r, now) => now - new Date(r.updated_at).getTime() < 120000;
     /* ---------------- blessures : bonhomme vu de face (sa droite à gauche de l'image) ---------------- */
     const INJ_ZONES = [['head', 'Tête'], ['torso', 'Torse'], ['rightArm', 'Bras droit'], ['leftArm', 'Bras gauche'], ['rightLeg', 'Jambe droite'], ['leftLeg', 'Jambe gauche']];
@@ -858,10 +868,12 @@
         $$('[data-cf]').forEach((b) => b.classList.toggle('on', b.dataset.cf === corpoFilter));
         const order = { 'En jeu': 0, Menus: 1, 'En ligne': 2, 'Hors ligne': 3 };
         const list = (corpoFilter === 'jeu' ? playing : rows).sort((a, b) => order[a.st[0]] - order[b.st[0]] || (a.profiles?.pseudo || '').localeCompare(b.profiles?.pseudo || '', 'fr'));
-        const compact = corpoView === 'compact';
+        const compact = corpoView !== 'normal';
         $$('[data-cv]').forEach((b) => b.classList.toggle('on', b.dataset.cv === corpoView));
-        $('[data-role="corpo-list"]').classList.toggle('compact', compact);
+        $('[data-role="corpo-list"]').classList.toggle('compact', corpoView === 'compact');
+        $('[data-role="corpo-list"]').classList.toggle('raid', corpoView === 'raid');
         $('[data-role="corpo-pick-btn"]').hidden = compact;
+        if (corpoView === 'raid') { $('[data-role="corpo-list"]').innerHTML = list.length ? list.map((r) => raidFrame(r)).join('') : `<p class="hint">${corpoFilter === 'jeu' ? 'Personne n’est en jeu en ce moment.' : 'Aucun membre ne partage son état pour l’instant.'}</p>`; return; }
         if (compact) { $('[data-role="corpo-list"]').innerHTML = list.length ? list.map((r) => compactMate(r, now)).join('') : `<p class="hint">${corpoFilter === 'jeu' ? 'Personne n’est en jeu en ce moment.' : 'Aucun membre ne partage son état pour l’instant.'}</p>`; return; }
         $('[data-role="corpo-list"]').innerHTML = list.length ? list.map((r) => {
             const name = r.profiles?.pseudo || 'Membre';
@@ -893,6 +905,30 @@
                 ${cards ? `<div class="mrow">${cards}</div>` : ''}
             </div>${fig}</article>`;
         }).join('') : `<p class="hint">${corpoFilter === 'jeu' ? 'Personne n’est en jeu en ce moment.' : 'Aucun membre ne partage son état pour l’instant.'}</p>`;
+    }
+    // Mode Raid : pseudo en gras, vie en fond, badge de la blessure la plus grave, mini-bonhomme
+    const TIER_COL = { 1: '#FF3B42', 2: '#FF8A1F', 3: '#FFC86B' };
+    function miniBody(z) {
+        const c = (k) => (!z ? 'rgba(255,255,255,.1)' : z[k] ? TIER_COL[z[k]] : 'rgba(255,255,255,.3)');
+        return `<svg class="rd-body" viewBox="0 0 14 22" aria-hidden="true"><circle cx="7" cy="3" r="2.6" fill="${c('head')}"/><rect x="4.2" y="6.4" width="5.6" height="7.2" rx="1.2" fill="${c('torso')}"/><rect x="1.2" y="6.6" width="2.3" height="6.6" rx="1.1" fill="${c('rightArm')}"/><rect x="10.5" y="6.6" width="2.3" height="6.6" rx="1.1" fill="${c('leftArm')}"/><rect x="4.3" y="14.3" width="2.4" height="7.2" rx="1.1" fill="${c('rightLeg')}"/><rect x="7.3" y="14.3" width="2.4" height="7.2" rx="1.1" fill="${c('leftLeg')}"/></svg>`;
+    }
+    function raidFrame(r) {
+        const name = r.profiles?.pseudo || 'Membre';
+        const live = r.st[0] === 'En jeu';
+        const hp = live ? r.health : null;
+        const dead = hp != null && hp <= 0.001;
+        const col = hp == null ? '#6b7280' : dead ? '#E50914' : hp < 0.2 ? '#F97316' : hp < 0.5 ? '#F5A524' : '#3DD68C';
+        const z = live && r.cards?.blessures ? (r.cards.blessures.z || {}) : null;
+        const tiers = z ? Object.values(z).filter((t) => TIER_COL[t]) : [];
+        const worst = tiers.length ? Math.min(...tiers) : 0;
+        const cls = !live ? 'off' : dead ? 'dead' : hp < 0.2 ? 'crit' : hp < 0.5 ? 'low' : '';
+        return `<div class="rd ${cls}" title="${esc(name)}${live && r.ship ? ` · ${esc(r.ship)}` : ''}">
+            <i class="rd-fill" style="width:${hp == null || dead ? 0 : Math.max(0, Math.min(100, hp * 100))}%;background:${col}"></i>
+            <b class="rd-name">${esc(name)}</b>
+            ${worst && !dead ? `<span class="rd-tx t${worst}">T${worst}</span>` : ''}
+            <span class="rd-hp">${!live ? (r.st[0] === 'Hors ligne' ? 'hors ligne' : '—') : dead ? 'MORT' : hp == null ? '' : Math.round(hp * 100)}</span>
+            ${miniBody(z)}
+        </div>`;
     }
     function compactMate(r, now) {
         const name = r.profiles?.pseudo || 'Membre';

@@ -15,6 +15,10 @@ public sealed class TelemetryPanelForm : Form
     /// <summary>Membres affichés par la carte « Corpo en direct » : une petite carte par joueur, chacune placée où l'on veut.</summary>
     public List<CorpoMate> CorpoMates { get; set; } = new();
     private const int CorpoMax = 16;
+    /// <summary>Mode Raid : tous les membres dans une seule liste de cadres (pseudo, vie, blessures).</summary>
+    public bool CorpoRaid { get; set; }
+    public int CorpoRaidColumns { get; set; } = 2;
+    private const int RaidMax = 24;
     private readonly Dictionary<string, CorpoMate> _mates = new();
 
     private const int WS_EX_TOPMOST = 0x8, WS_EX_TRANSPARENT = 0x20, WS_EX_TOOLWINDOW = 0x80, WS_EX_LAYERED = 0x80000, WS_EX_NOACTIVATE = 0x08000000;
@@ -104,7 +108,25 @@ public sealed class TelemetryPanelForm : Form
     private int TileW => (int)(100 * _scale);
     private int TileH => (int)(132 * _scale);
 
-    private Size SizeOf(string id) => id.StartsWith("corpo:", StringComparison.Ordinal) ? new Size(TileW, TileH) : new Size(CellW, CellH);
+    private int FrameW => (int)(196 * _scale);
+    private int FrameH => (int)(32 * _scale);
+    private int FrameGap => Math.Max(2, (int)(4 * _scale));
+    private (int Cols, int Rows, int N) RaidGrid()
+    {
+        var n = Math.Min(MatesShown.Count, RaidMax);
+        var cols = Math.Clamp(Math.Min(CorpoRaidColumns, Math.Max(1, n)), 1, 3);
+        return (cols, Math.Max(1, (n + cols - 1) / cols), n);
+    }
+
+    private Size SizeOf(string id)
+    {
+        if (id == "corpo:raid")
+        {
+            var (cols, rows, _) = RaidGrid();
+            return new Size(cols * FrameW + (cols - 1) * FrameGap, rows * FrameH + (rows - 1) * FrameGap);
+        }
+        return id.StartsWith("corpo:", StringComparison.Ordinal) ? new Size(TileW, TileH) : new Size(CellW, CellH);
+    }
 
     /// <summary>La carte « Corpo en direct » devient une carte par membre en jeu (id « corpo:&lt;membre&gt; »).</summary>
     private List<(CardDef Def, CardValue Value)> Expand(List<(CardDef Def, CardValue Value)> cards)
@@ -115,6 +137,11 @@ public sealed class TelemetryPanelForm : Form
         var list = new List<(CardDef Def, CardValue Value)>(cards);
         var corpo = list[i];
         list.RemoveAt(i);
+        if (CorpoRaid)
+        {
+            if (MatesShown.Count > 0) list.Insert(i, (new CardDef("corpo:raid", "corpo", "Corpo en direct", "Mode Raid", "team", "g", _ => null), corpo.Value));
+            return list;
+        }
         var mates = MatesShown.Take(CorpoMax).Select(m => (new CardDef("corpo:" + m.Id, "corpo", "Corpo en direct", m.Name, "team", "g", _ => null), corpo.Value)).ToList();
         foreach (var m in MatesShown.Take(CorpoMax)) _mates["corpo:" + m.Id] = m;
         list.InsertRange(i, mates);
@@ -210,6 +237,12 @@ public sealed class TelemetryPanelForm : Form
         }
         // Membres de la corpo pas encore placés : rangés en haut, du côté opposé aux autres cartes, 4 par ligne
         var mates = _cards.Where(c => c.Def.Id.StartsWith("corpo:", StringComparison.Ordinal) && !_positions.ContainsKey(c.Def.Id)).ToList();
+        if (mates.Count == 1 && mates[0].Def.Id == "corpo:raid")
+        {
+            var rs = SizeOf("corpo:raid");
+            _rects["corpo:raid"] = new Rectangle(new Point(right ? _screen.Left + margin : _screen.Right - margin - rs.Width, _screen.Top + 120), rs);
+            mates.Clear();
+        }
         for (var k = 0; k < mates.Count; k++)
         {
             var mc = Math.Min(4, mates.Count);
@@ -316,7 +349,8 @@ public sealed class TelemetryPanelForm : Form
                 using var bg = new SolidBrush(Color.FromArgb(20, 24, 30));
                 g.FillRectangle(bg, lr);
             }
-            if (_mates.TryGetValue(def.Id, out var mate)) DrawMate(g, lr, mate);
+            if (def.Id == "corpo:raid") DrawRaid(g, lr);
+            else if (_mates.TryGetValue(def.Id, out var mate)) DrawMate(g, lr, mate);
             else DrawCard(g, lr, def, val);
             if (Editing)
             {
@@ -489,6 +523,105 @@ public sealed class TelemetryPanelForm : Form
             using (var fill = new SolidBrush(col)) g.FillRectangle(fill, bar.X, bar.Y, bar.Width * Math.Clamp(hpv, 0, 1), bar.Height);
         using var hpBrush = new SolidBrush(col);
         g.DrawString(hp is float hv2 ? (dead ? "Mort" : $"{Math.Round(hv2 * 100)} PV") : "—", hpFont, hpBrush, new RectangleF(t.X, by + 5 * s, t.Width, 13 * s), center);
+    }
+
+    /* ---------------------------------------------- mode Raid */
+    private static readonly Dictionary<int, Color> TierColor = new()
+    {
+        [1] = Color.FromArgb(255, 59, 66), [2] = Color.FromArgb(255, 138, 31), [3] = Color.FromArgb(255, 200, 107)
+    };
+
+    private void DrawRaid(Graphics g, Rectangle r)
+    {
+        var (cols, _, n) = RaidGrid();
+        var mates = MatesShown;
+        var blink = DateTime.Now.Millisecond < 500;
+        for (var i = 0; i < n; i++)
+        {
+            var f = new Rectangle(r.X + (i % cols) * (FrameW + FrameGap), r.Y + (i / cols) * (FrameH + FrameGap), FrameW, FrameH);
+            DrawFrame(g, f, mates[i], blink);
+        }
+    }
+
+    /// <summary>Un cadre : pseudo en gras, vie en fond, badge de la blessure la plus grave, mini-bonhomme des zones touchées.</summary>
+    private void DrawFrame(Graphics g, Rectangle f, CorpoMate m, bool blink)
+    {
+        var s = _scale;
+        var hp = m.Health;
+        var dead = hp is float d0 && d0 <= 0.001f;
+        var col = HpColor(hp);
+        using (var bg = new SolidBrush(dead ? Color.FromArgb(80, 8, 12) : Color.FromArgb(10, 12, 16)))
+        using (var path = Rounded(f, (int)(4 * s)))
+            g.FillPath(bg, path);
+        if (hp is float hv && hv > 0.005f && !dead)
+        {
+            var w = (int)(f.Width * Math.Clamp(hv, 0, 1));
+            using var fill = new SolidBrush(Color.FromArgb(82, col));
+            g.FillRectangle(fill, f.X + 1, f.Y + 1, Math.Max(0, w - 2), f.Height - 2);
+            using var line = new SolidBrush(col);
+            g.FillRectangle(line, f.X + 1, f.Bottom - (int)(3 * s) - 1, Math.Max(0, w - 2), (int)(3 * s));
+        }
+        var edge = dead ? Color.FromArgb(229, 9, 20) : hp is float he && he < 0.2f ? Color.FromArgb(249, 115, 22) : hp is float hl && hl < 0.5f ? Color.FromArgb(200, 245, 165, 36) : Color.FromArgb(60, 255, 255, 255);
+        using (var pen = new Pen(edge, hp is float hc && hc < 0.2f && !dead ? 2f : 1f))
+        using (var path = Rounded(f, (int)(4 * s)))
+            g.DrawPath(pen, path);
+
+        // Côté droit : mini-bonhomme, puis vie (ou MORT), puis badge Tx
+        var x = f.Right - (int)(6 * s);
+        var bodyW = 16 * s * 0.85f;
+        var bodyH = 26 * s * 0.85f;
+        x -= (int)bodyW;
+        DrawMiniBody(g, new RectangleF(x, f.Y + (f.Height - bodyH) / 2, bodyW, bodyH), m.Zones);
+        x -= (int)(5 * s);
+        using var smallBold = new Font("Segoe UI", 7.5f * s, FontStyle.Bold);
+        var right = new StringFormat { Alignment = StringAlignment.Far, LineAlignment = StringAlignment.Center, FormatFlags = StringFormatFlags.NoWrap };
+        var hpText = dead ? "MORT" : hp is float hv2 ? $"{Math.Round(hv2 * 100)}" : "";
+        var hpW = (int)Math.Ceiling(g.MeasureString(hpText.Length > 0 ? hpText : "0", smallBold).Width);
+        using (var hb = new SolidBrush(dead ? Color.FromArgb(255, 90, 95) : Color.FromArgb(215, 255, 255, 255)))
+            g.DrawString(hpText, smallBold, hb, new RectangleF(x - hpW, f.Y, hpW, f.Height), right);
+        x -= hpW + (int)(5 * s);
+        var worst = m.Zones is { Count: > 0 } z ? z.Values.Where(TierColor.ContainsKey).DefaultIfEmpty(0).Min() : 0;
+        if (worst > 0 && !dead)
+        {
+            using var tf = new Font("Segoe UI", 7f * s, FontStyle.Bold);
+            var label = $"T{worst}";
+            var tw = (int)(g.MeasureString(label, tf).Width + 4 * s);
+            var th = (int)(14 * s);
+            var tb = new Rectangle(x - tw, f.Y + (f.Height - th) / 2, tw, th);
+            var tc = TierColor[worst];
+            var on = worst != 1 || blink;
+            using (var bb = new SolidBrush(on ? tc : Color.FromArgb(110, tc)))
+            using (var path = Rounded(tb, (int)(3 * s)))
+                g.FillPath(bb, path);
+            using var tt = new SolidBrush(worst == 1 ? Color.White : Color.FromArgb(18, 10, 5));
+            g.DrawString(label, tf, tt, tb, new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center });
+            x = tb.X - (int)(5 * s);
+        }
+        // Pseudo en gras
+        using var nameFont = new Font("Segoe UI", 9.5f * s, dead ? FontStyle.Bold | FontStyle.Strikeout : FontStyle.Bold);
+        var left = new StringFormat { LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap };
+        var nameRect = new RectangleF(f.X + 8 * s, f.Y, Math.Max(10, x - f.X - 8 * s), f.Height);
+        using (var shadow = new SolidBrush(Color.FromArgb(200, 0, 0, 0)))
+            g.DrawString(m.Name, nameFont, shadow, new RectangleF(nameRect.X + 1, nameRect.Y + 1, nameRect.Width, nameRect.Height), left);
+        using (var nb = new SolidBrush(dead ? Color.FromArgb(150, 255, 255, 255) : Color.White))
+            g.DrawString(m.Name, nameFont, nb, nameRect, left);
+    }
+
+    /// <summary>Mini-bonhomme : tête, torse, bras, jambes ; zones blessées dans la couleur du niveau.</summary>
+    private static void DrawMiniBody(Graphics g, RectangleF b, Dictionary<string, int>? zones)
+    {
+        var k = Math.Min(b.Width / 14f, b.Height / 22f);
+        var ox = b.X + (b.Width - 14 * k) / 2;
+        var oy = b.Y + (b.Height - 22 * k) / 2;
+        Color C(string zone) => zones == null ? Color.FromArgb(28, 255, 255, 255)
+            : zones.TryGetValue(zone, out var t) && TierColor.TryGetValue(t, out var c) ? c : Color.FromArgb(80, 255, 255, 255);
+        RectangleF R(float x, float y, float w, float h) => new(ox + x * k, oy + y * k, w * k, h * k);
+        using (var br = new SolidBrush(C("head"))) g.FillEllipse(br, R(4.4f, .4f, 5.2f, 5.2f));
+        using (var br = new SolidBrush(C("torso"))) g.FillRectangle(br, R(4.2f, 6.4f, 5.6f, 7.2f));
+        using (var br = new SolidBrush(C("rightArm"))) g.FillRectangle(br, R(1.2f, 6.6f, 2.3f, 6.6f));
+        using (var br = new SolidBrush(C("leftArm"))) g.FillRectangle(br, R(10.5f, 6.6f, 2.3f, 6.6f));
+        using (var br = new SolidBrush(C("rightLeg"))) g.FillRectangle(br, R(4.3f, 14.3f, 2.4f, 7.2f));
+        using (var br = new SolidBrush(C("leftLeg"))) g.FillRectangle(br, R(7.3f, 14.3f, 2.4f, 7.2f));
     }
 
     private static void DrawRing(Graphics g, Rectangle r, float? ratio, Color color, float start, float span, float width)

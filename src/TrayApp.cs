@@ -544,6 +544,8 @@ public sealed class TrayApp : ApplicationContext
                         _settings.TelemetryCorner = co;
                     if (m.TryGetProperty("scale", out var osc) && osc.TryGetInt32(out var sc)) _settings.TelemetryScale = Math.Clamp(sc, 60, 200);
                     if (m.TryGetProperty("opacity", out var oop) && oop.TryGetInt32(out var opv)) _settings.TelemetryOpacity = Math.Clamp(opv, 30, 100);
+                    if (m.TryGetProperty("corpoMode", out var ocm) && ocm.GetString() is string cm && cm is "vignettes" or "raid") _settings.CorpoOverlayMode = cm;
+                    if (m.TryGetProperty("corpoCols", out var occ) && occ.TryGetInt32(out var cc)) _settings.CorpoRaidColumns = Math.Clamp(cc, 1, 3);
                     _settings.Save();
                     PushState();
                     break;
@@ -1530,6 +1532,13 @@ public sealed class TrayApp : ApplicationContext
         finally { _presenceBusy = false; }
     }
 
+    private void SyncCorpoPanel()
+    {
+        _telPanel.CorpoMates = _corpoMates;
+        _telPanel.CorpoRaid = _settings.CorpoOverlayMode == "raid";
+        _telPanel.CorpoRaidColumns = _settings.CorpoRaidColumns;
+    }
+
     private List<CorpoMate> _corpoMates = new();
     private DateTime _corpoOverlayNext = DateTime.MinValue;
 
@@ -1799,6 +1808,8 @@ public sealed class TrayApp : ApplicationContext
                 corner = _settings.TelemetryCorner,
                 scale = _settings.TelemetryScale,
                 opacity = _settings.TelemetryOpacity,
+                corpoMode = _settings.CorpoOverlayMode,
+                corpoCols = _settings.CorpoRaidColumns,
                 placed = _settings.TelemetryPositions.Count,
                 editing = _telPanel.Editing
             },
@@ -1888,12 +1899,13 @@ public sealed class TrayApp : ApplicationContext
             _corpoOverlayNext = DateTime.UtcNow.AddSeconds(10);
             _ = LoadCorpoOverlayAsync();
         }
-        _telPanel.CorpoMates = _corpoMates;
+        SyncCorpoPanel();
         var game = GameScreen.GameWindow();
         var foreground = game != IntPtr.Zero && GetForegroundWindow() == game;
         if (_telPanel.Editing)
         {
             // Placement en cours : toutes les cartes choisies, même sans valeur, pour pouvoir les placer
+            SyncCorpoPanel();
             _telPanel.ShowCards(OverlayCards(f, true), _settings.TelemetryStyle, _settings.TelemetryCorner, _settings.TelemetryScale, _settings.TelemetryOpacity,
                 Positions(), null, false, GameScreen.Bounds());
         }
@@ -1944,6 +1956,7 @@ public sealed class TrayApp : ApplicationContext
     {
         if (!_settings.TelemetryEnabled) return;
         if (!_settings.TelemetryPanel) { _settings.TelemetryPanel = true; _settings.Save(); }
+        SyncCorpoPanel();
         _telPanel.ShowCards(OverlayCards(_telemetry.Latest, true), _settings.TelemetryStyle, _settings.TelemetryCorner, _settings.TelemetryScale,
             _settings.TelemetryOpacity, Positions(), null, false, GameScreen.Bounds());
         _telPanel.BeginPlacement(Positions());

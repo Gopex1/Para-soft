@@ -87,6 +87,9 @@ public sealed class Settings
     public string TelemetryStyle { get; set; } = "mini-fond";   // mini-fond, mini-transparent, jauge-fond, jauge-transparent
     public string TelemetryCorner { get; set; } = "bas-gauche"; // bas-gauche, bas-droite, haut-gauche, haut-droite
     public int TelemetryScale { get; set; } = 100;
+    /// <summary>Carte « Corpo en direct » en jeu : « vignettes » (une carte par joueur) ou « raid » (liste de cadres).</summary>
+    public string CorpoOverlayMode { get; set; } = "vignettes";
+    public int CorpoRaidColumns { get; set; } = 2;
     public int TelemetryOpacity { get; set; } = 90;
     public Dictionary<string, float[]> TelemetryPositions { get; set; } = new();   // cartes placées librement : [x, y] en fraction de l'écran
     public string? TelemetryPassphrase { get; set; }   // seulement si le programme ne la trouve pas dans le profil du jeu

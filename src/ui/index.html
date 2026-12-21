@@ -397,6 +397,7 @@
                     <div class="tabs" data-role="corpo-view" aria-label="Affichage">
                         <button type="button" data-cv="normal" class="on">Normal</button>
                         <button type="button" data-cv="compact">Réduit</button>
+                        <button type="button" data-cv="raid">Raid</button>
                     </div>
                     <button class="btn btn-ghost btn-small" type="button" data-action="corpo-pick" data-role="corpo-pick-btn">Choisir les cartes</button>
                 </div>
@@ -489,6 +490,19 @@
                         <div class="ov-sliders">
                             <label><span>Taille <b data-role="ov-scale-v"></b></span><input type="range" min="60" max="200" step="10" data-role="ov-scale"></label>
                             <label><span>Opacité <b data-role="ov-opacity-v"></b></span><input type="range" min="30" max="100" step="5" data-role="ov-opacity"></label>
+                        </div>
+                        <div class="ov-corpo" data-role="ov-corpo" hidden>
+                            <p class="field-label">Corpo en direct en jeu</p>
+                            <div class="segmented" data-role="ov-corpo-mode">
+                                <button type="button" data-corpo-mode="vignettes">Vignettes · une carte par joueur</button>
+                                <button type="button" data-corpo-mode="raid">Raid · liste de cadres</button>
+                            </div>
+                            <div class="segmented ov-corpo-cols" data-role="ov-corpo-cols">
+                                <span class="field-note">Colonnes</span>
+                                <button type="button" data-corpo-cols="1">1</button>
+                                <button type="button" data-corpo-cols="2">2</button>
+                                <button type="button" data-corpo-cols="3">3</button>
+                            </div>
                         </div>
                         <p class="field-label">Aperçu</p>
                         <div class="ov-preview" data-role="ov-preview"></div>
