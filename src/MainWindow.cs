@@ -113,7 +113,7 @@ public sealed class MainWindow : Form
     {
         var path = new Uri(e.Request.Uri).AbsolutePath.TrimStart('/');
         if (string.IsNullOrEmpty(path)) path = "index.html";
-        // Hologrammes : fabriqués en mémoire à partir des fichiers du jeu de ce PC (accord de CIG), servis seulement à cette fenêtre.
+        // Hologrammes : fabriqués en mémoire à partir des fichiers du jeu de ce PC, servis seulement à cette fenêtre.
         // Le dessin peut prendre une fraction de seconde : il se fait hors du fil de l'interface.
         if (path.StartsWith("holo/", StringComparison.OrdinalIgnoreCase))
         {

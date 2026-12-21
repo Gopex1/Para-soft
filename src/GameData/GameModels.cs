@@ -5,7 +5,7 @@ using System.Text.RegularExpressions;
 namespace ParallaxSignature.GameData;
 
 /// <summary>
-/// Hologrammes fabriqués à partir des fichiers du jeu installés sur ce PC (accord de CIG : rien ne sort du programme).
+/// Hologrammes fabriqués à partir des fichiers du jeu installés sur ce PC : rien ne sort du programme.
 /// Vaisseaux, véhicules, personnage et équipement. Les images restent en mémoire, jamais écrites sur le disque.
 /// </summary>
 public sealed class GameModels : IDisposable

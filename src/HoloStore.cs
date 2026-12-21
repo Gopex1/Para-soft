@@ -6,7 +6,7 @@ namespace ParallaxSignature;
 
 /// <summary>
 /// Hologrammes des vaisseaux et du personnage, fabriqués par le programme à partir des fichiers du jeu installés sur ce PC
-/// (accord de CIG : les modèles restent dans le programme, rien n'est diffusé ni vendu). Lecture seule du dossier du jeu ;
+/// : les modèles restent dans le programme, rien n'est diffusé ni vendu. Lecture seule du dossier du jeu ;
 /// les images restent en mémoire et ne sont servies qu'à la fenêtre du programme.
 /// </summary>
 public static class HoloStore

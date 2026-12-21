@@ -1,7 +1,7 @@
 /* ==========================================================================
    PARALLAX SIGNATURE — HUD Vol, HUD À pied et Radar de la corpo
    Affichage seulement : rien ici n'agit sur le jeu.
-   Les hologrammes viennent des modèles 3D du jeu, avec l'accord de CIG (servis
+   Les hologrammes sont dessinés à partir des fichiers du jeu de ce PC (servis
    par le programme depuis « holo/… », jamais enregistrés ni envoyés ailleurs). Sans eux, on
    dessine nos propres silhouettes.
    ========================================================================== */
@@ -298,7 +298,7 @@ ${part('rightLeg', 'M48 102 L33 102 L34 150 L37 190 C37 194 45 194 45 190 L47 15
     }
 
     function fankitNote() {
-        return '<p class="hd-fankit">Hologrammes : fabriqués par le programme à partir des fichiers du jeu de ce PC, avec l’accord de CIG, et seulement dans ce programme. Star Citizen®, Roberts Space Industries® et Cloud Imperium® sont des marques déposées de Cloud Imperium Rights LLC. Non affilié à CIG.</p>';
+        return '<p class="hd-fankit">Hologrammes : fabriqués par le programme à partir des fichiers du jeu de ce PC, et seulement dans ce programme. Star Citizen®, Roberts Space Industries® et Cloud Imperium® sont des marques déposées de Cloud Imperium Rights LLC. Non affilié à CIG.</p>';
     }
 
     window.ParallaxHud = {
