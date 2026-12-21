@@ -48,7 +48,7 @@ public static class HoloStore
     /// <summary>Clé courte d'un équipement (pour l'adresse de l'image), retenue pour pouvoir le redessiner.</summary>
     public static string KitKey(IReadOnlyDictionary<string, string> kit)
     {
-        var armor = kit.Where(k => k.Key.StartsWith("Armor_", StringComparison.OrdinalIgnoreCase))
+        var armor = kit.Where(k => GameModels.DrawnPorts.Contains(k.Key))
             .OrderBy(k => k.Key, StringComparer.OrdinalIgnoreCase).ToList();
         if (armor.Count == 0) return "nu";
         var key = Convert.ToHexString(SHA1.HashData(Encoding.UTF8.GetBytes(string.Join("|", armor.Select(k => k.Key + "=" + k.Value)))))[..12].ToLowerInvariant();

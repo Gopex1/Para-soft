@@ -194,29 +194,162 @@ public sealed class GameModels : IDisposable
         return p.EndsWith(".skinm", StringComparison.OrdinalIgnoreCase) ? Skin(p) : Prop(p);
     }
 
-    /// <summary>
-    /// Personnage avec son équipement. kit : emplacement -> objet (Armor_Helmet, Armor_Torso, Armor_Arms, Armor_Legs,
-    /// Armor_Undersuit, backpack). Renvoie l'image de base et un masque par zone de blessure.
-    /// </summary>
-    public (byte[] Base, Dictionary<string, byte[]> Zones)? Character(IReadOnlyDictionary<string, string> kit)
+    /* ------------------------------------------------- accroche des armes et du sac */
+    /// <summary>Réglages de l'accroche (lisibles depuis un fichier en mode test, pour les ajuster sans recompiler).</summary>
+    public sealed class HoloTune
     {
-        var key = "char/" + string.Join("|", kit.OrderBy(k => k.Key).Select(k => k.Key + "=" + k.Value));
-        if (_cache.TryGetValue(key + "/base", out var cached))
-            return (cached, Zones.ToDictionary(z => z, z => _cache.TryGetValue($"{key}/{z}", out var zz) ? zz : Array.Empty<byte>()));
+        public float RightSign { get; set; } = -1;          // côté de la main droite sur l'axe x du modèle
+        public float FaceSign { get; set; } = -1;           // le personnage regarde vers y * FaceSign
+        public string WeaponFwd { get; set; } = "+y";       // axe du canon dans les modèles d'armes
+        public string WeaponUp { get; set; } = "+z";
+        public float[] Hand { get; set; } = { 0, 0, 0 };    // décalages (mètres, repère du personnage)
+        public float[] Back { get; set; } = { 0, 0, 0 };
+        public float[] Hip { get; set; } = { 0, 0, 0 };
+        public float[] Pack { get; set; } = { 0, 0, 0 };
+        public float BackAngle { get; set; } = 35;          // inclinaison des armes dans le dos (degrés)
+        public float HandPitch { get; set; } = 0;           // canon vers le bas (degrés) pour l'arme en main
+        public bool PackMove { get; set; } = true;          // false : le sac garde la position de son modèle
+        public Dictionary<string, string>? Kit { get; set; } // équipement imposé (mode test)
+    }
+    public static HoloTune Tune { get; set; } = new();
 
+    /// <summary>Emplacements dessinés sur l'hologramme (le reste : chargeurs, medpens… est ignoré).</summary>
+    public static readonly HashSet<string> DrawnPorts = new(StringComparer.OrdinalIgnoreCase)
+    { "Armor_Helmet", "Armor_Torso", "Armor_Arms", "Armor_Legs", "Armor_Undersuit", "backpack", "weapon_attach_hand_right", "wep_stocked_2", "wep_stocked_3", "wep_sidearm" };
+
+    public IEnumerable<string> PropNames => _props.Keys;
+
+    private static Vector3 Axis(string a)
+    {
+        var sgn = a.StartsWith('-') ? -1f : 1f;
+        return char.ToLowerInvariant(a[^1]) switch { 'x' => new(sgn, 0, 0), 'y' => new(0, sgn, 0), _ => new(0, 0, sgn) };
+    }
+    private static Vector3 V3(float[] f) => f is { Length: 3 } ? new(f[0], f[1], f[2]) : Vector3.Zero;
+    private static (Vector3 Min, Vector3 Max) Box(Vector3[] v)
+    {
+        var mn = new Vector3(float.MaxValue); var mx = new Vector3(float.MinValue);
+        foreach (var p in v) { mn = Vector3.Min(mn, p); mx = Vector3.Max(mx, p); }
+        return (mn, mx);
+    }
+
+    /// <summary>Tourne et place un objet : ses axes (avant, haut) deviennent (fwd, up), son point « anchor » va en « pos ».</summary>
+    private static Mesh Place(Mesh m, Vector3 fLoc, Vector3 uLoc, Vector3 fwd, Vector3 up, Vector3 anchor, Vector3 pos)
+    {
+        fwd = Vector3.Normalize(fwd); up = Vector3.Normalize(up - Vector3.Dot(up, fwd) * fwd);
+        var sLoc = Vector3.Cross(fLoc, uLoc); var side = Vector3.Cross(fwd, up);
+        var v = new Vector3[m.V.Length];
+        for (int i = 0; i < v.Length; i++)
+        {
+            var q = m.V[i] - anchor;
+            v[i] = pos + fwd * Vector3.Dot(q, fLoc) + up * Vector3.Dot(q, uLoc) + side * Vector3.Dot(q, sLoc);
+        }
+        return new Mesh { V = v, I = m.I };
+    }
+
+    /// <summary>Repères lus sur le corps (pose en T) : main droite, dos, hanche droite.</summary>
+    public (Vector3 Hand, Vector3 Back, Vector3 Hip, float Height)? Landmarks()
+    {
+        var body = Skin(BodyDir + "m_body.skinm");
+        if (body == null) return null;
+        var t = Tune; var (mn, mx) = Box(body.V); var H = mx.Z;
+        var arm = body.V.Where(p => p.Z > .7f * H && p.Z < .92f * H && p.X * t.RightSign > 0).ToArray();
+        var far = arm.Max(p => p.X * t.RightSign);
+        var tips = arm.Where(p => p.X * t.RightSign > far - .09f).ToArray();
+        var hand = tips.Aggregate(Vector3.Zero, (a, p) => a + p) / Math.Max(1, tips.Length);
+        var chest = body.V.Where(p => p.Z > .68f * H && p.Z < .80f * H && Math.Abs(p.X) < .16f).ToArray();
+        var backY = -t.FaceSign > 0 ? chest.Max(p => p.Y) : chest.Min(p => p.Y);
+        var back = new Vector3(0, backY, .74f * H);
+        var hips = body.V.Where(p => p.Z > .50f * H && p.Z < .56f * H && p.X * t.RightSign > 0).ToArray();
+        var hip = new Vector3(hips.Max(p => p.X * t.RightSign) * t.RightSign, hips.Average(p => p.Y), .53f * H);
+        return (hand, back, hip, H);
+    }
+
+    /// <summary>Le personnage complet (corps ou combinaison, armures, sac, armes accrochées).</summary>
+    private (Mesh All, Mesh? Body, Mesh? Head, Mesh? Helmet, Mesh? Torso, Mesh? Arms, Mesh? Legs, Mesh? Under)? Build(IReadOnlyDictionary<string, string> kit)
+    {
         Mesh? Get(string slot) => kit.TryGetValue(slot, out var it) && !string.IsNullOrWhiteSpace(it) ? Item(it) : null;
         var body = Skin(BodyDir + "m_body.skinm");
         var head = Skin(@"Data\Objects\Characters\Human\heads\male\npc\male16\male16_t0_head.skinm");
         if (body == null) return null;
         var helmet = Get("Armor_Helmet"); var torso = Get("Armor_Torso"); var arms = Get("Armor_Arms");
-        var legs = Get("Armor_Legs"); var under = Get("Armor_Undersuit"); var pack = Get("backpack");
-
-        // Le sac à dos s'accroche à un os du squelette (pas encore lu) : il n'est pas dessiné pour l'instant
+        var legs = Get("Armor_Legs"); var under = Get("Armor_Undersuit");
         var parts = new List<Mesh?> { helmet ?? head, under ?? body, torso, arms, legs };
-        var all = Mesh.Merge(parts.Where(p => p != null)!);
-        var frame = HoloRender.Frame(Mesh.Merge(new[] { body, head }.Where(p => p != null)!).V, Body);
-        // Cadre un peu élargi pour les armures volumineuses
-        var pad = (frame.Max - frame.Min) * .06f;
+
+        var lm = Landmarks();
+        if (lm is var (hand, back, hip, H))
+        {
+            var t = Tune;
+            var face = new Vector3(0, t.FaceSign, 0); var outward = new Vector3(t.RightSign, 0, 0);
+            var wf = Axis(t.WeaponFwd); var wu = Axis(t.WeaponUp);
+            // Sac à dos : contre le dos, à hauteur des omoplates
+            if (Get("backpack") is { } pack)
+            {
+                if (!t.PackMove) parts.Add(pack);
+                else
+                {
+                    var (pm, px) = Box(pack.V);
+                    var c = (pm + px) / 2; var depth = px.Y - pm.Y;
+                    var to = back + new Vector3(0, -t.FaceSign * (depth / 2 + .03f), -.04f * H) + V3(t.Pack);
+                    parts.Add(new Mesh { V = pack.V.Select(p => p - c + to).ToArray(), I = pack.I });
+                }
+            }
+            // Arme en main : canon vers l'avant, poignée dans la main
+            if (Get("weapon_attach_hand_right") is { } inHand)
+            {
+                var pitch = t.HandPitch * MathF.PI / 180;
+                var fwd = face * MathF.Cos(pitch) - Vector3.UnitZ * MathF.Sin(pitch);
+                parts.Add(Place(inHand, wf, wu, fwd, Vector3.UnitZ, Vector3.Zero, hand + V3(t.Hand)));
+            }
+            // Armes dans le dos : en diagonale, crosse en bas
+            foreach (var (slot, mirror) in new[] { ("wep_stocked_2", 1f), ("wep_stocked_3", -1f) })
+                if (Get(slot) is { } w)
+                {
+                    var (wm, wx) = Box(w.V);
+                    var a = t.BackAngle * MathF.PI / 180;
+                    var dir = new Vector3(mirror * MathF.Sin(a), 0, MathF.Cos(a));
+                    var to = back + new Vector3(0, -t.FaceSign * .14f, 0) + V3(t.Back) * new Vector3(mirror, 1, 1);
+                    parts.Add(Place(w, wf, wu, dir, -face, (wm + wx) / 2, to));
+                }
+            // Arme de poing : à la hanche, canon vers le bas
+            if (Get("wep_sidearm") is { } side)
+            {
+                var (sm, sx) = Box(side.V);
+                parts.Add(Place(side, wf, wu, -Vector3.UnitZ, face, (sm + sx) / 2, hip + outward * .06f + V3(t.Hip)));
+            }
+        }
+        return (Mesh.Merge(parts.Where(p => p != null)!), body, head, helmet, torso, arms, legs, under);
+    }
+
+    /// <summary>Le personnage vu sous un autre angle (mode test).</summary>
+    public byte[]? CharacterView(IReadOnlyDictionary<string, string> kit, HoloRender.View view)
+    {
+        var b = Build(kit);
+        if (b == null) return null;
+        var f = HoloRender.Frame(b.Value.All.V, view);
+        var pad = (f.Max - f.Min) * .04f;
+        return HoloRender.Png(HoloRender.Render(b.Value.All, view, (f.Min - pad, f.Max + pad)), view.Width, view.Height);
+    }
+
+    public void ClearCharacters()
+    {
+        foreach (var k in _cache.Keys.Where(k => k.StartsWith("char/", StringComparison.OrdinalIgnoreCase)).ToList()) _cache.TryRemove(k, out _);
+    }
+
+    /// <summary>
+    /// Personnage avec son équipement. kit : emplacement -> objet (armures, sac, armes). Renvoie l'image de base et un masque par zone de blessure.
+    /// </summary>
+    public (byte[] Base, Dictionary<string, byte[]> Zones)? Character(IReadOnlyDictionary<string, string> kit)
+    {
+        kit = kit.Where(k => DrawnPorts.Contains(k.Key)).ToDictionary(k => k.Key, k => k.Value, StringComparer.OrdinalIgnoreCase);
+        var key = "char/" + string.Join("|", kit.OrderBy(k => k.Key).Select(k => k.Key + "=" + k.Value));
+        if (_cache.TryGetValue(key + "/base", out var cached))
+            return (cached, Zones.ToDictionary(z => z, z => _cache.TryGetValue($"{key}/{z}", out var zz) ? zz : Array.Empty<byte>()));
+
+        var b = Build(kit);
+        if (b == null) return null;
+        var (all, body, head, helmet, torso, arms, legs, under) = b.Value;
+        var frame = HoloRender.Frame(all.V, Body);
+        var pad = (frame.Max - frame.Min) * .04f;
         frame = (frame.Min - pad, frame.Max + pad);
         var basePng = HoloRender.Png(HoloRender.Render(all, Body, frame), Body.Width, Body.Height);
         _cache[key + "/base"] = basePng;
@@ -225,7 +358,6 @@ public sealed class GameModels : IDisposable
         Mesh? Part(string z)
         {
             Mesh? bodyPart(string f) => Skin(BodyDir + @"anatomy\" + f);
-            var src = under ?? body;
             return z switch
             {
                 "head" => helmet ?? head,

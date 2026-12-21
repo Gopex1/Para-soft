@@ -264,6 +264,9 @@ public sealed class TrayApp : ApplicationContext
         var path = LogWatcher.FindGameLog(_settings.GameLogPath);
         _log.Start(path);
         HoloStore.Init(path);
+#if HOLOTEST
+        HoloTestMode.Start(() => _log.Equipment);
+#endif
         // Trouvé ailleurs que dans les dossiers habituels : on le retient pour les prochains démarrages
         if (path != null && !string.Equals(path, _settings.GameLogPath, StringComparison.OrdinalIgnoreCase)
             && !LogWatcher.DefaultPaths.Contains(path, StringComparer.OrdinalIgnoreCase))
