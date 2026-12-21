@@ -14,7 +14,7 @@ namespace ParallaxSignature;
 public sealed partial class SessionParser
 {
     [GeneratedRegex(@"Added notification ""(.*)"" \[\d+\] to queue")] private static partial Regex NotifRe();
-    [GeneratedRegex(@"^(received blueprints?|blueprints? re[çc]us?|sch[ée]mas? re[çc]us?|plans? re[çc]us?|nouveaux? sch[ée]mas?|@crafting_hud_notification_received_blueprint)$", RegexOptions.IgnoreCase)] private static partial Regex BpLabel();
+    [GeneratedRegex(@"^(received blueprints?|nouveaux? (?:sch[ée]mas?|plans?(?: de fabrication)?)|@crafting_hud_notification_received_blueprint|(?:blueprints?|sch[ée]mas?|plans?)(?: de (?:fabrication|craft))? (?:re[çc]u|obtenu|d[ée]bloqu[ée])e?s?)$", RegexOptions.IgnoreCase)] private static partial Regex BpLabel();
     [GeneratedRegex(@"^<(\d{4}-\d\d-\d\dT[\d:.]+Z)>")] private static partial Regex TimeRe();
     [GeneratedRegex(@"Handle\[([^\]\s]+)\]")] private static partial Regex Handle1();
     [GeneratedRegex(@"AccountLoginCharacterStatus_Character.*?\bname ([^\s-][^\s]*)")] private static partial Regex Handle2();
