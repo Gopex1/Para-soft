@@ -339,7 +339,6 @@ public sealed class TelemetryPanelForm : Form
         g.Clear(Editing ? BackColor : Key);
         g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
         g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-        if (Editing) DrawBanner(g);
         foreach (var (def, val) in _cards)
         {
             if (!_rects.TryGetValue(def.Id, out var r)) continue;
@@ -359,6 +358,8 @@ public sealed class TelemetryPanelForm : Form
                 g.DrawRectangle(pen, lr.X, lr.Y, lr.Width - 1, lr.Height - 1);
             }
         }
+        // Bandeau de validation dessiné en dernier : toujours au-dessus des cartes
+        if (Editing) DrawBanner(g);
         if (_alertText != null && !Editing)
         {
             var rect = Local(_alertRect);
