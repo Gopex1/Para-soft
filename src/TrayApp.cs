@@ -87,7 +87,7 @@ public sealed class TrayApp : ApplicationContext
     private bool _updateErrorVisible;   // une vérification automatique ratée ne s'affiche pas en bandeau
     private readonly System.Windows.Forms.Timer _updateTimer = new() { Interval = 6 * 60 * 60 * 1000 };
 
-    public TrayApp(EventWaitHandle showEvent, bool afterUpdate)
+    public TrayApp(EventWaitHandle showEvent, bool afterUpdate, bool startup = false)
     {
         _afterUpdate = afterUpdate;
         _ = _overlay.Handle; // fenêtre du bandeau créée tout de suite : affichage instantané ensuite
@@ -182,7 +182,9 @@ public sealed class TrayApp : ApplicationContext
         _refresh.Start();
 
         // La fenêtre est toujours présente dans la barre des tâches (réduite si demandé)
-        if (_settings.StartMinimized && !afterUpdate) _window.WindowState = FormWindowState.Minimized;
+        if ((_settings.StartMinimized || startup) && !afterUpdate) _window.WindowState = FormWindowState.Minimized;
+        if (_settings.StartWithWindows == null) { _settings.StartWithWindows = true; _settings.Save(); }
+        Startup.Apply(_settings.StartWithWindows == true);
         _window.Show();
 
         if (afterUpdate)
@@ -307,6 +309,8 @@ public sealed class TrayApp : ApplicationContext
                 refineryAlerts = _settings.RefineryAlerts,
                 diagnostic = _settings.Diagnostic,
                 startMinimized = _settings.StartMinimized,
+                startWithWindows = _settings.StartWithWindows == true,
+                openOnGameStart = _settings.OpenOnGameStart,
                 refineryKey = _settings.RefineryKey, refineryModifiers = _settings.RefineryModifiers,
                 refineryLabel = Settings.KeyLabel(_settings.RefineryKey, _settings.RefineryModifiers),
                 valueKey = _settings.ValueKey, valueModifiers = _settings.ValueModifiers,
@@ -392,6 +396,12 @@ public sealed class TrayApp : ApplicationContext
                 else if (AuthService.SignedIn) _ = SiteApi.RpcAsync("presence_update", new { p = new { stop = true } }).ContinueWith(t => { if (t.IsCompletedSuccessfully) t.Result.Dispose(); });
                 PushState();
                 _ = LoadCorpoAsync();
+                break;
+            case "siteTicket":
+                _ = SiteTicketAsync(m.TryGetProperty("next", out var sn) ? sn.GetString() : null);
+                break;
+            case "siteMenu":
+                _ = SiteMenuAsync();
                 break;
             case "statsLoad":
                 _ = LoadStatsAsync();
@@ -636,7 +646,10 @@ public sealed class TrayApp : ApplicationContext
         _settings.Diagnostic = Bool("diagnostic", _settings.Diagnostic);
         Diagnostic.Enabled = _settings.Diagnostic;
         _settings.StartMinimized = Bool("startMinimized", _settings.StartMinimized);
+        _settings.StartWithWindows = Bool("startWithWindows", _settings.StartWithWindows == true);
+        _settings.OpenOnGameStart = Bool("openOnGameStart", _settings.OpenOnGameStart);
         _settings.Save();
+        Startup.Apply(_settings.StartWithWindows == true);
         var problems = RegisterHotkeys();
         StartLogWatcher();
         PushState();
@@ -1905,8 +1918,73 @@ public sealed class TrayApp : ApplicationContext
         _wasDead = false;
     }
 
+    /* ---------------------------------------------- site de la corpo dans la fenêtre */
+    public const string SiteUrl = "https://parallax-solutions.org";
+    private static readonly HttpClient SiteHttp = new() { Timeout = TimeSpan.FromSeconds(15) };
+
+    /// <summary>
+    /// Ticket à usage unique pour ouvrir le site dans la fenêtre sans nouvelle connexion Discord.
+    /// Il ouvre une session propre au site : celle du programme n'est jamais transmise.
+    /// </summary>
+    private async Task SiteTicketAsync(string? next)
+    {
+        try
+        {
+            if (!AuthService.SignedIn) throw new InvalidOperationException("Connectez-vous d’abord avec Discord.");
+            var token = await AuthService.EnsureTokenAsync();
+            using var req = new HttpRequestMessage(HttpMethod.Post, AuthService.SupabaseUrl + "/functions/v1/app-site-ticket");
+            req.Headers.Add("apikey", AuthService.PublishableKey);
+            req.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
+            req.Content = new StringContent("{}", System.Text.Encoding.UTF8, "application/json");
+            using var res = await SiteHttp.SendAsync(req);
+            var text = await res.Content.ReadAsStringAsync();
+            using var doc = JsonDocument.Parse(string.IsNullOrWhiteSpace(text) ? "{}" : text);
+            var hash = doc.RootElement.TryGetProperty("token_hash", out var h) ? h.GetString() : null;
+            var uid = doc.RootElement.TryGetProperty("uid", out var u) ? u.GetString() : null;
+            if (!res.IsSuccessStatusCode || hash == null) throw new InvalidOperationException($"Le site n’a pas répondu ({(int)res.StatusCode}).");
+            _window.Post("siteTicket", new { ok = true, t = hash, u = uid, next });
+        }
+        catch (Exception ex)
+        {
+            Diagnostic.Log("Site dans la fenêtre : " + ex.Message);
+            _window.Post("siteTicket", new { ok = false, error = ex.Message, next });
+        }
+    }
+
+    /// <summary>Menu du site, relu sur le site lui-même pour rester à jour (sinon le menu intégré au programme).</summary>
+    private async Task SiteMenuAsync()
+    {
+        try
+        {
+            var html = await SiteHttp.GetStringAsync(SiteUrl + "/espace/index.html");
+            var i = html.IndexOf("<nav aria-label=\"Espace membre\">", StringComparison.Ordinal);
+            var j = i < 0 ? -1 : html.IndexOf("</nav>", i, StringComparison.Ordinal);
+            if (i < 0 || j < 0) return;
+            _window.Post("siteMenu", new { html = html.Substring(i, j - i + 6) });
+        }
+        catch (Exception ex) { Diagnostic.Log("Menu du site : " + ex.Message); }
+    }
+
+    private bool _gameSeen;
+    private DateTime _gameCheck = DateTime.MinValue;
+
+    /// <summary>Star Citizen vient de démarrer : ouvre la fenêtre si le joueur l'a demandé.</summary>
+    private void CheckGameStart()
+    {
+        if (DateTime.UtcNow < _gameCheck) return;
+        _gameCheck = DateTime.UtcNow.AddSeconds(2);
+        var running = GameScreen.GameWindow() != IntPtr.Zero;
+        if (running && !_gameSeen && _settings.OpenOnGameStart)
+        {
+            Diagnostic.Log("Jeu lancé : ouverture de la fenêtre (réglage « Quand le jeu démarre »)");
+            _window.ShowAndFocus();
+        }
+        _gameSeen = running;
+    }
+
     private void TelemetryTick()
     {
+        CheckGameStart();
         if (!_settings.TelemetryEnabled)
         {
             HelmetSound(false);

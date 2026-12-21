@@ -16,7 +16,8 @@ internal static class Program
     private static void Main(string[] args)
     {
         var afterUpdate = args.Contains("--after-update");
-        var restart = args.Contains("--restart");   // relance (ex. en administrateur) : l'ancienne instance se ferme
+        var restart = args.Contains("--restart");
+        var startup = args.Contains("--startup");   // lancé avec Windows : discret, dans la barre des tâches   // relance (ex. en administrateur) : l'ancienne instance se ferme
         using var mutex = new Mutex(false, MutexName);
         bool owned;
         try
@@ -49,7 +50,7 @@ internal static class Program
         ApplicationConfiguration.Initialize();
         try
         {
-            Application.Run(new TrayApp(showEvent, afterUpdate));
+            Application.Run(new TrayApp(showEvent, afterUpdate, startup));
         }
         finally
         {

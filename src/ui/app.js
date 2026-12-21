@@ -31,6 +31,8 @@
     /* ---------------- navigation ---------------- */
     function go(page) {
         $$('.side-link[data-page]').forEach((b) => b.classList.toggle('is-active', b.dataset.page === page));
+        if (page !== 'site') $$('.side-link[data-site]').forEach((b) => b.classList.remove('is-active'));
+        document.querySelector('.main').classList.toggle('is-site', page === 'site');
         $$('.page').forEach((p) => p.classList.toggle('is-active', p.dataset.page === page));
         $('.main').scrollTop = 0;
         if (page === 'raffinage' && state) { seenRefinery = state.refinery.length; renderBadge(); }
@@ -90,8 +92,122 @@
 
     /* ---------------- connexion ---------------- */
     const GRADES = { membre: 'Membre', officier: 'Officier', direction: 'Direction' };
+
+    /* ---------------- site de la corpo dans la fenêtre ----------------
+       Les pages du site s'ouvrent dans un cadre. La première fois, le programme
+       demande un ticket de connexion à usage unique (pas de nouvelle connexion Discord) ;
+       ensuite le site garde sa propre session. Le menu est relu sur le site. */
+    const SITE = 'https://parallax-solutions.org';
+    const GRADE_RANK = { membre: 1, officier: 2, direction: 3 };
+    // Déjà dans le programme, relié au scanner : pas en double dans le menu
+    const SITE_SKIP = new Set(['cassable.html']);
+    let siteMenu = window.SITE_MENU || [];
+    let siteLogged = false;      // le cadre a déjà une session
+    let sitePath = '/espace/index.html';
+    let siteWaiting = false;
+    const ICON_TAGS = new Set(['path', 'rect', 'circle', 'ellipse', 'line', 'polyline', 'polygon']);
+    const ICON_ATTRS = new Set(['d', 'x', 'y', 'width', 'height', 'rx', 'ry', 'cx', 'cy', 'r', 'points', 'x1', 'y1', 'x2', 'y2']);
+    // Icône venant du site : seulement des formes simples (aucun script, aucun lien)
+    function cleanIcon(markup) {
+        const doc = new DOMParser().parseFromString(`<svg xmlns="http://www.w3.org/2000/svg">${markup}</svg>`, 'image/svg+xml');
+        return [...doc.documentElement.children].filter((n) => ICON_TAGS.has(n.localName)).map((n) =>
+            `<${n.localName} ${[...n.attributes].filter((a) => ICON_ATTRS.has(a.name) && /^[\w\s.,\-]*$/.test(a.value)).map((a) => `${a.name}="${a.value}"`).join(' ')}/>`).join('');
+    }
+    function siteMenuFromHtml(html) {
+        try {
+            const doc = new DOMParser().parseFromString(html, 'text/html');
+            const groups = [];
+            doc.querySelectorAll('.side-label').forEach((label) => {
+                const ul = label.nextElementSibling;
+                if (!ul || !ul.classList.contains('side-nav')) return;
+                const box = label.closest('[data-min-grade]');
+                groups.push({
+                    label: label.textContent.trim(),
+                    minGrade: box ? box.dataset.minGrade : null,
+                    links: [...ul.querySelectorAll('a.side-link')].map((a) => ({
+                        href: a.getAttribute('href') || '',
+                        text: [...a.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join(' ').replace(/\s+/g, ' ').trim(),
+                        icon: a.querySelector('svg')?.innerHTML || ''
+                    })).filter((l) => /^[\w\-]+\.html$/.test(l.href) && l.text && !SITE_SKIP.has(l.href))
+                });
+            });
+            if (groups.some((g) => g.links.length)) { siteMenu = groups; renderSiteMenu(); }
+        } catch { /* on garde le menu intégré */ }
+    }
+    function renderSiteMenu() {
+        const grade = GRADE_RANK[state?.auth?.grade] || 0;
+        const ok = state?.auth?.state === 'ok';
+        $('[data-role="site-nav-wrap"]').innerHTML = !ok ? '' : siteMenu
+            .filter((g) => !g.minGrade || grade >= (GRADE_RANK[g.minGrade] || 9))
+            .map((g) => `<p class="side-section">Site · ${esc(g.label)}</p><nav class="side-nav">${g.links.filter((l) => !SITE_SKIP.has(l.href)).map((l) =>
+                `<button class="side-link" type="button" data-site="/espace/${esc(l.href)}"><svg viewBox="0 0 24 24">${cleanIcon(l.icon)}</svg>${esc(l.text)}</button>`).join('')}</nav>`).join('');
+        highlightSite();
+    }
+    function highlightSite() {
+        $$('.side-link[data-site]').forEach((b) => b.classList.toggle('is-active', $('.page[data-page="site"]').classList.contains('is-active') && b.dataset.site === sitePath));
+    }
+    function siteCover(text, retry = false) {
+        const cover = $('[data-role="site-cover"]');
+        cover.hidden = !text;
+        if (text) $('[data-role="site-cover-text"]').textContent = text;
+        cover.querySelector('.site-spin').hidden = retry;
+        cover.querySelector('[data-action="site-retry"]').hidden = !retry;
+    }
+    function openSite(path) {
+        sitePath = path;
+        go('site');
+        highlightSite();
+        if (!siteLogged) {
+            if (!siteWaiting) { siteWaiting = true; send('siteTicket', { next: path }); }
+            siteCover('Ouverture du site…');
+            return;
+        }
+        siteCover('Chargement…');
+        $('[data-role="site-frame"]').src = SITE + path;
+    }
+    function siteTicket(p) {
+        siteWaiting = false;
+        if (!p.ok) { siteCover(`Impossible d’ouvrir le site : ${p.error || 'pas de réponse'}.`, true); return; }
+        siteCover('Connexion au site…');
+        const hash = new URLSearchParams({ t: p.t, u: p.u || '', next: p.next || sitePath });
+        $('[data-role="site-frame"]').src = `${SITE}/app.html#${hash}`;
+    }
+    $('[data-role="site-frame"]').addEventListener('load', () => setTimeout(() => { if (siteLogged) siteCover(''); }, 150));
+    window.addEventListener('message', (e) => {
+        if (e.origin !== SITE || e.data?.source !== 'parallax-site') return;
+        const d = e.data;
+        if (d.type === 'page') {
+            siteLogged = true;
+            siteCover('');
+            if (typeof d.path === 'string' && d.path.startsWith('/')) sitePath = d.path;
+            $('[data-role="site-title"]').textContent = String(d.title || 'Site de la corpo').replace(/\s*·\s*Parallax Solutions\s*$/, '');
+            highlightSite();
+        } else if (d.type === 'login') {
+            // Session du site expirée : nouveau ticket, puis retour sur la même page
+            siteLogged = false;
+            if (!siteWaiting) { siteWaiting = true; send('siteTicket', { next: sitePath }); }
+            siteCover('Connexion au site…');
+        } else if (d.type === 'error') {
+            siteLogged = false;
+            siteCover('Connexion au site impossible pour le moment.', true);
+        }
+    });
+    document.addEventListener('click', (e) => {
+        const b = e.target.closest('.side-link[data-site]');
+        if (b) { openSite(b.dataset.site); return; }
+        const a = e.target.closest('[data-action^="site-"]');
+        if (!a) return;
+        const frame = $('[data-role="site-frame"]');
+        if (a.dataset.action === 'site-reload') { if (siteLogged) { siteCover('Chargement…'); frame.src = SITE + sitePath; } else openSite(sitePath); }
+        else if (a.dataset.action === 'site-back') { try { frame.contentWindow.history.back(); } catch { /* rien */ } }
+        else if (a.dataset.action === 'site-external') window.open(SITE + sitePath, '_blank');
+        else if (a.dataset.action === 'site-retry') { siteLogged = false; openSite(sitePath); }
+    });
+    let siteMenuAsked = false;
     function renderAuth() {
         const a = state.auth || { state: 'checking' };
+        renderSiteMenu();
+        if (a.state === 'ok' && !siteMenuAsked) { siteMenuAsked = true; send('siteMenu'); }
         const ok = a.state === 'ok';
         $('[data-role="gate"]').hidden = ok;
         const account = $('[data-role="account"]');
@@ -496,6 +612,8 @@
         $('[data-role="seconds"]').value = s.overlaySeconds;
         $('[data-role="seconds-label"]').textContent = `${s.overlaySeconds} s`;
         $('[data-role="start-minimized"]').checked = s.startMinimized;
+        $('[data-role="start-with-windows"]').checked = s.startWithWindows;
+        $('[data-role="open-on-game"]').checked = s.openOnGameStart;
         $('[data-role="diagnostic"]').checked = s.diagnostic;
     }
 
@@ -561,6 +679,8 @@
     });
     $('[data-role="seconds"]').addEventListener('input', (e) => { $('[data-role="seconds-label"]').textContent = `${e.target.value} s`; settingsDirty = true; });
     $('[data-role="start-minimized"]').addEventListener('change', () => { settingsDirty = true; });
+    $('[data-role="start-with-windows"]').addEventListener('change', () => { settingsDirty = true; });
+    $('[data-role="open-on-game"]').addEventListener('change', () => { settingsDirty = true; });
     $('[data-role="value-auto"]').addEventListener('change', (e) => send('saveSettings', { valueAuto: e.target.checked }));
     $('[data-role="refine-method"]').addEventListener('change', (e) => send('saveSettings', { refineMethod: e.target.value }));
     // Le mode diagnostic s'applique tout de suite (sans « Enregistrer »)
@@ -584,6 +704,8 @@
             overlayPosition: $('[data-role="position"] .is-on')?.dataset.value || 'top',
             overlaySeconds: Number($('[data-role="seconds"]').value),
             startMinimized: $('[data-role="start-minimized"]').checked,
+            startWithWindows: $('[data-role="start-with-windows"]').checked,
+            openOnGameStart: $('[data-role="open-on-game"]').checked,
             diagnostic: state.settings.diagnostic
         });
     });
@@ -1067,6 +1189,8 @@
         else if (msg.type === 'refineryChoose') openChoose(p);
         else if (msg.type === 'refineryDone') $('[data-role="choose-modal"]').hidden = true;
         else if (msg.type === 'stats') { statsData = p; renderStats(); }
+        else if (msg.type === 'siteTicket') siteTicket(p);
+        else if (msg.type === 'siteMenu') siteMenuFromHtml(p.html);
         else if (msg.type === 'statsSyncDone') window.__statsSyncDone?.();
         else if (msg.type === 'corpo') { corpo = p; renderCorpo(); }
         else if (msg.type === 'injuries') { if (state) state.injuries = p; renderTelemetry(lastTel); }

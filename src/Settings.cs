@@ -69,6 +69,10 @@ public sealed class Settings
     public string? GameLogPath { get; set; }
     public bool Diagnostic { get; set; }
     public bool StartMinimized { get; set; }
+    /// <summary>Lancement avec Windows (null : pas encore réglé → activé au premier lancement).</summary>
+    public bool? StartWithWindows { get; set; }
+    /// <summary>Ouvrir la fenêtre quand Star Citizen démarre (sinon le programme reste discret).</summary>
+    public bool OpenOnGameStart { get; set; }
     public bool? ShareStats { get; set; }   // null = pas encore demandé
     public string? Handle { get; set; }     // pseudo en jeu, lu dans Game.log
 

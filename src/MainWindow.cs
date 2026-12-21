@@ -74,6 +74,8 @@ public sealed class MainWindow : Form
             core.Settings.AreDefaultContextMenusEnabled = false;
             core.Settings.IsStatusBarEnabled = false;
             core.Settings.IsZoomControlEnabled = false;
+            // Site de la corpo affiché dans la fenêtre : sa session doit pouvoir être gardée (protection de base contre le pistage)
+            try { core.Profile.PreferredTrackingPreventionLevel = CoreWebView2TrackingPreventionLevel.Basic; } catch { /* ancien moteur WebView2 */ }
             core.AddWebResourceRequestedFilter(Host + "*", CoreWebView2WebResourceContext.All);
             core.WebResourceRequested += (_, e) => Serve(env, e);
             core.WebMessageReceived += (_, e) => OnMessage(e.WebMessageAsJson);

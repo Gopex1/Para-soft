@@ -56,6 +56,8 @@
             </button>
         </nav>
 
+        <div data-role="site-nav-wrap"></div>
+
         <p class="side-section">Programme</p>
         <nav class="side-nav">
             <button class="side-link" type="button" data-page="reglages">
@@ -684,6 +686,20 @@
                     <h2 class="panel-title">Démarrage et diagnostic</h2>
                     <label class="switch-row">
                         <span>
+                            <strong>Lancer avec Windows</strong>
+                            <small>Parallax Signature démarre discrètement avec l’ordinateur et attend le jeu : plus besoin d’y penser. Aucun droit administrateur, rien ne touche au jeu.</small>
+                        </span>
+                        <input type="checkbox" class="switch" data-role="start-with-windows">
+                    </label>
+                    <label class="switch-row">
+                        <span>
+                            <strong>Ouvrir la fenêtre quand le jeu démarre</strong>
+                            <small>Désactivé : le programme reste discret (les cartes en jeu, les alertes et le scan fonctionnent sans fenêtre).</small>
+                        </span>
+                        <input type="checkbox" class="switch" data-role="open-on-game">
+                    </label>
+                    <label class="switch-row">
+                        <span>
                             <strong>Démarrer réduit dans la barre des tâches</strong>
                             <small>La fenêtre reste réduite au lancement ; les touches sont actives tout de suite.</small>
                         </span>
@@ -710,6 +726,19 @@
         </section>
 
         <!-- ---------- À propos ---------- -->
+        <section class="page page-site" data-page="site">
+            <div class="site-bar">
+                <button class="site-btn" type="button" data-action="site-back" title="Page précédente" aria-label="Page précédente"><svg viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg></button>
+                <button class="site-btn" type="button" data-action="site-reload" title="Recharger la page" aria-label="Recharger la page"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5"/></svg></button>
+                <span class="site-title" data-role="site-title">Site de la corpo</span>
+                <button class="site-btn site-ext" type="button" data-action="site-external" title="Ouvrir cette page dans le navigateur"><svg viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg><span>Ouvrir dans le navigateur</span></button>
+            </div>
+            <div class="site-frame-wrap">
+                <iframe class="site-frame" data-role="site-frame" title="Site de la corpo" referrerpolicy="strict-origin-when-cross-origin"></iframe>
+                <div class="site-cover" data-role="site-cover"><span class="site-spin" aria-hidden="true"></span><p data-role="site-cover-text">Ouverture du site…</p><button class="btn btn-ghost btn-small" type="button" data-action="site-retry" hidden>Réessayer</button></div>
+            </div>
+        </section>
+
         <section class="page" data-page="apropos">
             <header class="page-head">
                 <p class="eyebrow">Parallax Solutions</p>
@@ -826,6 +855,7 @@
 </div>
 
 <div class="toast" data-role="toast" hidden></div>
+<script src="site-menu.js"></script>
 <script src="refinery-parse.js"></script>
 <script src="app.js"></script>
 <script src="cassable.js"></script>
