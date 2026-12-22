@@ -910,7 +910,7 @@
     let corpoFilter = 'jeu';
     // Affichage « Réduit » : une vignette par joueur (pseudo, vaisseau ou à pied, zone, bonhomme, points de vie)
     let corpoView = 'normal';
-    try { const v = localStorage.getItem('parallax-corpo-view'); corpoView = ['compact', 'raid', 'radar'].includes(v) ? v : 'normal'; } catch { /* stockage indisponible */ }
+    try { const v = localStorage.getItem('parallax-corpo-view'); corpoView = ['compact', 'raid'].includes(v) ? v : 'normal'; } catch { /* stockage indisponible */ }
     const fresh = (r, now) => now - new Date(r.updated_at).getTime() < 120000;
     /* ---------------- blessures : bonhomme vu de face (sa droite à gauche de l'image) ---------------- */
     const INJ_ZONES = [['head', 'Tête'], ['torso', 'Torse'], ['rightArm', 'Bras droit'], ['leftArm', 'Bras gauche'], ['rightLeg', 'Jambe droite'], ['leftLeg', 'Jambe gauche']];
@@ -996,9 +996,17 @@
         $$('[data-cv]').forEach((b) => b.classList.toggle('on', b.dataset.cv === corpoView));
         $('[data-role="corpo-list"]').classList.toggle('compact', corpoView === 'compact');
         $('[data-role="corpo-list"]').classList.toggle('raid', corpoView === 'raid');
-        $('[data-role="corpo-pick-btn"]').hidden = compact;
-        $('[data-role="corpo-list"]').classList.toggle('radar', corpoView === 'radar');
-        if (corpoView === 'radar') { $('[data-role="corpo-list"]').innerHTML = window.ParallaxHud.radar(rows, corpo.mine, corpo.me); return; }
+        // Le tableau de bord n'utilise plus le choix des cartes
+        $('[data-role="corpo-pick-btn"]').hidden = true;
+        $('[data-role="corpo-picker"]').hidden = true;
+        $('[data-role="corpo-list"]').classList.toggle('board', corpoView === 'normal');
+        if (corpoView === 'normal') {
+            // Tableau de bord : membres en jeu (cartes détaillées), puis les autres en liste simple si « Tous »
+            const others = corpoFilter === 'tous' ? list.filter((r) => r.st[0] !== 'En jeu') : [];
+            $('[data-role="corpo-list"]').innerHTML = window.ParallaxHud.board(rows, corpo.mine, corpo.me)
+                + (others.length ? `<section class="lb-group lb-off"><h3>Hors jeu <span>${others.length}</span></h3><div class="lb-offlist">${others.map((r) => compactMate(r, now)).join('')}</div></section>` : '');
+            return;
+        }
         if (corpoView === 'raid') { $('[data-role="corpo-list"]').innerHTML = list.length ? list.map((r) => raidFrame(r)).join('') : `<p class="hint">${corpoFilter === 'jeu' ? 'Personne n’est en jeu en ce moment.' : 'Aucun membre ne partage son état pour l’instant.'}</p>`; return; }
         if (compact) { $('[data-role="corpo-list"]').innerHTML = list.length ? list.map((r) => compactMate(r, now)).join('') : `<p class="hint">${corpoFilter === 'jeu' ? 'Personne n’est en jeu en ce moment.' : 'Aucun membre ne partage son état pour l’instant.'}</p>`; return; }
         $('[data-role="corpo-list"]').innerHTML = list.length ? list.map((r) => {

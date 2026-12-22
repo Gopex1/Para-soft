@@ -854,3 +854,44 @@ select.input option { background: #0a0b0d; }
 .rd-ship.fire .rd-shield { margin-top: 22px; }
 .rd-fire { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
+
+/* Corpo en direct : tableau de bord */
+.lb-wrap { display: flex; flex-direction: column; gap: 22px; }
+.lb-kpis { display: grid; grid-template-columns: repeat(7, 1fr); gap: 10px; }
+.lb-kpi { background: var(--color-surface, #121417); border: 1px solid var(--color-border-subtle, #24272c); border-radius: 10px; padding: 12px 14px; }
+.lb-kpi b { display: block; font-size: 24px; font-weight: 600; line-height: 1.1; }
+.lb-kpi span { font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--color-text-secondary, #9aa0a6); }
+.lb-kpi.red { border-color: rgba(229, 9, 20, .6); } .lb-kpi.red b { color: #FF3B42; }
+.lb-kpi.orange { border-color: rgba(245, 165, 36, .5); } .lb-kpi.orange b { color: #F5A524; }
+.lb-group h3 { font-size: 12px; letter-spacing: .14em; text-transform: uppercase; color: var(--color-text-secondary, #9aa0a6); margin: 0 0 10px; font-weight: 600; }
+.lb-group h3 span { margin-left: 6px; padding: 1px 7px; border-radius: 9px; background: rgba(255,255,255,.08); color: var(--color-text, #fff); letter-spacing: 0; }
+.lb-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(440px, 1fr)); gap: 12px; }
+.lb-card { display: grid; grid-template-columns: 132px 1fr; gap: 16px; padding: 14px 16px 12px 12px; border-radius: 12px; background: linear-gradient(135deg, rgba(50,139,255,.06), rgba(255,255,255,.015)); border: 1px solid var(--color-border-subtle, #24272c); position: relative; overflow: hidden; }
+.lb-card.fire { border-color: rgba(255,59,66,.75); box-shadow: 0 0 0 1px rgba(255,59,66,.3), 0 0 24px rgba(255,59,66,.15); background: linear-gradient(135deg, rgba(229,9,20,.12), rgba(255,255,255,.015)); }
+.lb-card.dead { background: linear-gradient(135deg, rgba(229,9,20,.16), rgba(0,0,0,.2)); border-color: rgba(229,9,20,.5); }
+.lb-card.dead .lb-vis { opacity: .45; filter: grayscale(.6); }
+.lb-vis { display: flex; align-items: center; justify-content: center; border-radius: 10px; background: radial-gradient(circle at 50% 55%, rgba(50,139,255,.14), transparent 70%); min-height: 132px; }
+.lb-vis.ship svg { width: 128px; overflow: visible; }
+.lb-main { display: flex; flex-direction: column; gap: 7px; min-width: 0; }
+.lb-main header { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.lb-main header b { font-size: 16px; font-weight: 600; }
+.lb-chip { font-size: 10.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; padding: 3px 9px; border-radius: 10px; }
+.lb-chip.green { color: #3DD68C; background: rgba(61,214,140,.12); } .lb-chip.blue { color: #6FB1FF; background: rgba(50,139,255,.14); }
+.lb-chip.red { color: #fff; background: #E50914; } .lb-chip.blink { animation: rdblink 1s steps(2) infinite; }
+.lb-sub { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 12.5px; color: var(--color-text-secondary, #9aa0a6); }
+.lb-sub strong { color: var(--color-text, #fff); font-weight: 500; }
+.lb-bar { display: grid; grid-template-columns: 70px 1fr 64px; align-items: center; gap: 10px; font-size: 12px; }
+.lb-bar span { color: var(--color-text-secondary, #9aa0a6); }
+.lb-bar i { height: 6px; border-radius: 3px; background: rgba(255,255,255,.08); overflow: hidden; }
+.lb-bar i b { display: block; height: 100%; border-radius: 3px; }
+.lb-bar em { font-style: normal; text-align: right; font-variant-numeric: tabular-nums; }
+.lb-loss { color: #FF3B42; font-weight: 700; }
+.lb-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 2px; }
+.lb-tag { font-size: 11px; padding: 3px 9px; border-radius: 10px; border: 1px solid var(--c, rgba(255,255,255,.2)); color: var(--c, var(--color-text, #fff)); }
+.lb-tag.red { --c: #FF3B42; } .lb-tag.blue { --c: #6FB1FF; } .lb-tag.green { --c: #3DD68C; }
+.lb-main footer { margin-top: auto; font-size: 10.5px; color: var(--color-text-tertiary, #6b7178); text-align: right; }
+.lb-wrap { grid-column: 1 / -1; width: 100%; }
+.lb-kpi span { white-space: nowrap; }
+
+.lb-off { grid-column: 1 / -1; margin-top: 22px; }
+.lb-offlist { display: flex; flex-direction: column; gap: 6px; }

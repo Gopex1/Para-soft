@@ -266,6 +266,89 @@ ${part('rightLeg', 'M48 102 L33 102 L34 150 L37 190 C37 194 45 194 45 190 L47 15
  ${anyHolo ? fankitNote() : ''}</div>`;
     }
 
+    /* ---------------------------------------------- Corpo en direct : tableau de bord */
+    const QT_FR = { arret: 'Moteur coupé', pret: 'Saut prêt', chargement: 'Alignement du saut', saut: 'En saut', refroidissement: 'Refroidissement' };
+    const LOCO_FR = { 1: 'À pied', 2: 'En EVA', 3: 'Assis' };
+    function ago(t) {
+        const s = Math.max(0, Math.round((Date.now() - new Date(t).getTime()) / 1000));
+        return s < 60 ? `il y a ${s} s` : `il y a ${Math.round(s / 60)} min`;
+    }
+    function lbBar(label, v, col, extra = '') {
+        const w = v == null ? 0 : Math.round(clamp(v) * 100);
+        return `<div class="lb-bar"><span>${label}</span><i><b style="width:${w}%;background:${col}"></b></i><em>${v == null ? '—' : w + ' %'}${extra}</em></div>`;
+    }
+    function boardCard(r) {
+        const name = esc(r.profiles?.pseudo || 'Membre');
+        const dead = r.health != null && r.health <= 0.001;
+        const fire = r.ship ? underFire(r) : null;
+        const z = r.cards?.blessures?.z || {};
+        const hurt = Object.entries(z).filter(([, t]) => TIER[t]).sort((a, b) => a[1] - b[1]);
+        const inHand = (r.equipNames || []).find((e) => e.slot === 'weapon_attach_hand_right');
+        const where = [r.location, r.body, r.system].filter(Boolean).filter((v, i, a) => a.indexOf(v) === i).join(' · ');
+        // Visuel : vaisseau vu de dessus avec ses boucliers, ou silhouette avec ses blessures
+        let vis;
+        if (r.ship) {
+            let ring = shieldRing(r.combat?.faces?.length ? r.combat.faces : null, r.shield);
+            if (fire) fire.faces.forEach((i) => {
+                const rr = 74, a0 = ((-135 + i * 90 + 4) * Math.PI) / 180, a1 = ((-45 + i * 90 - 4) * Math.PI) / 180;
+                ring += `<path class="rd-hit" d="M${80 + rr * Math.cos(a0)} ${80 + rr * Math.sin(a0)} A${rr} ${rr} 0 0 1 ${80 + rr * Math.cos(a1)} ${80 + rr * Math.sin(a1)}" fill="none" stroke="#FF3B42" stroke-width="5" stroke-linecap="round"/>`;
+            });
+            vis = `<svg viewBox="0 0 160 160">${ring}<foreignObject x="30" y="30" width="100" height="100"><div xmlns="http://www.w3.org/1999/xhtml" class="hd-shield-in">${shipHolo(r.holo, r.ship, 'top', 100)}</div></foreignObject></svg>`;
+        } else vis = bodySvg(z, 70);
+        // Statut principal
+        let chip, chipCls;
+        if (dead) { chip = 'Mort'; chipCls = 'red'; }
+        else if (fire) { chip = 'Sous le feu'; chipCls = 'red blink'; }
+        else if (r.ship && r.qt_state === 'saut') { chip = 'En saut'; chipCls = 'blue'; }
+        else if (r.ship) { chip = 'En vol'; chipCls = 'blue'; }
+        else { chip = LOCO_FR[r.locomotion] || 'En jeu'; chipCls = 'green'; }
+        // Lignes d'état
+        const lines = [];
+        if (r.ship) {
+            lines.push(lbBar('Coque', r.hull, hpCol(r.hull), fire?.hull && fire.hullLoss ? ` <small class="lb-loss">−${Math.round(fire.hullLoss * 100)}</small>` : ''));
+            lines.push(lbBar('Boucliers', r.shield, '#328BFF'));
+        } else {
+            lines.push(lbBar('Santé', r.health, hpCol(r.health)));
+            if (r.oxygen != null && r.oxygen < 0.999) lines.push(lbBar('Oxygène', r.oxygen, r.oxygen < 0.25 ? '#E50914' : '#4FC3F7'));
+        }
+        const tags = [];
+        if (fire) tags.push(`<span class="lb-tag red">Tirs : ${esc(fire.faces.length ? fire.faces.map((i) => FACE_FR[i]).join(' + ') : 'coque')}</span>`);
+        if (r.ship && r.qt_state && r.qt_state !== 'arret') tags.push(`<span class="lb-tag blue">${QT_FR[r.qt_state] || esc(r.qt_state)}${r.qt_destination ? ` → ${esc(r.qt_destination)}` : ''}</span>`);
+        if (hurt.length) tags.push(`<span class="lb-tag" style="--c:${TIER[hurt[0][1]]}">Blessure T${hurt[0][1]} · ${ZONE_FR[hurt[0][0]] || ''}${hurt.length > 1 ? ` +${hurt.length - 1}` : ''}</span>`);
+        if (inHand) tags.push(`<span class="lb-tag green">Arme : ${esc(inHand.name)}</span>`);
+        return `<article class="lb-card ${fire ? 'fire' : ''} ${dead ? 'dead' : ''}">
+ <div class="lb-vis ${r.ship ? 'ship' : 'foot'}">${vis}</div>
+ <div class="lb-main">
+  <header><b>${name}</b><span class="lb-chip ${chipCls}">${chip}</span></header>
+  <div class="lb-sub">${r.ship ? `<strong>${esc(r.ship)}</strong>` : ''}<span>${esc(where || 'Lieu inconnu')}</span></div>
+  ${lines.join('')}
+  ${tags.length ? `<div class="lb-tags">${tags.join('')}</div>` : ''}
+  <footer>${r.updated_at ? ago(r.updated_at) : ''}</footer>
+ </div>
+</article>`;
+    }
+    function board(rows, mine, meId) {
+        const live = rows.filter((r) => r.profile_id !== meId && r.in_game && r.st?.[0] !== 'Hors ligne');
+        const dead = (r) => r.health != null && r.health <= 0.001;
+        const hurt = (r) => Object.values(r.cards?.blessures?.z || {}).some((t) => TIER[t]);
+        const fireN = live.filter((r) => r.ship && underFire(r)).length;
+        const kpi = (n, label, cls = '') => `<div class="lb-kpi ${cls}"><b>${n}</b><span>${label}</span></div>`;
+        const rank = (r) => (r.ship && underFire(r) ? 0 : dead(r) ? 1 : hurt(r) ? 2 : 3);
+        const sortFn = (a, b) => rank(a) - rank(b) || (a.profiles?.pseudo || '').localeCompare(b.profiles?.pseudo || '', 'fr');
+        const here = mine?.location;
+        const groups = new Map();
+        live.forEach((r) => {
+            const k = here && r.location === here ? `Près de vous · ${here}` : [r.location, r.system].filter(Boolean).join(' · ') || 'Lieu inconnu';
+            if (!groups.has(k)) groups.set(k, []);
+            groups.get(k).push(r);
+        });
+        const order = [...groups.entries()].sort((a, b) => (b[0].startsWith('Près') ? 1 : 0) - (a[0].startsWith('Près') ? 1 : 0)
+            || Math.min(...a[1].map(rank)) - Math.min(...b[1].map(rank)) || b[1].length - a[1].length);
+        const head = `<div class="lb-kpis">${kpi(live.length, 'en jeu')}${kpi(live.filter((r) => r.ship).length, 'en vaisseau')}${kpi(live.filter((r) => !r.ship).length, 'à pied')}${kpi(live.filter((r) => r.ship && r.qt_state === 'saut').length, 'en saut')}${kpi(fireN, 'sous le feu', fireN ? 'red' : '')}${kpi(live.filter((r) => hurt(r) && !dead(r)).length, 'blessés', live.some((r) => hurt(r) && !dead(r)) ? 'orange' : '')}${kpi(live.filter(dead).length, 'morts', live.some(dead) ? 'red' : '')}</div>`;
+        const body = order.map(([k, list]) => `<section class="lb-group"><h3>${esc(k)} <span>${list.length}</span></h3><div class="lb-grid">${list.sort(sortFn).map(boardCard).join('')}</div></section>`).join('');
+        return `<div class="lb-wrap">${head}${body || '<p class="hint">Aucun autre membre en jeu pour le moment.</p>'}</div>`;
+    }
+
     // Combat : chaque membre envoie l'état de ses faces de bouclier et les coups reçus ces dernières secondes.
     // Une face qui baisse = des tirs arrivent de ce côté. La coque n'a qu'une valeur globale dans la télémétrie du jeu.
     const FACE_FR = ['avant', 'droite', 'arrière', 'gauche'];
@@ -294,7 +377,7 @@ ${part('rightLeg', 'M48 102 L33 102 L34 150 L37 190 C37 194 45 194 45 190 L47 15
         return '';
     }
 
-    window.ParallaxHud = {
+    window.ParallaxHud = { board,
         telemetry(p) { lastTel = p; if (p && p.bodyHolo != null) bodyReady = !!p.bodyHolo; if ($('.page[data-page="hud"]')?.classList.contains('is-active')) renderHud(); },
         injuries(p) { injuries = p; if ($('.page[data-page="hud"]')?.classList.contains('is-active')) renderHud(); },
         show() { renderHud(); },
