@@ -223,6 +223,10 @@ public sealed class GameModels : IDisposable
 
     public IEnumerable<string> PropNames => _props.Keys;
     public IEnumerable<string> SkinNames => _skins.Keys;
+    /// <summary>Fichiers du squelette et du corps de base (mode test, pour préparer les poses).</summary>
+    public IEnumerable<string> BodyFiles() => _p4k.Entries.Keys.Where(k => k.StartsWith(BodyDir, StringComparison.OrdinalIgnoreCase)
+        && !k[BodyDir.Length..].Contains('\\') && (k.EndsWith(".chr", StringComparison.OrdinalIgnoreCase) || k.EndsWith(".chrparams", StringComparison.OrdinalIgnoreCase)
+        || k.EndsWith("m_body.skin", StringComparison.OrdinalIgnoreCase) || k.EndsWith("m_body.skinm", StringComparison.OrdinalIgnoreCase))).Take(12);
     /// <summary>Fichier brut du jeu (mode test seulement, pour comprendre un modèle mal lu).</summary>
     public byte[]? Raw(string path) => _p4k.Read(path);
     /// <summary>Un objet seul, tel que lu (mode test).</summary>

@@ -103,6 +103,11 @@ public static class HoloTestMode
                 foreach (var f in new[] { model, model.EndsWith("m", StringComparison.OrdinalIgnoreCase) ? model[..^1] : null })
                     if (f != null && gm.Raw(f) is { } bytes) File.WriteAllBytes(Path.Combine(raw, Path.GetFileName(f)), bytes);
             }
+            // Squelette et corps de base, pour préparer les poses (fichiers bruts, restent dans ce dossier)
+            var rawBody = Path.Combine(Folder, "brut");
+            Directory.CreateDirectory(rawBody);
+            foreach (var f in gm.BodyFiles())
+                if (gm.Raw(f) is { } bytes) File.WriteAllBytes(Path.Combine(rawBody, Path.GetFileName(f)), bytes);
             var c = gm.Character(kit);
             if (c != null) File.WriteAllBytes(Path.Combine(Folder, "perso_programme.png"), c.Value.Base);
             info.AppendLine();
