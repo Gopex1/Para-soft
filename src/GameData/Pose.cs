@@ -57,8 +57,8 @@ public static class Pose
 {
     public sealed class Params
     {
-        public float Lean { get; set; } = 10;                          // buste penché vers l'avant (degrés)
-        public float Twist { get; set; } = 40;                         // épaule gauche avancée (degrés)
+        public float Lean { get; set; } = 8;                           // buste penché vers l'avant (degrés)
+        public float Twist { get; set; } = 0;                          // épaule gauche avancée (degrés)
         public float[] Butt { get; set; } = { .13f, .06f, 1.47f };     // crosse du fusil contre l'épaule droite
         public float GripLen { get; set; } = .25f;                     // de la crosse à la poignée
         public float Fore { get; set; } = .16f;                        // de la poignée à la main gauche
