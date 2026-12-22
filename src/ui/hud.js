@@ -135,7 +135,7 @@ ${part('rightLeg', 'M48 102 L33 102 L34 150 L37 190 C37 194 45 194 45 190 L47 15
         const weapons = (h.weapons || []).slice(0, 8).map((w) => `<div class="hd-row">${esc(w.n)}<span class="${w.on ? 'ok' : 'mut'}">${w.on ? 'SOUS TENSION' : 'HORS TENSION'}</span></div>`).join('')
             || '<p class="hint">Aucune arme signalée.</p>';
         const vs = h.vs ?? 0;
-        rot.faces = h.faces; rot.shield = h.shield; rot.hits = h.hits || []; rot.hullAt = h.hullAt;
+        rot.faces = h.faces; rot.shield = h.shield; rot.hull = h.hull; rot.hits = h.hits || []; rot.hullAt = h.hullAt;
         if (rot.id !== holo) { rot.id = holo || null; rot.name = h.ship; preload(holo); }
         return `<div class="hd-grid">
 <div class="hd-col">
@@ -188,63 +188,66 @@ ${part('rightLeg', 'M48 102 L33 102 L34 150 L37 190 C37 194 45 194 45 190 L47 15
         next(); next();
     }
 
-    // Champ de force : une bulle autour du vaisseau, éclairée face par face ; un coup fait une onde qui se propage sur la bulle
-    const CX = 160, CY = 104, RX = 150, RY = 82, TILT = 0.34;   // bulle vue un peu de dessus
+    // Boucliers : quatre segments bien séparés (avant, droite, arrière, gauche) dressés autour du vaisseau,
+    // posés sur un disque de projection. Un tir fait courir une onde le long du segment touché.
+    const CX = 160, CY0 = 150, RX = 140, RY0 = 44, H = 44, GAP = 9;
     function faceLevel(i) {
         const f = rot.faces && rot.faces.length ? rot.faces : null;
         return clamp(f ? f[i] ?? f[0] : rot.shield ?? 0);
     }
-    const lvlCol = (v) => (v < 0.3 ? [229, 9, 20] : v < 0.6 ? [245, 165, 36] : [74, 163, 255]);
-    // Point de la bulle dans la direction d'une face (sur l'équateur), et s'il est devant ou derrière le vaisseau
-    function facePoint(i) {
-        const a = ((-90 - rot.yaw + 90 * i) * Math.PI) / 180;
-        return { x: CX + RX * Math.cos(a), y: CY + RY * TILT * Math.sin(a) + RY * 0.18, front: Math.sin(a) > 0, a };
-    }
-    function shieldLayer(front) {
+    const lvlCol = (v) => (v < 0.3 ? [255, 59, 66] : v < 0.6 ? [245, 165, 36] : [74, 170, 255]);
+    const ex = (a) => CX + RX * Math.cos(a), ey = (a) => CY0 + RY0 * Math.sin(a);
+    function segments(front) {
         const now = nowMs();
         let out = '';
-        // Contour de la bulle, coloré par face (la moitié arrière en plus discret)
         for (let i = 0; i < 4; i++) {
             const v = faceLevel(i), [r, g, b] = lvlCol(v);
             const base = -90 - rot.yaw + 90 * i;
-            for (let d = -45; d < 45; d += 3) {
-                const a0 = ((base + d) * Math.PI) / 180, a1 = ((base + d + 3) * Math.PI) / 180;
+            const hits = (rot.hits || []).filter((h) => h.f === i && now - h.t >= 0 && now - h.t < 1800);
+            const half = 45 - GAP / 2;
+            for (let d = -half; d < half; d += 3) {
+                const d1 = Math.min(d + 3, half);
+                const a0 = ((base + d) * Math.PI) / 180, a1 = ((base + d1) * Math.PI) / 180;
                 if ((Math.sin((a0 + a1) / 2) > 0) !== front) continue;
-                const y = (a) => CY + RY * TILT * Math.sin(a) + RY * 0.18;
-                out += `<path d="M${(CX + RX * Math.cos(a0)).toFixed(1)} ${y(a0).toFixed(1)} L${(CX + RX * Math.cos(a1)).toFixed(1)} ${y(a1).toFixed(1)}" stroke="rgb(${r},${g},${b})" stroke-width="${(1.5 + v * 3).toFixed(1)}" stroke-linecap="round" opacity="${((0.25 + v * 0.6) * (front ? 1 : 0.45)).toFixed(2)}"/>`;
+                // Onde : part du centre du segment et court vers ses bords
+                let wave = 0;
+                hits.forEach((h) => { const pos = ((now - h.t) / 1800) * (half + 10); const off = Math.abs(d + 1.5) - pos; wave = Math.max(wave, Math.exp(-(off * off) / 18) * (1 - (now - h.t) / 1800)); });
+                const hh = H * (0.35 + 0.65 * v) + wave * 10;   // plus le bouclier est plein, plus le mur est haut
+                const [cr, cg, cb] = wave > 0.05 ? [255, Math.round(90 + 165 * wave), Math.round(95 + 160 * wave)] : [r, g, b];
+                const op = (0.16 + 0.34 * v + wave * 0.5) * (front ? 1 : 0.5);
+                const pts = `${ex(a0).toFixed(1)},${(ey(a0) - hh).toFixed(1)} ${ex(a1).toFixed(1)},${(ey(a1) - hh).toFixed(1)} ${ex(a1).toFixed(1)},${ey(a1).toFixed(1)} ${ex(a0).toFixed(1)},${ey(a0).toFixed(1)}`;
+                out += `<polygon points="${pts}" fill="rgb(${cr},${cg},${cb})" fill-opacity="${Math.min(0.9, op).toFixed(2)}"/>`;
+                out += `<line x1="${ex(a0).toFixed(1)}" y1="${(ey(a0) - hh).toFixed(1)}" x2="${ex(a1).toFixed(1)}" y2="${(ey(a1) - hh).toFixed(1)}" stroke="rgb(${cr},${cg},${cb})" stroke-width="${(1.6 + wave * 2).toFixed(1)}" opacity="${Math.min(1, op * 2.2).toFixed(2)}"/>`;
             }
+            // Flash au point touché
+            hits.forEach((h) => {
+                const age = now - h.t, a = (base * Math.PI) / 180;
+                if ((Math.sin(a) > 0) !== front || age > 500) return;
+                out += `<ellipse cx="${ex(a).toFixed(1)}" cy="${(ey(a) - H * 0.5).toFixed(1)}" rx="${(4 + age / 30).toFixed(1)}" ry="${(7 + age / 30).toFixed(1)}" fill="#fff" opacity="${(1 - age / 500).toFixed(2)}" filter="url(#glow)"/>`;
+            });
+            // Étiquette de la face (devant seulement, pour rester lisible)
+            const am = (base * Math.PI) / 180;
+            if (front && Math.sin(am) > 0.25) out += `<text x="${ex(am).toFixed(1)}" y="${(ey(am) + 16).toFixed(1)}" text-anchor="middle" font-size="9" letter-spacing="1" fill="rgb(${r},${g},${b})" opacity=".9">${['AVANT', 'DROITE', 'ARRIÈRE', 'GAUCHE'][i]} ${Math.round(v * 100)}%</text>`;
         }
-        // Impacts : flash au point touché, ondes qui s'étalent sur la surface, motif hexagonal qui s'allume autour
-        (rot.hits || []).forEach((h, n) => {
-            const age = now - h.t;
-            if (age < 0 || age > 2600) return;
-            const p = facePoint(h.f);
-            if (p.front !== front) return;
-            const k = age / 2600;
-            const squash = 0.35 + 0.65 * Math.abs(Math.cos(p.a));   // la surface est vue de biais : les ondes s'aplatissent
-            const id = `hx${h.f}${front ? 'f' : 'b'}${n}`;
-            out += `<defs><radialGradient id="${id}" cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${(30 + k * 120).toFixed(1)}" gradientUnits="userSpaceOnUse">
-<stop offset="0" stop-color="#fff" stop-opacity="${(0.9 * (1 - k)).toFixed(2)}"/><stop offset=".55" stop-color="#fff" stop-opacity="${(0.45 * (1 - k)).toFixed(2)}"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient>
-<mask id="${id}m"><rect x="0" y="0" width="320" height="220" fill="url(#${id})"/></mask></defs>
-<ellipse cx="${CX}" cy="${CY}" rx="${RX}" ry="${RY}" fill="url(#hexp)" mask="url(#${id}m)" clip-path="url(#bubble)"/>`;
-            for (let w = 0; w < 3; w++) {
-                const kk = k * 1.25 - w * 0.17;
-                if (kk <= 0 || kk >= 1) continue;
-                const rr = 6 + kk * 120;
-                out += `<ellipse cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" rx="${(rr * squash).toFixed(1)}" ry="${(rr * 0.62).toFixed(1)}" fill="none" stroke="#FF5A5F" stroke-width="${(3 - kk * 2.4).toFixed(2)}" opacity="${((1 - kk) * (front ? 0.95 : 0.5)).toFixed(2)}" clip-path="url(#bubble)"/>`;
-            }
-            if (age < 450) out += `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${(4 + age / 30).toFixed(1)}" fill="#fff" opacity="${(1 - age / 450).toFixed(2)}" filter="url(#glow)"/>`;
-        });
         return out;
     }
+    function shieldLayer(front) { return segments(front); }
     function bubbleBack() {
-        // Voile de la bulle : plus dense sur les bords (comme un champ de force vu de face)
-        const v = Math.max(...[0, 1, 2, 3].map(faceLevel)), [r, g, b] = lvlCol(v);
-        return `<defs><clipPath id="bubble"><ellipse cx="${CX}" cy="${CY}" rx="${RX}" ry="${RY}"/></clipPath>
-<pattern id="hexp" width="14" height="12" patternUnits="userSpaceOnUse"><path d="M3.5 0 L10.5 0 L14 6 L10.5 12 L3.5 12 L0 6 Z" fill="none" stroke="#FF6B6B" stroke-width="1"/></pattern>
-<radialGradient id="veil" cx="50%" cy="50%" r="50%"><stop offset=".6" stop-color="rgb(${r},${g},${b})" stop-opacity="0"/><stop offset="1" stop-color="rgb(${r},${g},${b})" stop-opacity="${(0.08 + v * 0.14).toFixed(2)}"/></radialGradient>
-<filter id="glow" x="-1" y="-1" width="3" height="3"><feGaussianBlur stdDeviation="3"/></filter></defs>
-<ellipse cx="${CX}" cy="${CY}" rx="${RX}" ry="${RY}" fill="url(#veil)"/>`;
+        // Disque de projection, graduations, et anneau de coque au centre
+        const hull = clamp(rot.hull ?? 1), hc = hull < 0.3 ? '#FF3B42' : hull < 0.6 ? '#F5A524' : '#3DD68C';
+        let ticks = '';
+        for (let k = 0; k < 72; k++) {
+            const a = ((k * 5 - rot.yaw) * Math.PI) / 180, l = k % 6 ? 4 : 9;
+            ticks += `<line x1="${(CX + (RX + 8) * Math.cos(a)).toFixed(1)}" y1="${(CY0 + (RY0 + 3) * Math.sin(a)).toFixed(1)}" x2="${(CX + (RX + 8 + l) * Math.cos(a)).toFixed(1)}" y2="${(CY0 + (RY0 + 3 + l * 0.32) * Math.sin(a)).toFixed(1)}" stroke="#4AAAFF" stroke-opacity="${k % 6 ? 0.25 : 0.5}" stroke-width="1"/>`;
+        }
+        const hr = 92, hry = RY0 * 0.66, sweep = hull * 2 * Math.PI, a0 = Math.PI / 2;
+        const hx = (a) => (CX + hr * Math.cos(a)).toFixed(1), hy = (a) => (CY0 + hry * Math.sin(a)).toFixed(1);
+        const hullArc = hull > 0.995 ? `<ellipse cx="${CX}" cy="${CY0}" rx="${hr}" ry="${hry}" fill="none" stroke="${hc}" stroke-width="4" opacity=".75"/>`
+            : hull > 0.005 ? `<path d="M${hx(a0)} ${hy(a0)} A${hr} ${hry} 0 ${sweep > Math.PI ? 1 : 0} 1 ${hx(a0 + sweep)} ${hy(a0 + sweep)}" fill="none" stroke="${hc}" stroke-width="4" stroke-linecap="round" opacity=".8"/>` : '';
+        return `<defs><filter id="glow" x="-1" y="-1" width="3" height="3"><feGaussianBlur stdDeviation="3"/></filter>
+<radialGradient id="plate" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="#4AAAFF" stop-opacity=".16"/><stop offset="1" stop-color="#4AAAFF" stop-opacity=".02"/></radialGradient></defs>
+<ellipse cx="${CX}" cy="${CY0}" rx="${RX + 6}" ry="${RY0 + 2}" fill="url(#plate)" stroke="#4AAAFF" stroke-opacity=".35"/>
+<ellipse cx="${CX}" cy="${CY0}" rx="${hr}" ry="${hry}" fill="none" stroke="#fff" stroke-opacity=".08" stroke-width="4"/>${hullArc}${ticks}`;
     }
 
     // Une seule boîte persistante, remise à sa place à chaque rafraîchissement de la page (pas de clignotement)
