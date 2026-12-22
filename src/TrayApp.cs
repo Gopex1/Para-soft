@@ -2053,10 +2053,23 @@ public sealed class TrayApp : ApplicationContext
             return;
         }
         var faces = f.ShieldFaces;
-        for (var i = 0; i < Math.Min(faces.Count, _prevFaces.Length); i++)
-            if (_prevFaces[i] - faces[i] > 0.004f)
+        var n = Math.Min(faces.Count, _prevFaces.Length);
+        var dropped = new List<int>();
+        var rose = false;
+        for (var i = 0; i < n; i++)
+        {
+            var d = _prevFaces[i] - faces[i];
+            if (d > 0.015f) dropped.Add(i);
+            else if (d < -0.005f) rose = true;
+        }
+        var hullDrop = f.Hull is float hh && _prevHull is float phh && phh - hh > 0.0005f;
+        // Ce ne sont pas des tirs : toutes les faces qui baissent ensemble (boucliers coupés, mise hors tension, atterrissage),
+        // ou une face qui monte pendant que d'autres baissent (répartition des boucliers par le pilote).
+        var notHits = !hullDrop && (rose || (n >= 3 && dropped.Count >= n - 1));
+        if (!notHits)
+            foreach (var i in dropped)
             {
-                _hits.RemoveAll(h => h.Face == i);
+                _hits.RemoveAll(x => x.Face == i);
                 _hits.Add((i, now));
             }
         if (f.Hull is float h && _prevHull is float ph && ph - h > 0.0005f)
