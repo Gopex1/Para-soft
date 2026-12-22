@@ -129,8 +129,17 @@ public sealed class TelemetryPanelForm : Form
             var (cols, rows, _) = RaidGrid();
             return new Size(cols * FrameW + (cols - 1) * FrameGap, rows * FrameH + (rows - 1) * FrameGap);
         }
-        return id.StartsWith("corpo:", StringComparison.Ordinal) ? new Size(TileW, TileH) : new Size(CellW, CellH);
+        return id.StartsWith("corpo:", StringComparison.Ordinal) ? new Size(TileW, TileH) : new Size((int)(CellW * WidthOf(id)), CellH);
     }
+
+    // Largeur choisie pour une carte (1× à 3×), rangée avec les positions sous la clé « w:<carte> »
+    private const string WidthKey = "w:";
+    private float WidthOf(string id) => _positions.TryGetValue(WidthKey + id, out var w) ? Math.Clamp(w.X, 1f, 3f) : 1f;
+    private string? _resize;
+    private int _resizeStartX;
+    private float _resizeStartW;
+    private Rectangle Handle(Rectangle lr) => new(lr.Right - (int)(9 * _scale), lr.Y + lr.Height / 2 - (int)(12 * _scale), (int)(9 * _scale), (int)(24 * _scale));
+    private bool Resizable(string id) => !id.StartsWith("corpo:", StringComparison.Ordinal);
 
     /// <summary>La carte « Corpo en direct » devient une carte par membre en jeu (id « corpo:&lt;membre&gt; »).</summary>
     private List<(CardDef Def, CardValue Value)> Expand(List<(CardDef Def, CardValue Value)> cards)
@@ -302,6 +311,20 @@ public sealed class TelemetryPanelForm : Form
         if (_btnSave.Contains(e.Location)) { EndPlacement(true); return; }
         if (_btnCancel.Contains(e.Location)) { EndPlacement(false); return; }
         if (_btnReset.Contains(e.Location)) { _positions.Clear(); LayoutCards(_corner); Invalidate(); return; }
+        // Poignée de largeur (bord droit d'une carte)
+        for (var i = _cards.Count - 1; i >= 0; i--)
+        {
+            var id = _cards[i].Def.Id;
+            if (!Resizable(id) || !_rects.TryGetValue(id, out var hr)) continue;
+            var h = Handle(Local(hr)); h.Inflate((int)(4 * _scale), (int)(4 * _scale));
+            if (!h.Contains(e.Location)) continue;
+            _resize = id; _resizeStartX = e.X; _resizeStartW = WidthOf(id);
+            // Une carte de la grille devient libre à sa place actuelle (la grille garde des cases égales)
+            if (!_positions.ContainsKey(id))
+                _positions[id] = new PointF((float)(hr.X - _screen.X) / _screen.Width, (float)(hr.Y - _screen.Y) / _screen.Height);
+            Capture = true;
+            return;
+        }
         // La carte du dessus (dessinée en dernier) est prise en premier
         for (var i = _cards.Count - 1; i >= 0; i--)
         {
@@ -320,7 +343,25 @@ public sealed class TelemetryPanelForm : Form
     {
         base.OnMouseMove(e);
         if (!Editing) return;
-        Cursor = _drag != null || _cards.Any(c => _rects.TryGetValue(c.Def.Id, out var r) && Local(r).Contains(e.Location)) ? Cursors.SizeAll
+        if (_resize != null)
+        {
+            // Largeur de 1× à 3×, par pas de 0,25
+            var f = _resizeStartW + (e.X - _resizeStartX) / (float)CellW;
+            f = MathF.Round(Math.Clamp(f, 1f, 3f) * 4) / 4;
+            _positions[WidthKey + _resize] = new PointF(f, 0);
+            if (_positions.TryGetValue(_resize, out var pos))
+            {
+                var sz = SizeOf(_resize);
+                var px = Math.Min((int)(pos.X * _screen.Width), Math.Max(0, _screen.Width - sz.Width));
+                _rects[_resize] = new Rectangle(new Point(_screen.X + px, _screen.Y + (int)(pos.Y * _screen.Height)), sz);
+            }
+            else LayoutCards(_corner);
+            Cursor = Cursors.SizeWE;
+            Invalidate();
+            return;
+        }
+        Cursor = _cards.Any(c => Resizable(c.Def.Id) && _rects.TryGetValue(c.Def.Id, out var hr) && Handle(Local(hr)).Contains(e.Location)) ? Cursors.SizeWE
+            : _drag != null || _cards.Any(c => _rects.TryGetValue(c.Def.Id, out var r) && Local(r).Contains(e.Location)) ? Cursors.SizeAll
             : _btnSave.Contains(e.Location) || _btnCancel.Contains(e.Location) || _btnReset.Contains(e.Location) ? Cursors.Hand : Cursors.Default;
         if (_drag == null) return;
         // Aimantation tous les 8 px pour aligner facilement
@@ -337,6 +378,7 @@ public sealed class TelemetryPanelForm : Form
     protected override void OnMouseUp(MouseEventArgs e)
     {
         base.OnMouseUp(e);
+        if (_resize != null) { _resize = null; Capture = false; return; }
         if (_drag == null) return;
         _drag = null;
         Capture = false;
@@ -366,6 +408,16 @@ public sealed class TelemetryPanelForm : Form
                 using var pen = new Pen(def.Id == _drag ? Color.FromArgb(229, 9, 20) : Color.FromArgb(150, 229, 9, 20), def.Id == _drag ? 2f : 1f)
                 { DashStyle = System.Drawing.Drawing2D.DashStyle.Dash };
                 g.DrawRectangle(pen, lr.X, lr.Y, lr.Width - 1, lr.Height - 1);
+                if (Resizable(def.Id))
+                {
+                    // Poignée rouge pour allonger la carte
+                    var h = Handle(lr);
+                    using var hb = new SolidBrush(def.Id == _resize ? Color.FromArgb(255, 70, 70) : Color.FromArgb(229, 9, 20));
+                    using var hp = Rounded(h, (int)(3 * _scale));
+                    g.FillPath(hb, hp);
+                    using var hw = new Pen(Color.FromArgb(200, 255, 255, 255), 1f);
+                    g.DrawPath(hw, hp);
+                }
             }
         }
         if (HelmetWarning is float o2 && !Editing) DrawHelmet(g, Local(_helmetRect), o2);
