@@ -277,7 +277,7 @@ ${part('rightLeg', 'M48 102 L33 102 L34 150 L37 190 C37 194 45 194 45 190 L47 15
         const w = v == null ? 0 : Math.round(clamp(v) * 100);
         return `<div class="lb-bar"><span>${label}</span><i><b style="width:${w}%;background:${col}"></b></i><em>${v == null ? '—' : w + ' %'}${extra}</em></div>`;
     }
-    function boardCard(r) {
+    function boardCard(r, chosen) {
         const name = esc(r.profiles?.pseudo || 'Membre');
         const dead = r.health != null && r.health <= 0.001;
         const fire = r.ship ? underFire(r) : null;
@@ -316,6 +316,13 @@ ${part('rightLeg', 'M48 102 L33 102 L34 150 L37 190 C37 194 45 194 45 190 L47 15
         if (r.ship && r.qt_state && r.qt_state !== 'arret') tags.push(`<span class="lb-tag blue">${QT_FR[r.qt_state] || esc(r.qt_state)}${r.qt_destination ? ` → ${esc(r.qt_destination)}` : ''}</span>`);
         if (hurt.length) tags.push(`<span class="lb-tag" style="--c:${TIER[hurt[0][1]]}">Blessure T${hurt[0][1]} · ${ZONE_FR[hurt[0][0]] || ''}${hurt.length > 1 ? ` +${hurt.length - 1}` : ''}</span>`);
         if (inHand) tags.push(`<span class="lb-tag green">Arme : ${esc(inHand.name)}</span>`);
+        // Infos choisies (solde, carburant, medpens…) : seulement celles que le membre partage et qui ne sont pas déjà affichées
+        const SHOWN = new Set(['sante', 'coque', 'boucliers', 'saut', 'blessures', 'oxygene', 'lieu', 'systeme', 'nom', 'destination', 'posture']);
+        const COL = { g: '#3DD68C', o: '#F5A524', r: '#FF3B42', b: '#6FB1FF', p: '#B98CFF', w: '#C9CED6' };
+        const extras = (chosen || []).filter((id) => !SHOWN.has(id) && r.cards?.[id]).map((id) => {
+            const c = r.cards[id];
+            return `<div class="lb-x"><span>${esc(c.l || id)}</span><b style="color:${COL[c.c] || '#fff'}">${esc(c.t ?? '—')}</b></div>`;
+        });
         return `<article class="lb-card ${fire ? 'fire' : ''} ${dead ? 'dead' : ''}">
  <div class="lb-vis ${r.ship ? 'ship' : 'foot'}">${vis}</div>
  <div class="lb-main">
@@ -323,11 +330,12 @@ ${part('rightLeg', 'M48 102 L33 102 L34 150 L37 190 C37 194 45 194 45 190 L47 15
   <div class="lb-sub">${r.ship ? `<strong>${esc(r.ship)}</strong>` : ''}<span>${esc(where || 'Lieu inconnu')}</span></div>
   ${lines.join('')}
   ${tags.length ? `<div class="lb-tags">${tags.join('')}</div>` : ''}
+  ${extras.length ? `<div class="lb-xs">${extras.join('')}</div>` : ''}
   <footer>${r.updated_at ? ago(r.updated_at) : ''}</footer>
  </div>
 </article>`;
     }
-    function board(rows, mine, meId) {
+    function board(rows, mine, meId, chosen) {
         const live = rows.filter((r) => r.profile_id !== meId && r.in_game && r.st?.[0] !== 'Hors ligne');
         const dead = (r) => r.health != null && r.health <= 0.001;
         const hurt = (r) => Object.values(r.cards?.blessures?.z || {}).some((t) => TIER[t]);
@@ -345,7 +353,7 @@ ${part('rightLeg', 'M48 102 L33 102 L34 150 L37 190 C37 194 45 194 45 190 L47 15
         const order = [...groups.entries()].sort((a, b) => (b[0].startsWith('Près') ? 1 : 0) - (a[0].startsWith('Près') ? 1 : 0)
             || Math.min(...a[1].map(rank)) - Math.min(...b[1].map(rank)) || b[1].length - a[1].length);
         const head = `<div class="lb-kpis">${kpi(live.length, 'en jeu')}${kpi(live.filter((r) => r.ship).length, 'en vaisseau')}${kpi(live.filter((r) => !r.ship).length, 'à pied')}${kpi(live.filter((r) => r.ship && r.qt_state === 'saut').length, 'en saut')}${kpi(fireN, 'sous le feu', fireN ? 'red' : '')}${kpi(live.filter((r) => hurt(r) && !dead(r)).length, 'blessés', live.some((r) => hurt(r) && !dead(r)) ? 'orange' : '')}${kpi(live.filter(dead).length, 'morts', live.some(dead) ? 'red' : '')}</div>`;
-        const body = order.map(([k, list]) => `<section class="lb-group"><h3>${esc(k)} <span>${list.length}</span></h3><div class="lb-grid">${list.sort(sortFn).map(boardCard).join('')}</div></section>`).join('');
+        const body = order.map(([k, list]) => `<section class="lb-group"><h3>${esc(k)} <span>${list.length}</span></h3><div class="lb-grid">${list.sort(sortFn).map((r) => boardCard(r, chosen)).join('')}</div></section>`).join('');
         return `<div class="lb-wrap">${head}${body || '<p class="hint">Aucun autre membre en jeu pour le moment.</p>'}</div>`;
     }
 

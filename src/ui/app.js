@@ -743,7 +743,7 @@
         'tel-copy': () => send('copyTelemetryLine'),
         'place-cards': () => send('placeCards'),
         'corpo-pick': () => { const p = $('[data-role="corpo-picker"]'); p.hidden = !p.hidden; renderCorpoPicker(); },
-        'corpo-reset': () => { state.settings.corpoCards = ['sante', 'coque', 'saut']; send('setCorpoCards', { cards: state.settings.corpoCards }); renderCorpoPicker(); renderCorpo(); },
+        'corpo-reset': () => { state.settings.corpoCards = CORPO_DEFAULT; send('setCorpoCards', { cards: state.settings.corpoCards }); renderCorpoPicker(); renderCorpo(); },
         'place-save': () => send('placeCardsDone', { save: true }),
         'place-cancel': () => send('placeCardsDone', { save: false }),
         'place-reset': () => send('resetCardPositions'),
@@ -978,6 +978,13 @@
         const m = Math.round((now - new Date(iso).getTime()) / 60000);
         return m < 1 ? 'à l’instant' : m < 60 ? `il y a ${m} min` : m < 1440 ? `il y a ${Math.round(m / 60)} h` : `il y a ${Math.round(m / 1440)} j`;
     };
+    // Infos affichées sous chaque membre dans Corpo en direct (choisies par chacun ; n'ont aucun effet sur l'overlay en jeu)
+    const CORPO_DEFAULT = ['solde', 'hydrogene', 'carb_q', 'medpens', 'medgun'];
+    // Infos propres à Corpo en direct (lues dans le journal du jeu, pas dans la télémétrie)
+    const CORPO_EXTRA = [
+        { id: 'medpens', cat: 'perso', section: 'Soins', label: 'Medpens', icon: 'heart', color: 'g' },
+        { id: 'medgun', cat: 'perso', section: 'Soins', label: 'Medgun', icon: 'heart', color: 'g' }
+    ];
     const CQT = { arret: 'Moteur coupé', pret: 'Prêt', chargement: 'Alignement', saut: 'En saut', refroidissement: 'Refroid.' };
     function renderCorpo() {
         if (!corpo) return;
@@ -996,14 +1003,14 @@
         $$('[data-cv]').forEach((b) => b.classList.toggle('on', b.dataset.cv === corpoView));
         $('[data-role="corpo-list"]').classList.toggle('compact', corpoView === 'compact');
         $('[data-role="corpo-list"]').classList.toggle('raid', corpoView === 'raid');
-        // Le tableau de bord n'utilise plus le choix des cartes
-        $('[data-role="corpo-pick-btn"]').hidden = true;
-        $('[data-role="corpo-picker"]').hidden = true;
+        // Choix des infos : seulement pour le tableau de bord
+        $('[data-role="corpo-pick-btn"]').hidden = corpoView !== 'normal';
+        if (corpoView !== 'normal') $('[data-role="corpo-picker"]').hidden = true;
         $('[data-role="corpo-list"]').classList.toggle('board', corpoView === 'normal');
         if (corpoView === 'normal') {
             // Tableau de bord : membres en jeu (cartes détaillées), puis les autres en liste simple si « Tous »
             const others = corpoFilter === 'tous' ? list.filter((r) => r.st[0] !== 'En jeu') : [];
-            $('[data-role="corpo-list"]').innerHTML = window.ParallaxHud.board(rows, corpo.mine, corpo.me)
+            $('[data-role="corpo-list"]').innerHTML = window.ParallaxHud.board(rows, corpo.mine, corpo.me, state?.settings?.corpoCards || CORPO_DEFAULT)
                 + (others.length ? `<section class="lb-group lb-off"><h3>Hors jeu <span>${others.length}</span></h3><div class="lb-offlist">${others.map((r) => compactMate(r, now)).join('')}</div></section>` : '');
             return;
         }
@@ -1016,7 +1023,7 @@
             const line1 = !live ? (r.st[0] === 'Hors ligne' ? `Vu ${ago(r.updated_at, now)}` : r.st[0] === 'Menus' ? 'Dans les menus du jeu' : r.telemetry ? 'Programme lancé' : 'Programme lancé, télémétrie désactivée')
                 : r.ship ? `${r.ship}${r.qt_state === 'saut' && r.qt_destination ? ` · En saut → ${r.qt_destination}` : ''}` : ({ 1: 'À pied', 2: 'En EVA', 3: 'Assis' }[r.locomotion] || 'En jeu');
             const line2 = live ? [r.location, r.system].filter(Boolean).filter((x, i, a) => a.indexOf(x) === i).join(', ') : '';
-            const chosen = state?.settings?.corpoCards || ['sante', 'coque', 'saut'];
+            const chosen = state?.settings?.corpoCards || CORPO_DEFAULT;
             const picked = live && r.cards ? chosen.filter((id) => id !== 'blessures').map((id) => r.cards[id] && { id, label: r.cards[id].l, icon: r.cards[id].i, color: r.cards[id].c, text: r.cards[id].t, ratio: r.cards[id].r }).filter(Boolean) : null;
             const g = (id, label, icon, color, v, text) => v == null ? '' : cardHtml({ id, label, icon, color: v < 0.25 ? 'r' : v < 0.5 ? 'o' : color, text: text ?? `${Math.round(v * 100)} %`, ratio: v }, 'mini');
             const cards = !live ? '' : picked ? picked.map((c) => cardHtml(c, 'mini')).join('') : r.ship
@@ -1103,7 +1110,7 @@
         if (tab) { cpTab = tab.dataset.cptab; renderCorpoPicker(); return; }
         const card = e.target.closest('[data-role="cp-grid"] .mcard.pick');
         if (card) {
-            const list = [...(state.settings.corpoCards || ['sante', 'coque', 'saut'])];
+            const list = [...(state.settings.corpoCards || CORPO_DEFAULT)];
             const i = list.indexOf(card.dataset.card);
             if (i >= 0) list.splice(i, 1);
             else if (list.length < 12) list.push(card.dataset.card);
@@ -1121,13 +1128,13 @@
         const box = $('[data-role="corpo-picker"]');
         if (box.hidden || !state?.telemetry) return;
         const t = state.telemetry;
-        const chosen = state.settings.corpoCards || ['sante', 'coque', 'saut'];
+        const chosen = state.settings.corpoCards || CORPO_DEFAULT;
         $('[data-role="cp-count"]').textContent = `${chosen.length} / 12`;
         $('[data-role="cp-tabs"]').innerHTML = (t.categories || []).filter((c) => c.id !== 'corpo').map((c) =>
             `<button type="button" class="${c.id === cpTab ? 'on' : ''}" data-cptab="${c.id}">${esc(c.label)}</button>`).join('');
         // Exemple de valeur : la mienne si je suis en jeu
         const mine = new Map((lastTel?.cards || []).map((c) => [c.id, c]));
-        $('[data-role="cp-grid"]').innerHTML = (t.catalog || []).filter((c) => c.cat === cpTab).map((c) => {
+        $('[data-role="cp-grid"]').innerHTML = [...(t.catalog || []), ...CORPO_EXTRA].filter((c) => c.cat === cpTab).map((c) => {
             const idx = chosen.indexOf(c.id);
             const v = mine.get(c.id);
             return cardHtml({ ...c, text: v?.text ?? '—', ratio: v?.ratio ?? null, color: v?.color || c.color }, 'mini', idx >= 0 ? 'sel' : 'off')

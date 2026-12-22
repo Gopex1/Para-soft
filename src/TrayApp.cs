@@ -324,7 +324,7 @@ public sealed class TrayApp : ApplicationContext
                 shareStats = _settings.ShareStats,
                 shareLive = _settings.ShareLive,
                 shareBalance = _settings.ShareBalance,
-                corpoCards = _settings.CorpoCards ?? new List<string> { "sante", "coque", "saut" },
+                corpoCards = _settings.CorpoCards ?? new List<string> { "solde", "hydrogene", "carb_q", "medpens", "medgun" },
                 handle = _settings.Handle
             },
             systems = Systems().ToList(),
@@ -1533,6 +1533,23 @@ public sealed class TrayApp : ApplicationContext
             {
                 ["l"] = "Blessures", ["i"] = "heart", ["k"] = "perso", ["s"] = "Santé", ["c"] = color, ["t"] = text, ["r"] = null,
                 ["z"] = _log.Injuries.ToDictionary(kv => kv.Key, kv => kv.Value.Tier)
+            };
+            // Soins portés (journal du jeu) : medpens rangés dans les emplacements de la combinaison, et medgun.
+            // Le jeu ne note pas quand un medpen est utilisé : c'est le nombre rangé lors du dernier équipement.
+            var eq = _log.Equipment;
+            var pens = eq.Count(kv => kv.Key.StartsWith("medPen_attach", StringComparison.OrdinalIgnoreCase)
+                || (kv.Key.StartsWith("oxyPen_attach", StringComparison.OrdinalIgnoreCase) && kv.Value.Contains("healing", StringComparison.OrdinalIgnoreCase)));
+            cards["medpens"] = new Dictionary<string, object?>
+            {
+                ["l"] = "Medpens", ["i"] = "heart", ["k"] = "perso", ["s"] = "Soins", ["c"] = pens == 0 ? "r" : pens < 2 ? "o" : "g",
+                ["t"] = pens.ToString(), ["r"] = Math.Round(Math.Min(1.0, pens / 4.0), 2)
+            };
+            var medgun = eq.Values.Any(v => v.Contains("medgun", StringComparison.OrdinalIgnoreCase) && !v.Contains("vial", StringComparison.OrdinalIgnoreCase));
+            var vial = eq.Values.Any(v => v.Contains("medgun_vial", StringComparison.OrdinalIgnoreCase));
+            cards["medgun"] = new Dictionary<string, object?>
+            {
+                ["l"] = "Medgun", ["i"] = "heart", ["k"] = "perso", ["s"] = "Soins", ["c"] = medgun ? (vial ? "g" : "o") : "w",
+                ["t"] = medgun ? (vial ? "Équipé + fiole" : "Équipé, sans fiole") : "Non", ["r"] = medgun ? 1 : 0
             };
             p["cards"] = cards;
         }
