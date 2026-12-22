@@ -169,64 +169,122 @@ ${part('rightLeg', 'M48 102 L33 102 L34 150 L37 190 C37 194 45 194 45 190 L47 15
 </div></div>`;
     }
 
-    /* ---------------- Hologramme tournant du vaisseau, avec ses boucliers en 3D */
-    // 36 vues (tous les 10°), dessinées par le programme à la demande à partir des fichiers du jeu de ce PC.
-    const rot = { id: null, name: '', yaw: 140, drag: null, touched: 0, faces: null, shield: null, hits: [], hullAt: null };
-    const STEP = 10;
-    const frame = (yaw) => `r${String(((Math.round(yaw / STEP) * STEP) % 360 + 360) % 360).padStart(3, '0')}`;
+    /* ---------------- Hologramme tournant du vaisseau, avec son champ de force */
+    // 72 vues (tous les 5°), dessinées par le programme à la demande à partir des fichiers du jeu de ce PC.
+    // Entre deux vues, on fond l'une dans l'autre : la rotation paraît continue.
+    const rot = { id: null, name: '', yaw: 140, drag: null, touched: 0, faces: null, shield: null, hits: [], hullAt: null, clock: null };
+    const STEP = 5;
+    const norm = (a) => ((a % 360) + 360) % 360;
+    const frameOf = (a) => `r${String(norm(a)).padStart(3, '0')}`;
+    const nowMs = () => rot.clock ?? Date.now();
     function preload(id) {
         if (!id) return;
-        let a = 0;
-        const next = () => { if (rot.id !== id || a >= 360) return; const im = new Image(); im.onload = im.onerror = next; im.src = `holo/${id}_${frame(a)}.png`; a += STEP; };
-        next();
+        // On commence par les vues proches de l'angle actuel, puis le reste
+        const start = Math.floor(norm(rot.yaw) / STEP) * STEP;
+        const order = [];
+        for (let k = 0; k < 360 / STEP; k++) order.push(norm(start + (k % 2 ? -1 : 1) * Math.ceil(k / 2) * STEP));
+        let i = 0;
+        const next = () => { if (rot.id !== id || i >= order.length) return; const im = new Image(); im.onload = im.onerror = next; im.src = `holo/${id}_${frameOf(order[i++])}.png`; };
+        next(); next();
     }
-    function shieldArcs(front) {
-        // Anneau vu en perspective : avant, droite, arrière, gauche, qui tournent avec le vaisseau
-        const f = rot.faces && rot.faces.length ? rot.faces.slice(0, 4) : [rot.shield ?? 0, rot.shield ?? 0, rot.shield ?? 0, rot.shield ?? 0];
-        while (f.length < 4) f.push(f[0]);
-        const now = Date.now();
-        const hit = new Set((rot.hits || []).filter((x) => now - x.t < 4000).map((x) => x.f));
-        const cx = 160, cy = 118, R = 148, r = 46;
+
+    // Champ de force : une bulle autour du vaisseau, éclairée face par face ; un coup fait une onde qui se propage sur la bulle
+    const CX = 160, CY = 104, RX = 150, RY = 82, TILT = 0.34;   // bulle vue un peu de dessus
+    function faceLevel(i) {
+        const f = rot.faces && rot.faces.length ? rot.faces : null;
+        return clamp(f ? f[i] ?? f[0] : rot.shield ?? 0);
+    }
+    const lvlCol = (v) => (v < 0.3 ? [229, 9, 20] : v < 0.6 ? [245, 165, 36] : [74, 163, 255]);
+    // Point de la bulle dans la direction d'une face (sur l'équateur), et s'il est devant ou derrière le vaisseau
+    function facePoint(i) {
+        const a = ((-90 - rot.yaw + 90 * i) * Math.PI) / 180;
+        return { x: CX + RX * Math.cos(a), y: CY + RY * TILT * Math.sin(a) + RY * 0.18, front: Math.sin(a) > 0, a };
+    }
+    function shieldLayer(front) {
+        const now = nowMs();
         let out = '';
+        // Contour de la bulle, coloré par face (la moitié arrière en plus discret)
         for (let i = 0; i < 4; i++) {
-            const v = clamp(f[i]);
+            const v = faceLevel(i), [r, g, b] = lvlCol(v);
             const base = -90 - rot.yaw + 90 * i;
-            const col = hit.has(i) ? '#FF3B42' : v < 0.3 ? '#E50914' : v < 0.6 ? '#F5A524' : '#4AA3FF';
-            const pulse = hit.has(i) ? 0.55 + 0.45 * Math.sin(now / 90) : 1;
-            const w = hit.has(i) ? 6 : 2 + v * 4;
-            for (let d = -40; d < 40; d += 4) {
-                const a0 = ((base + d) * Math.PI) / 180, a1 = ((base + d + 4) * Math.PI) / 180;
-                const inFront = Math.sin((a0 + a1) / 2) > 0;
-                if (inFront !== front) continue;
-                out += `<path d="M${(cx + R * Math.cos(a0)).toFixed(1)} ${(cy + r * Math.sin(a0)).toFixed(1)} L${(cx + R * Math.cos(a1)).toFixed(1)} ${(cy + r * Math.sin(a1)).toFixed(1)}" stroke="${col}" stroke-width="${w.toFixed(1)}" stroke-linecap="round" opacity="${((0.3 + v * 0.7) * pulse * (front ? 1 : 0.55)).toFixed(2)}"/>`;
-            }
-            // Coup reçu : onde qui part de la face touchée
-            if (hit.has(i) && front === (Math.sin((base * Math.PI) / 180) > 0)) {
-                const t = (now % 900) / 900, a = (base * Math.PI) / 180;
-                out += `<ellipse cx="${(cx + R * Math.cos(a)).toFixed(1)}" cy="${(cy + r * Math.sin(a)).toFixed(1)}" rx="${(6 + t * 34).toFixed(1)}" ry="${(3 + t * 12).toFixed(1)}" fill="none" stroke="#FF3B42" stroke-width="2" opacity="${(1 - t).toFixed(2)}"/>`;
+            for (let d = -45; d < 45; d += 3) {
+                const a0 = ((base + d) * Math.PI) / 180, a1 = ((base + d + 3) * Math.PI) / 180;
+                if ((Math.sin((a0 + a1) / 2) > 0) !== front) continue;
+                const y = (a) => CY + RY * TILT * Math.sin(a) + RY * 0.18;
+                out += `<path d="M${(CX + RX * Math.cos(a0)).toFixed(1)} ${y(a0).toFixed(1)} L${(CX + RX * Math.cos(a1)).toFixed(1)} ${y(a1).toFixed(1)}" stroke="rgb(${r},${g},${b})" stroke-width="${(1.5 + v * 3).toFixed(1)}" stroke-linecap="round" opacity="${((0.25 + v * 0.6) * (front ? 1 : 0.45)).toFixed(2)}"/>`;
             }
         }
+        // Impacts : flash au point touché, ondes qui s'étalent sur la surface, motif hexagonal qui s'allume autour
+        (rot.hits || []).forEach((h, n) => {
+            const age = now - h.t;
+            if (age < 0 || age > 2600) return;
+            const p = facePoint(h.f);
+            if (p.front !== front) return;
+            const k = age / 2600;
+            const squash = 0.35 + 0.65 * Math.abs(Math.cos(p.a));   // la surface est vue de biais : les ondes s'aplatissent
+            const id = `hx${h.f}${front ? 'f' : 'b'}${n}`;
+            out += `<defs><radialGradient id="${id}" cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${(30 + k * 120).toFixed(1)}" gradientUnits="userSpaceOnUse">
+<stop offset="0" stop-color="#fff" stop-opacity="${(0.9 * (1 - k)).toFixed(2)}"/><stop offset=".55" stop-color="#fff" stop-opacity="${(0.45 * (1 - k)).toFixed(2)}"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient>
+<mask id="${id}m"><rect x="0" y="0" width="320" height="220" fill="url(#${id})"/></mask></defs>
+<ellipse cx="${CX}" cy="${CY}" rx="${RX}" ry="${RY}" fill="url(#hexp)" mask="url(#${id}m)" clip-path="url(#bubble)"/>`;
+            for (let w = 0; w < 3; w++) {
+                const kk = k * 1.25 - w * 0.17;
+                if (kk <= 0 || kk >= 1) continue;
+                const rr = 6 + kk * 120;
+                out += `<ellipse cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" rx="${(rr * squash).toFixed(1)}" ry="${(rr * 0.62).toFixed(1)}" fill="none" stroke="#FF5A5F" stroke-width="${(3 - kk * 2.4).toFixed(2)}" opacity="${((1 - kk) * (front ? 0.95 : 0.5)).toFixed(2)}" clip-path="url(#bubble)"/>`;
+            }
+            if (age < 450) out += `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${(4 + age / 30).toFixed(1)}" fill="#fff" opacity="${(1 - age / 450).toFixed(2)}" filter="url(#glow)"/>`;
+        });
         return out;
     }
-    function rotatorInner() {
-        const img = rot.id ? `<img src="holo/${esc(rot.id)}_${frame(rot.yaw)}.png" alt="" draggable="false" onerror="this.style.visibility='hidden'">` : shapeSvg(rot.name, 170);
-        const hullHit = rot.hullAt && Date.now() - rot.hullAt < 3000;
-        return `<svg class="rot-back" viewBox="0 0 320 200">${shieldArcs(false)}</svg>${img}<svg class="rot-front" viewBox="0 0 320 200">${shieldArcs(true)}</svg>${hullHit ? '<span class="rot-hull">COQUE TOUCHÉE</span>' : ''}`;
+    function bubbleBack() {
+        // Voile de la bulle : plus dense sur les bords (comme un champ de force vu de face)
+        const v = Math.max(...[0, 1, 2, 3].map(faceLevel)), [r, g, b] = lvlCol(v);
+        return `<defs><clipPath id="bubble"><ellipse cx="${CX}" cy="${CY}" rx="${RX}" ry="${RY}"/></clipPath>
+<pattern id="hexp" width="14" height="12" patternUnits="userSpaceOnUse"><path d="M3.5 0 L10.5 0 L14 6 L10.5 12 L3.5 12 L0 6 Z" fill="none" stroke="#FF6B6B" stroke-width="1"/></pattern>
+<radialGradient id="veil" cx="50%" cy="50%" r="50%"><stop offset=".6" stop-color="rgb(${r},${g},${b})" stop-opacity="0"/><stop offset="1" stop-color="rgb(${r},${g},${b})" stop-opacity="${(0.08 + v * 0.14).toFixed(2)}"/></radialGradient>
+<filter id="glow" x="-1" y="-1" width="3" height="3"><feGaussianBlur stdDeviation="3"/></filter></defs>
+<ellipse cx="${CX}" cy="${CY}" rx="${RX}" ry="${RY}" fill="url(#veil)"/>`;
     }
-    const rotator = () => `<div class="hd-rot" title="Faites glisser pour tourner le vaisseau">${rotatorInner()}</div>`;
-    // Glisser à la souris pour tourner ; sinon il tourne doucement tout seul
+
+    // Une seule boîte persistante, remise à sa place à chaque rafraîchissement de la page (pas de clignotement)
+    let rotEl = null;
+    function rotBox() {
+        if (rotEl) return rotEl;
+        rotEl = document.createElement('div');
+        rotEl.className = 'hd-rot';
+        rotEl.title = 'Faites glisser pour tourner le vaisseau';
+        rotEl.innerHTML = '<svg class="rot-back" viewBox="0 0 320 220"></svg><img class="rot-a" alt="" draggable="false"><img class="rot-b" alt="" draggable="false"><div class="rot-shape"></div><svg class="rot-front" viewBox="0 0 320 220"></svg><span class="rot-hull" hidden>COQUE TOUCHÉE</span>';
+        return rotEl;
+    }
+    function drawRot() {
+        const el = rotBox();
+        const y = norm(rot.yaw), f0 = Math.floor(y / STEP) * STEP, t = (y - f0) / STEP;
+        const a = el.querySelector('.rot-a'), b = el.querySelector('.rot-b'), shape = el.querySelector('.rot-shape');
+        if (rot.id) {
+            const sa = `holo/${rot.id}_${frameOf(f0)}.png`, sb = `holo/${rot.id}_${frameOf(f0 + STEP)}.png`;
+            if (a.dataset.src !== sa) { a.dataset.src = sa; a.src = sa; }
+            if (b.dataset.src !== sb) { b.dataset.src = sb; b.src = sb; }
+            a.style.opacity = '1'; b.style.opacity = t.toFixed(3); a.hidden = b.hidden = false; shape.innerHTML = '';
+        } else { a.hidden = b.hidden = true; if (!shape.innerHTML) shape.innerHTML = shapeSvg(rot.name, 170); }
+        el.querySelector('.rot-back').innerHTML = bubbleBack() + shieldLayer(false);
+        el.querySelector('.rot-front').innerHTML = shieldLayer(true);
+        el.querySelector('.rot-hull').hidden = !(rot.hullAt && nowMs() - rot.hullAt < 3000);
+    }
+    const rotator = () => '<div class="hd-rot-slot"></div>';
     document.addEventListener('pointerdown', (e) => { const el = e.target.closest('.hd-rot'); if (!el) return; rot.drag = { x: e.clientX, yaw: rot.yaw }; rot.touched = Date.now(); e.preventDefault(); });
     document.addEventListener('pointermove', (e) => { if (!rot.drag) return; rot.yaw = rot.drag.yaw - (e.clientX - rot.drag.x) * 0.6; rot.touched = Date.now(); });
     document.addEventListener('pointerup', () => { rot.drag = null; });
     let rotLast = 0;
     (function tick(t) {
         requestAnimationFrame(tick);
-        if (t - rotLast < 60) return;
-        const dt = t - rotLast; rotLast = t;
-        const el = document.querySelector('.hd-rot');
-        if (!el || !el.offsetParent) return;
-        if (!rot.drag && Date.now() - rot.touched > 3000) rot.yaw += dt * 0.012;
-        el.innerHTML = rotatorInner();
+        const dt = Math.min(100, t - rotLast); rotLast = t;
+        const slot = document.querySelector('.hd-rot-slot');
+        if (!slot || !slot.offsetParent) return;
+        const el = rotBox();
+        if (el.parentNode !== slot) slot.appendChild(el);
+        if (rot.clock == null && !rot.drag && Date.now() - rot.touched > 3000) rot.yaw += dt * 0.012;
+        drawRot();
     })(0);
 
     const LOCO = { 1: 'À pied', 2: 'En EVA', 3: 'Assis' };
@@ -481,7 +539,7 @@ ${part('rightLeg', 'M48 102 L33 102 L34 150 L37 190 C37 194 45 194 45 190 L47 15
         return '';
     }
 
-    window.ParallaxHud = { board, telBoard,
+    window.ParallaxHud = { board, telBoard, _rotTest(yaw, clock) { rot.yaw = yaw; rot.clock = clock; drawRot(); },
         telemetry(p) { lastTel = p; if (p && p.bodyHolo != null) bodyReady = !!p.bodyHolo; if ($('.page[data-page="hud"]')?.classList.contains('is-active')) renderHud(); },
         injuries(p) { injuries = p; if ($('.page[data-page="hud"]')?.classList.contains('is-active')) renderHud(); },
         show() { renderHud(); },
