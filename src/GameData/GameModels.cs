@@ -198,8 +198,8 @@ public sealed class GameModels : IDisposable
     /// <summary>Réglages de l'accroche (lisibles depuis un fichier en mode test, pour les ajuster sans recompiler).</summary>
     public sealed class HoloTune
     {
-        public float RightSign { get; set; } = -1;          // côté de la main droite sur l'axe x du modèle
-        public float FaceSign { get; set; } = -1;           // le personnage regarde vers y * FaceSign
+        public float RightSign { get; set; } = 1;           // côté de la main droite sur l'axe x du modèle
+        public float FaceSign { get; set; } = 1;            // le personnage regarde vers y * FaceSign
         public string WeaponFwd { get; set; } = "+y";       // axe du canon dans les modèles d'armes
         public string WeaponUp { get; set; } = "+z";
         public float[] Hand { get; set; } = { 0, 0, 0 };    // décalages (mètres, repère du personnage)
