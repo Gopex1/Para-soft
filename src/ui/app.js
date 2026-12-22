@@ -1033,7 +1033,8 @@
         // Choix des infos : seulement pour le tableau de bord
         $('[data-role="corpo-pick-btn"]').hidden = corpoView !== 'normal';
         if (corpoView !== 'normal') $('[data-role="corpo-picker"]').hidden = true;
-        $('[data-role="corpo-list"]').classList.toggle('board', corpoView === 'normal');
+        $('[data-role="corpo-list"]').classList.toggle('board', corpoView === 'normal' || corpoView === 'compact');
+        $('[data-role="corpo-list"]').classList.toggle('compact', false);
         if (corpoView === 'normal') {
             // Tableau de bord : membres en jeu (cartes détaillées), puis les autres en liste simple si « Tous »
             const others = corpoFilter === 'tous' ? list.filter((r) => r.st[0] !== 'En jeu') : [];
@@ -1042,6 +1043,13 @@
             return;
         }
         if (corpoView === 'raid') { $('[data-role="corpo-list"]').innerHTML = list.length ? list.map((r) => raidFrame(r)).join('') : `<p class="hint">${corpoFilter === 'jeu' ? 'Personne n’est en jeu en ce moment.' : 'Aucun membre ne partage son état pour l’instant.'}</p>`; return; }
+        if (corpoView === 'compact') {
+            // Réduit : même tableau de bord, en cartes plus petites
+            const others = corpoFilter === 'tous' ? list.filter((r) => r.st[0] !== 'En jeu') : [];
+            $('[data-role="corpo-list"]').innerHTML = window.ParallaxHud.board(rows, corpo.mine, corpo.me, [], true)
+                + (others.length ? `<section class="lb-group lb-off"><h3>Hors jeu <span>${others.length}</span></h3><div class="lb-offlist">${others.map((r) => compactMate(r, now)).join('')}</div></section>` : '');
+            return;
+        }
         if (compact) { $('[data-role="corpo-list"]').innerHTML = list.length ? list.map((r) => compactMate(r, now)).join('') : `<p class="hint">${corpoFilter === 'jeu' ? 'Personne n’est en jeu en ce moment.' : 'Aucun membre ne partage son état pour l’instant.'}</p>`; return; }
         $('[data-role="corpo-list"]').innerHTML = list.length ? list.map((r) => {
             const name = r.profiles?.pseudo || 'Membre';

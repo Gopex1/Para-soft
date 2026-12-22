@@ -109,7 +109,21 @@ public sealed class GameModels : IDisposable
         }
         if (!string.IsNullOrWhiteSpace(shipClass) && Best(shipClass) is { } a) return a;
         if (!string.IsNullOrWhiteSpace(shipName) && _shipByName.TryGetValue(Norm(shipName), out var cls) && Best(cls) is { } b) return b;
-        return null;
+        // Variantes dont le nom ajoute des mots (« ANVL_C8R_Pisces_Rescue » -> modèle « anvl_pisces ») :
+        // on prend le modèle dont tous les mots sont dans le nom, celui qui en a le plus
+        string? Tokens(string? c)
+        {
+            if (string.IsNullOrWhiteSpace(c)) return null;
+            var have = new HashSet<string>(Norm(c).Split('_', StringSplitOptions.RemoveEmptyEntries));
+            string? best = null; int bestN = 1;
+            foreach (var id in _ships.Keys)
+            {
+                var t = id.Split('_', StringSplitOptions.RemoveEmptyEntries);
+                if (t.Length > bestN && t.All(have.Contains)) { best = id; bestN = t.Length; }
+            }
+            return best;
+        }
+        return Tokens(shipClass) ?? Tokens(shipName != null && _shipByName.TryGetValue(Norm(shipName), out var c2) ? c2 : null);
     }
 
     /* ------------------------------------------------------------------ vaisseaux */

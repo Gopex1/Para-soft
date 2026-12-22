@@ -938,3 +938,17 @@ select.input option { background: #0a0b0d; }
 .hd-rot > .rot-shape { position: absolute; left: 50%; top: 47%; transform: translate(-50%, -50%); }
 .hd-rot > svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
 .rot-hull { position: absolute; left: 50%; bottom: 0; transform: translateX(-50%); font-size: 10px; font-weight: 700; letter-spacing: .1em; color: #fff; background: #E50914; padding: 2px 8px; border-radius: 4px; animation: rdblink 1s steps(2) infinite; }
+
+/* Corpo en direct : silhouette posée sur son disque, comme dans Télémétrie */
+.lb-body { position: relative; display: flex; justify-content: center; padding-bottom: 8px; }
+.lb-body .hd-holo-svg { filter: drop-shadow(0 0 6px rgba(74,170,255,.45)); }
+.lb-base { position: absolute; bottom: 2px; left: 50%; transform: translateX(-50%); width: 92px; height: 14px; border-radius: 50%; border: 1px solid rgba(92,200,255,.45); box-shadow: 0 0 16px rgba(92,200,255,.25); }
+/* Réduit : petites cartes */
+.lb-grid.mini { grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 10px; }
+.lb-card.mini { grid-template-columns: 78px 1fr; gap: 10px; padding: 10px 12px 10px 8px; }
+.lb-card.mini .lb-vis { min-height: 84px; }
+.lb-card.mini .lb-vis.ship svg { width: 82px; }
+.lb-card.mini .lb-base { width: 60px; height: 10px; }
+.lb-card.mini .lb-main { gap: 5px; }
+.lb-card.mini header b { font-size: 14px; }
+.lb-card.mini .lb-bar { grid-template-columns: 58px 1fr 62px; font-size: 11px; }

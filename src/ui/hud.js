@@ -440,7 +440,9 @@ ${part('rightLeg', 'M48 102 L33 102 L34 150 L37 190 C37 194 45 194 45 190 L47 15
         const w = v == null ? 0 : Math.round(clamp(v) * 100);
         return `<div class="lb-bar"><span>${label}</span><i><b style="width:${w}%;background:${col}"></b></i><em>${v == null ? '—' : w + ' %'}${extra}</em></div>`;
     }
-    function boardCard(r, chosen) {
+    // Nom brut du jeu (« Carryable_2H_… ») : pas affiché tel quel
+    const rawName = (n) => !n || (/_/.test(n) && !/\s/.test(n));
+    function boardCard(r, chosen, compact = false) {
         const name = esc(r.profiles?.pseudo || 'Membre');
         const dead = r.health != null && r.health <= 0.001;
         const fire = r.ship ? underFire(r) : null;
@@ -457,7 +459,7 @@ ${part('rightLeg', 'M48 102 L33 102 L34 150 L37 190 C37 194 45 194 45 190 L47 15
                 ring += `<path class="rd-hit" d="M${80 + rr * Math.cos(a0)} ${80 + rr * Math.sin(a0)} A${rr} ${rr} 0 0 1 ${80 + rr * Math.cos(a1)} ${80 + rr * Math.sin(a1)}" fill="none" stroke="#FF3B42" stroke-width="5" stroke-linecap="round"/>`;
             });
             vis = `<svg viewBox="0 0 160 160">${ring}<foreignObject x="30" y="30" width="100" height="100"><div xmlns="http://www.w3.org/1999/xhtml" class="hd-shield-in">${shipHolo(r.holo, r.ship, 'top', 100)}</div></foreignObject></svg>`;
-        } else vis = bodySvg(z, 70);
+        } else vis = `<div class="lb-body">${bodySvg(z, compact ? 46 : 66)}<i class="lb-base"></i></div>`;
         // Statut principal
         let chip, chipCls;
         if (dead) { chip = 'Mort'; chipCls = 'red'; }
@@ -478,7 +480,7 @@ ${part('rightLeg', 'M48 102 L33 102 L34 150 L37 190 C37 194 45 194 45 190 L47 15
         if (fire) tags.push(`<span class="lb-tag red">Tirs : ${esc(fire.faces.length ? fire.faces.map((i) => FACE_FR[i]).join(' + ') : 'coque')}</span>`);
         if (r.ship && r.qt_state && r.qt_state !== 'arret') tags.push(`<span class="lb-tag blue">${QT_FR[r.qt_state] || esc(r.qt_state)}${r.qt_destination ? ` → ${esc(r.qt_destination)}` : ''}</span>`);
         if (hurt.length) tags.push(`<span class="lb-tag" style="--c:${TIER[hurt[0][1]]}">Blessure T${hurt[0][1]} · ${ZONE_FR[hurt[0][0]] || ''}${hurt.length > 1 ? ` +${hurt.length - 1}` : ''}</span>`);
-        if (inHand) tags.push(`<span class="lb-tag green">Arme : ${esc(inHand.name)}</span>`);
+        if (inHand) tags.push(rawName(inHand.name) ? '<span class="lb-tag">Porte un objet</span>' : `<span class="lb-tag green">Arme : ${esc(inHand.name)}</span>`);
         // Infos choisies (solde, carburant, medpens…) : seulement celles que le membre partage et qui ne sont pas déjà affichées
         const SHOWN = new Set(['sante', 'coque', 'boucliers', 'saut', 'blessures', 'oxygene', 'lieu', 'systeme', 'nom', 'destination', 'posture']);
         const COL = { g: '#3DD68C', o: '#F5A524', r: '#FF3B42', b: '#6FB1FF', p: '#B98CFF', w: '#C9CED6' };
@@ -488,6 +490,15 @@ ${part('rightLeg', 'M48 102 L33 102 L34 150 L37 190 C37 194 45 194 45 190 L47 15
             const SHORT = { carb_q: 'Quantique', hydrogene: 'Hydrogène' };
             return `<div class="lb-x ${id === 'solde' ? 'wide' : ''}"><span>${esc(SHORT[id] || c.l || id)}</span><b style="color:${COL[c.c] || '#fff'}">${esc(c.t ?? '—')}</b></div>`;
         });
+        if (compact) return `<article class="lb-card mini ${fire ? 'fire' : ''} ${dead ? 'dead' : ''}">
+ <div class="lb-vis ${r.ship ? 'ship' : 'foot'}">${vis}</div>
+ <div class="lb-main">
+  <header><b>${name}</b><span class="lb-chip ${chipCls}">${chip}</span></header>
+  <div class="lb-sub">${r.ship ? `<strong>${esc(r.ship)}</strong>` : `<span>${esc(r.location || where || '')}</span>`}</div>
+  ${lines[0] || ''}${r.ship ? lines[1] || '' : ''}
+  ${fire ? tags[0] : hurt.length ? `<div class="lb-tags"><span class="lb-tag" style="--c:${TIER[hurt[0][1]]}">T${hurt[0][1]} · ${ZONE_FR[hurt[0][0]] || ''}</span></div>` : ''}
+ </div>
+</article>`;
         return `<article class="lb-card ${fire ? 'fire' : ''} ${dead ? 'dead' : ''}">
  <div class="lb-vis ${r.ship ? 'ship' : 'foot'}">${vis}</div>
  <div class="lb-main">
@@ -500,7 +511,7 @@ ${part('rightLeg', 'M48 102 L33 102 L34 150 L37 190 C37 194 45 194 45 190 L47 15
  </div>
 </article>`;
     }
-    function board(rows, mine, meId, chosen) {
+    function board(rows, mine, meId, chosen, compact = false) {
         const live = rows.filter((r) => r.profile_id !== meId && r.in_game && r.st?.[0] !== 'Hors ligne');
         const dead = (r) => r.health != null && r.health <= 0.001;
         const hurt = (r) => Object.values(r.cards?.blessures?.z || {}).some((t) => TIER[t]);
@@ -518,7 +529,7 @@ ${part('rightLeg', 'M48 102 L33 102 L34 150 L37 190 C37 194 45 194 45 190 L47 15
         const order = [...groups.entries()].sort((a, b) => (b[0].startsWith('Près') ? 1 : 0) - (a[0].startsWith('Près') ? 1 : 0)
             || Math.min(...a[1].map(rank)) - Math.min(...b[1].map(rank)) || b[1].length - a[1].length);
         const head = `<div class="lb-kpis">${kpi(live.length, 'en jeu')}${kpi(live.filter((r) => r.ship).length, 'en vaisseau')}${kpi(live.filter((r) => !r.ship).length, 'à pied')}${kpi(live.filter((r) => r.ship && r.qt_state === 'saut').length, 'en saut')}${kpi(fireN, 'sous le feu', fireN ? 'red' : '')}${kpi(live.filter((r) => hurt(r) && !dead(r)).length, 'blessés', live.some((r) => hurt(r) && !dead(r)) ? 'orange' : '')}${kpi(live.filter(dead).length, 'morts', live.some(dead) ? 'red' : '')}</div>`;
-        const body = order.map(([k, list]) => `<section class="lb-group"><h3>${esc(k)} <span>${list.length}</span></h3><div class="lb-grid">${list.sort(sortFn).map((r) => boardCard(r, chosen)).join('')}</div></section>`).join('');
+        const body = order.map(([k, list]) => `<section class="lb-group"><h3>${esc(k)} <span>${list.length}</span></h3><div class="lb-grid ${compact ? 'mini' : ''}">${list.sort(sortFn).map((r) => boardCard(r, chosen, compact)).join('')}</div></section>`).join('');
         return `<div class="lb-wrap">${head}${body || '<p class="hint">Aucun autre membre en jeu pour le moment.</p>'}</div>`;
     }
 

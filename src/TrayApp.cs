@@ -2239,6 +2239,17 @@ public sealed class TrayApp : ApplicationContext
     }
 
     /// <summary>Valeurs brutes pour les HUD Vol et À pied (affichage seulement, rien n'agit sur le jeu).</summary>
+    /// <summary>Nom lisible d'une arme de vaisseau : « AMRS_LaserCannon_S2_98964143074 » -> nom du jeu, sinon « LaserCannon S2 ».</summary>
+    private static string WeaponName(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return "Arme";
+        var cls = System.Text.RegularExpressions.Regex.Replace(raw.Trim(), @"_\d{5,}$", "");
+        if (HoloStore.Models?.ItemName(cls) is { Length: > 0 } n) return n;
+        var parts = cls.Split('_', StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length > 1 && parts[0].Length <= 4 && parts[0].All(char.IsUpper)) parts = parts[1..];   // fabricant (AMRS, BEHR…)
+        return System.Text.RegularExpressions.Regex.Replace(string.Join(" ", parts), "(?<=[a-z])(?=[A-Z])", " ");
+    }
+
     private object HudView(TelemetryFrame f)
     {
         static float? R(float? c, float? m) => c is float cv && m is float mv && mv > 0 ? cv / mv : null;
@@ -2252,7 +2263,7 @@ public sealed class TrayApp : ApplicationContext
             h2 = f.Hydrogen, qf = f.QuantumFuel, boost = f.BoostReserve, boosting = f.BoostEngaged,
             mode = f.MasterMode, gear = f.Gear, lights = f.Lights, doorLock = f.DoorLock, landed = f.Landed,
             qt = f.QtState, qtSpool = f.QtSpool, qtDest = f.QtDestination, qtEta = f.QtEta, qtLeft = f.QtRemaining,
-            weapons = f.Weapons.Select(w => new { n = w.Name, on = w.Powered }), preset = f.WeaponPreset, gimbals = f.GimbalsLocked,
+            weapons = f.Weapons.Select(w => new { n = WeaponName(w.Name), on = w.Powered }), preset = f.WeaponPreset, gimbals = f.GimbalsLocked,
             decoys = f.Decoys, noise = f.Noise,
             ann = f.Annunciators, assists = f.Assists,
             health = R(f.HealthCur, f.HealthMax), o2 = R(f.OxygenCur, f.OxygenMax), hunger = R(f.HungerCur, f.HungerMax), thirst = R(f.ThirstCur, f.ThirstMax),
