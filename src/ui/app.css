@@ -474,8 +474,8 @@ select.input option { background: #0a0b0d; }
 .ov-preview[data-corner^="haut"] .ov-cards { top: 12px; }
 .ov-preview[data-corner$="gauche"] .ov-cards { left: 12px; }
 .ov-preview[data-corner$="droite"] .ov-cards { right: 12px; }
-.ov-cards .mcard { width: 168px; padding: 6px 10px; background: rgba(14, 17, 22, .92); }
-.ov-cards .gcard { width: 96px; padding: 8px 4px; gap: 4px; background: rgba(14, 17, 22, .92); }
+.ov-cards .mcard { width: 168px; padding: 6px 10px; background: rgba(14, 17, 22, calc(.92 * var(--ov-bg, 1))); border-color: rgba(48, 54, 62, var(--ov-bg, 1)); }
+.ov-cards .gcard { width: 96px; padding: 8px 4px; gap: 4px; background: rgba(14, 17, 22, calc(.92 * var(--ov-bg, 1))); border-color: rgba(48, 54, 62, var(--ov-bg, 1)); }
 .ov-cards.clear .mcard, .ov-cards.clear .gcard { background: none; border-color: transparent; }
 .ov-cards .hint { margin: 0; white-space: nowrap; }
 .segmented button.is-on { background: var(--color-surface-elevated); color: #fff; }
@@ -955,3 +955,7 @@ select.input option { background: #0a0b0d; }
 
 /* Cartes longues (position) : sur deux lignes dans le programme */
 .mcard[data-card="position"] b, .gcard[data-card="position"] b { white-space: normal; overflow: visible; text-overflow: clip; line-height: 1.2; }
+
+/* Membre absent (déclaré sur le site) */
+.cmate.away { border-color: rgba(245,165,36,.45); }
+.cmate.away .cm-what, .cmate.away > span { color: #F5A524; }

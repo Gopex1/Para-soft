@@ -163,7 +163,10 @@ public sealed class GameModels : IDisposable
             : Ship34;
         // Vues tournantes : même cadrage pour tous les angles (taille constante)
         var frame = view.StartsWith('r') ? HoloRender.SphereFrame(m.V, v) : ((Vector3, Vector3)?)null;
-        var png = HoloRender.Png(HoloRender.Render(m, v, frame), v.Width, v.Height);
+        var img = HoloRender.Render(m, v, frame);
+        // Vues fixes (dessus, trois-quarts) : recentrées sur la partie visible du vaisseau
+        if (frame == null) img = HoloRender.Recenter(img, v.Width, v.Height);
+        var png = HoloRender.Png(img, v.Width, v.Height);
         _cache[key] = png;
         return png;
     }

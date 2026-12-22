@@ -32,6 +32,19 @@ public sealed class TelemetryPanelForm : Form
     [DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr hWnd, IntPtr after, int x, int y, int cx, int cy, uint flags);
     [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] private static extern IntPtr GetWindowLongPtr(IntPtr hWnd, int index);
     [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")] private static extern IntPtr SetWindowLongPtr(IntPtr hWnd, int index, IntPtr value);
+    // Fond des cartes semi-transparent : la fenêtre est dessinée avec une transparence par pixel (UpdateLayeredWindow)
+    [StructLayout(LayoutKind.Sequential)] private struct PT { public int X, Y; }
+    [StructLayout(LayoutKind.Sequential)] private struct SZ { public int W, H; }
+    [StructLayout(LayoutKind.Sequential, Pack = 1)] private struct BLEND { public byte Op, Flags, Alpha, Format; }
+    [DllImport("user32.dll", SetLastError = true)] private static extern bool UpdateLayeredWindow(IntPtr hwnd, IntPtr hdcDst, ref PT pptDst, ref SZ psize, IntPtr hdcSrc, ref PT pptSrc, int crKey, ref BLEND pblend, int dwFlags);
+    [DllImport("user32.dll")] private static extern IntPtr GetDC(IntPtr hWnd);
+    [DllImport("user32.dll")] private static extern int ReleaseDC(IntPtr hWnd, IntPtr hDC);
+    [DllImport("gdi32.dll")] private static extern IntPtr CreateCompatibleDC(IntPtr hDC);
+    [DllImport("gdi32.dll")] private static extern bool DeleteDC(IntPtr hdc);
+    [DllImport("gdi32.dll")] private static extern IntPtr SelectObject(IntPtr hDC, IntPtr hObject);
+    [DllImport("gdi32.dll")] private static extern bool DeleteObject(IntPtr hObject);
+    private int _bgPct = 100;      // opacité du fond des cartes (100 = fond plein, comme avant)
+    private bool _ulw;              // vrai quand la fenêtre est dessinée pixel par pixel
 
     private readonly Font _label = new("Segoe UI Semibold", 7f, FontStyle.Bold);
     private readonly Font _value = new("Segoe UI Semibold", 10f, FontStyle.Bold);
@@ -101,6 +114,65 @@ public sealed class TelemetryPanelForm : Form
 
     private bool Gauges => _style.StartsWith("jauge", StringComparison.Ordinal);
     private bool Filled => _style.EndsWith("fond", StringComparison.Ordinal);
+    private Color Bg(Color c) => _ulw ? Color.FromArgb((int)(c.A * _bgPct / 100f), c) : c;
+
+    private void ResetLayered()
+    {
+        // Repart d'une fenêtre « layered » neuve (on ne peut pas mélanger les deux façons de la dessiner)
+        var ex = (long)GetWindowLongPtr(Handle, GWL_EXSTYLE);
+        SetWindowLongPtr(Handle, GWL_EXSTYLE, new IntPtr(ex & ~WS_EX_LAYERED));
+        SetClickThrough(!Editing);
+    }
+
+    private void EnterUlw()
+    {
+        if (_ulw) return;
+        TransparencyKey = Color.Empty;
+        Opacity = 1.0;
+        _ulw = true;
+        ResetLayered();
+    }
+
+    private void ExitUlw(double op)
+    {
+        if (!_ulw) return;
+        _ulw = false;
+        ResetLayered();
+        if (!Editing) { TransparencyKey = Key; Opacity = op; }
+    }
+
+    /// <summary>Dessine tout dans une image avec transparence, puis la pose sur l'écran.</summary>
+    private void Present(double op)
+    {
+        if (Width <= 0 || Height <= 0) return;
+        using var bmp = new Bitmap(Width, Height, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+        using (var g = Graphics.FromImage(bmp)) PaintAll(g, true);
+        var screenDc = GetDC(IntPtr.Zero);
+        var memDc = CreateCompatibleDC(screenDc);
+        var hBmp = bmp.GetHbitmap(Color.FromArgb(0));
+        var old = SelectObject(memDc, hBmp);
+        try
+        {
+            var size = new SZ { W = Width, H = Height };
+            var src = new PT { X = 0, Y = 0 };
+            var dst = new PT { X = Left, Y = Top };
+            var blend = new BLEND { Op = 0, Flags = 0, Alpha = (byte)Math.Clamp(op * 255, 0, 255), Format = 1 };
+            if (!UpdateLayeredWindow(Handle, screenDc, ref dst, ref size, memDc, ref src, 0, ref blend, 2))
+            {
+                // Si Windows refuse, on revient au dessin habituel (fond plein)
+                _bgPct = 100;
+                ExitUlw(op);
+                Invalidate();
+            }
+        }
+        finally
+        {
+            SelectObject(memDc, old);
+            DeleteObject(hBmp);
+            DeleteDC(memDc);
+            ReleaseDC(IntPtr.Zero, screenDc);
+        }
+    }
     private int CellW => (int)((Gauges ? 92 : 152) * _scale);
     private int CellH => (int)((Gauges ? 104 : 46) * _scale);
     private int Gap => (int)(6 * _scale);
@@ -166,6 +238,7 @@ public sealed class TelemetryPanelForm : Form
     public void BeginPlacement(Dictionary<string, PointF> positions)
     {
         _positions = new Dictionary<string, PointF>(positions);
+        if (_ulw) { _ulw = false; ResetLayered(); }
         Editing = true;
         if (!Visible) { Show(); }
         TransparencyKey = Color.Empty;
@@ -193,8 +266,9 @@ public sealed class TelemetryPanelForm : Form
 
     /// <summary>Affiche les cartes choisies (et l'alerte en cours).</summary>
     public void ShowCards(List<(CardDef Def, CardValue Value)> cards, string style, string corner, int scalePct, int opacityPct,
-        Dictionary<string, PointF> positions, string? alert, bool major, Rectangle screen)
+        Dictionary<string, PointF> positions, string? alert, bool major, Rectangle screen, int cardBgPct = 100)
     {
+        _bgPct = Math.Clamp(cardBgPct, 0, 100);
         _cards = Expand(cards);
         _style = style;
         _scale = Math.Clamp(scalePct, 60, 200) / 100f;
@@ -225,6 +299,19 @@ public sealed class TelemetryPanelForm : Form
         var bounds = all.Aggregate(Rectangle.Union);
         if (Bounds != bounds) Bounds = bounds;
         var op = Math.Clamp(opacityPct, 30, 100) / 100.0;
+        if (Filled && _bgPct < 100)
+        {
+            // Fond des cartes plus ou moins transparent : dessin pixel par pixel
+            if (!Visible)
+            {
+                Show();
+                SetWindowPos(Handle, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+            }
+            EnterUlw();
+            Present(op);
+            return;
+        }
+        ExitUlw(op);
         if (Math.Abs(Opacity - op) > 0.01) Opacity = op;
         Invalidate();
         if (!Visible)
@@ -387,9 +474,15 @@ public sealed class TelemetryPanelForm : Form
     /* ---------------------------------------------------------- dessin */
     protected override void OnPaint(PaintEventArgs e)
     {
-        var g = e.Graphics;
-        g.Clear(Editing ? BackColor : Key);
-        g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+        if (_ulw) return;   // dessiné par Present()
+        PaintAll(e.Graphics, false);
+    }
+
+    private void PaintAll(Graphics g, bool layered)
+    {
+        g.Clear(layered ? Color.Transparent : Editing ? BackColor : Key);
+        // Sur fond transparent, l'anticrénelage ClearType laisse des bords sombres : on garde l'anticrénelage simple
+        g.TextRenderingHint = layered ? System.Drawing.Text.TextRenderingHint.AntiAlias : System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
         g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
         foreach (var (def, val) in _cards)
         {
@@ -500,8 +593,8 @@ public sealed class TelemetryPanelForm : Form
         var color = Hex(v.Color ?? def.Color);
         if (Filled)
         {
-            using var bg = new SolidBrush(Color.FromArgb(14, 17, 22));
-            using var border = new Pen(Color.FromArgb(48, 54, 62));
+            using var bg = new SolidBrush(Bg(Color.FromArgb(14, 17, 22)));
+            using var border = new Pen(Bg(Color.FromArgb(48, 54, 62)));
             using var path = Rounded(r, (int)(8 * _scale));
             g.FillPath(bg, path);
             g.DrawPath(border, path);
@@ -598,7 +691,7 @@ public sealed class TelemetryPanelForm : Form
         var dead = hp is float v0 && v0 <= 0.001f;
         var tint = hp is not float hv ? Color.FromArgb(14, 17, 22) : dead ? Color.FromArgb(80, 12, 16) : hv < 0.2f ? Color.FromArgb(74, 32, 12) : hv < 0.5f ? Color.FromArgb(62, 46, 14) : Color.FromArgb(14, 17, 22);
         var edge = hp is not float he || he >= 0.5f ? Color.FromArgb(48, 54, 62) : HpColor(hp);
-        using (var tb = new SolidBrush(tint))
+        using (var tb = new SolidBrush(Bg(tint)))
         using (var tp = new Pen(edge))
         using (var path = Rounded(t, (int)(8 * s)))
         {

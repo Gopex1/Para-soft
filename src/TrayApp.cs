@@ -555,6 +555,7 @@ public sealed class TrayApp : ApplicationContext
                         _settings.TelemetryCorner = co;
                     if (m.TryGetProperty("scale", out var osc) && osc.TryGetInt32(out var sc)) _settings.TelemetryScale = Math.Clamp(sc, 60, 200);
                     if (m.TryGetProperty("opacity", out var oop) && oop.TryGetInt32(out var opv)) _settings.TelemetryOpacity = Math.Clamp(opv, 30, 100);
+                    if (m.TryGetProperty("cardBg", out var obg) && obg.TryGetInt32(out var bgv)) _settings.TelemetryCardBg = Math.Clamp(bgv, 0, 100);
                     if (m.TryGetProperty("corpoMode", out var ocm) && ocm.GetString() is string cm && cm is "vignettes" or "raid") _settings.CorpoOverlayMode = cm;
                     if (m.TryGetProperty("corpoCols", out var occ) && occ.TryGetInt32(out var ccols)) _settings.CorpoRaidColumns = Math.Clamp(ccols, 1, 3);
                     _settings.Save();
@@ -1645,7 +1646,7 @@ public sealed class TrayApp : ApplicationContext
         if (!AuthService.SignedIn) return;
         try
         {
-            using var doc = await SiteApi.GetAsync("member_presence?select=*,profiles(pseudo,avatar_url,grade)&order=updated_at.desc&limit=200");
+            using var doc = await SiteApi.GetAsync("member_presence?select=*,profiles(pseudo,avatar_url,grade,absent_from,absent_to,absent_note)&order=updated_at.desc&limit=200");
             var rows = System.Text.Json.Nodes.JsonNode.Parse(doc.RootElement.GetRawText()) as System.Text.Json.Nodes.JsonArray ?? new();
             foreach (var r in rows.OfType<System.Text.Json.Nodes.JsonObject>())
             {
@@ -1888,6 +1889,7 @@ public sealed class TrayApp : ApplicationContext
                 corner = _settings.TelemetryCorner,
                 scale = _settings.TelemetryScale,
                 opacity = _settings.TelemetryOpacity,
+                cardBg = _settings.TelemetryCardBg,
                 corpoMode = _settings.CorpoOverlayMode,
                 corpoCols = _settings.CorpoRaidColumns,
                 placed = _settings.TelemetryPositions.Count,
@@ -2123,13 +2125,13 @@ public sealed class TrayApp : ApplicationContext
             // Placement en cours : toutes les cartes choisies, même sans valeur, pour pouvoir les placer
             SyncCorpoPanel();
             _telPanel.ShowCards(OverlayCards(f, true), _settings.TelemetryStyle, _settings.TelemetryCorner, _settings.TelemetryScale, _settings.TelemetryOpacity,
-                Positions(), null, false, GameScreen.Bounds());
+                Positions(), null, false, GameScreen.Bounds(), _settings.TelemetryCardBg);
         }
         else if (foreground && f is { GameState: 3, MenuOpen: false })
         {
             var cards = _settings.TelemetryPanel ? OverlayCards(f) : new List<(CardDef, CardValue)>();
             _telPanel.ShowCards(cards, _settings.TelemetryStyle, _settings.TelemetryCorner, _settings.TelemetryScale, _settings.TelemetryOpacity,
-                Positions(), alert?.Text, alert?.Major ?? false, GameScreen.Bounds());
+                Positions(), alert?.Text, alert?.Major ?? false, GameScreen.Bounds(), _settings.TelemetryCardBg);
         }
         else if (_telPanel.Visible) _telPanel.Hide();
 
@@ -2174,7 +2176,7 @@ public sealed class TrayApp : ApplicationContext
         if (!_settings.TelemetryPanel) { _settings.TelemetryPanel = true; _settings.Save(); }
         SyncCorpoPanel();
         _telPanel.ShowCards(OverlayCards(_telemetry.Latest, true), _settings.TelemetryStyle, _settings.TelemetryCorner, _settings.TelemetryScale,
-            _settings.TelemetryOpacity, Positions(), null, false, GameScreen.Bounds());
+            _settings.TelemetryOpacity, Positions(), null, false, GameScreen.Bounds(), _settings.TelemetryCardBg);
         _telPanel.BeginPlacement(Positions());
         PushState();
     }

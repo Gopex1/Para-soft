@@ -95,6 +95,8 @@ public sealed class Settings
     public string CorpoOverlayMode { get; set; } = "vignettes";
     public int CorpoRaidColumns { get; set; } = 2;
     public int TelemetryOpacity { get; set; } = 90;
+    /// <summary>Opacité du fond des cartes de l'overlay (100 = fond plein ; le texte reste toujours net).</summary>
+    public int TelemetryCardBg { get; set; } = 100;
     public Dictionary<string, float[]> TelemetryPositions { get; set; } = new();   // cartes placées librement : [x, y] en fraction de l'écran
     public string? TelemetryPassphrase { get; set; }   // seulement si le programme ne la trouve pas dans le profil du jeu
 

@@ -503,6 +503,11 @@
         if (document.activeElement !== opacity) opacity.value = ov.opacity;
         $('[data-role="ov-scale-v"]').textContent = `${scale.value} %`;
         $('[data-role="ov-opacity-v"]').textContent = `${opacity.value} %`;
+        // Fond des cartes : seulement pour les styles avec fond
+        const bg = $('[data-role="ov-bg"]');
+        if (document.activeElement !== bg) bg.value = ov.cardBg ?? 100;
+        $('[data-role="ov-bg-v"]').textContent = `${bg.value} %`;
+        $('[data-role="ov-bg-wrap"]').hidden = ov.style.endsWith('transparent');
         // Corpo en direct en jeu : vignettes ou mode Raid
         $('[data-role="ov-corpo"]').hidden = !chosen.includes('corpo');
         const cMode = ov.corpoMode || 'vignettes';
@@ -515,7 +520,7 @@
         const kind = ov.style.startsWith('jauge') ? 'jauge' : 'mini';
         const pv = $('[data-role="ov-preview"]');
         pv.dataset.corner = ov.corner;
-        pv.innerHTML = `<div class="ov-cards ${kind} ${ov.style.endsWith('transparent') ? 'clear' : ''}" style="transform:scale(${(scale.value / 100) * 0.62});opacity:${opacity.value / 100}">${shown.map((c) => cardHtml(c, kind)).join('') || '<p class="hint">Choisissez des cartes à gauche.</p>'}</div>`;
+        pv.innerHTML = `<div class="ov-cards ${kind} ${ov.style.endsWith('transparent') ? 'clear' : ''}" style="transform:scale(${(scale.value / 100) * 0.62});opacity:${opacity.value / 100};--ov-bg:${(ov.cardBg ?? 100) / 100}">${shown.map((c) => cardHtml(c, kind)).join('') || '<p class="hint">Choisissez des cartes à gauche.</p>'}</div>`;
         const corner = ov.corner || 'bas-gauche';
         const inner = pv.firstElementChild;
         inner.style.transformOrigin = `${corner.startsWith('haut') ? 'top' : 'bottom'} ${corner.endsWith('droite') ? 'right' : 'left'}`;
@@ -550,7 +555,7 @@
         const co = e.target.closest('[data-corner]');
         if (co) sendOverlay({ corner: co.dataset.corner });
     });
-    [['ov-scale', 'scale'], ['ov-opacity', 'opacity']].forEach(([role, key]) => {
+    [['ov-scale', 'scale'], ['ov-opacity', 'opacity'], ['ov-bg', 'cardBg']].forEach(([role, key]) => {
         const el = $(`[data-role="${role}"]`);
         el.addEventListener('input', () => { $(`[data-role="${role}-v"]`).textContent = `${el.value} %`; });
         el.addEventListener('change', () => sendOverlay({ [key]: Number(el.value) }));
@@ -1106,10 +1111,19 @@
             ${miniBody(z)}
         </div>`;
     }
+    // Absence déclarée par le membre sur le site (Mon profil)
+    function awayLabel(p) {
+        if (!p?.absent_from || !p?.absent_to) return null;
+        const today = new Date().toISOString().slice(0, 10);
+        if (p.absent_to < today) return null;
+        const f = (d) => new Date(d + 'T12:00:00').toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' });
+        return p.absent_from <= today ? `Absent jusqu'au ${f(p.absent_to)}` : `Absent du ${f(p.absent_from)} au ${f(p.absent_to)}`;
+    }
     function compactMate(r, now) {
         const name = r.profiles?.pseudo || 'Membre';
         const live = r.st[0] === 'En jeu';
-        const what = !live ? (r.st[0] === 'Hors ligne' ? `Vu ${ago(r.updated_at, now)}` : r.st[0] === 'Menus' ? 'Dans les menus' : 'Programme lancé')
+        const away = !live ? awayLabel(r.profiles) : null;
+        const what = away ? away : !live ? (r.st[0] === 'Hors ligne' ? `Vu ${ago(r.updated_at, now)}` : r.st[0] === 'Menus' ? 'Dans les menus' : 'Programme lancé')
             : r.ship ? r.ship : ({ 1: 'À pied', 2: 'En EVA', 3: 'Assis' }[r.locomotion] || 'En jeu');
         const where = live ? [r.location, r.system].filter(Boolean).filter((x, i, a) => a.indexOf(x) === i).join(', ') : '';
         const hp = live ? r.health : null;
@@ -1121,7 +1135,7 @@
         const worst = hurt.length ? Math.min(...hurt) : 0;
         const hpCol = hp == null ? '' : dead ? '#E50914' : hp < 0.2 ? '#F97316' : hp < 0.5 ? '#F5A524' : '#4ADE80';
         const bar = hp == null ? '' : `<div class="cm-hp"><span class="cm-bar"><i style="width:${Math.max(0, Math.min(100, hp * 100))}%;background:${hpCol}"></i></span><b style="color:${hpCol}">${dead ? 'Mort' : `${Math.round(hp * 100)} PV`}</b></div>`;
-        return `<article class="cmate ${r.st[0] === 'Hors ligne' ? 'off' : ''} ${hpCls}" title="${esc(name)}">
+        return `<article class="cmate ${r.st[0] === 'Hors ligne' ? 'off' : ''} ${away ? 'away' : ''} ${hpCls}" title="${esc(name)}${away && r.profiles?.absent_note ? ` · ${esc(r.profiles.absent_note)}` : ''}">
             <strong class="cm-name">${esc(name)}</strong>
             <span class="cm-what">${esc(what)}</span>
             ${where ? `<span class="cm-where">${esc(where)}</span>` : ''}

@@ -199,6 +199,31 @@ public static class HoloRender
     }
 
     /// <summary>Masque blanc (alpha seulement) : pour colorer une zone par-dessus l'hologramme.</summary>
+    /// <summary>Recentre l'image sur ce qui est vraiment visible (des pièces lointaines ou invisibles décalent le cadrage).</summary>
+    public static byte[] Recenter(byte[] rgba, int w, int h)
+    {
+        int x0 = w, y0 = h, x1 = -1, y1 = -1;
+        for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++)
+                if (rgba[(y * w + x) * 4 + 3] > 24) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+        if (x1 < 0) return rgba;
+        int dx = (w - 1 - x1 - x0) / 2, dy = (h - 1 - y1 - y0) / 2;
+        if (dx == 0 && dy == 0) return rgba;
+        var o = new byte[rgba.Length];
+        for (int y = 0; y < h; y++)
+        {
+            int sy = y - dy;
+            if (sy < 0 || sy >= h) continue;
+            for (int x = 0; x < w; x++)
+            {
+                int sx = x - dx;
+                if (sx < 0 || sx >= w) continue;
+                Buffer.BlockCopy(rgba, (sy * w + sx) * 4, o, (y * w + x) * 4, 4);
+            }
+        }
+        return o;
+    }
+
     public static byte[] Mask(byte[] rgba)
     {
         var o = new byte[rgba.Length];
