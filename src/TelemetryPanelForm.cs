@@ -138,7 +138,7 @@ public sealed class TelemetryPanelForm : Form
     private string? _resize;
     private int _resizeStartX;
     private float _resizeStartW;
-    private Rectangle Handle(Rectangle lr) => new(lr.Right - (int)(9 * _scale), lr.Y + lr.Height / 2 - (int)(12 * _scale), (int)(9 * _scale), (int)(24 * _scale));
+    private Rectangle GripRect(Rectangle lr) => new(lr.Right - (int)(9 * _scale), lr.Y + lr.Height / 2 - (int)(12 * _scale), (int)(9 * _scale), (int)(24 * _scale));
     private bool Resizable(string id) => !id.StartsWith("corpo:", StringComparison.Ordinal);
 
     /// <summary>La carte « Corpo en direct » devient une carte par membre en jeu (id « corpo:&lt;membre&gt; »).</summary>
@@ -316,7 +316,7 @@ public sealed class TelemetryPanelForm : Form
         {
             var id = _cards[i].Def.Id;
             if (!Resizable(id) || !_rects.TryGetValue(id, out var hr)) continue;
-            var h = Handle(Local(hr)); h.Inflate((int)(4 * _scale), (int)(4 * _scale));
+            var h = GripRect(Local(hr)); h.Inflate((int)(4 * _scale), (int)(4 * _scale));
             if (!h.Contains(e.Location)) continue;
             _resize = id; _resizeStartX = e.X; _resizeStartW = WidthOf(id);
             // Une carte de la grille devient libre à sa place actuelle (la grille garde des cases égales)
@@ -360,7 +360,7 @@ public sealed class TelemetryPanelForm : Form
             Invalidate();
             return;
         }
-        Cursor = _cards.Any(c => Resizable(c.Def.Id) && _rects.TryGetValue(c.Def.Id, out var hr) && Handle(Local(hr)).Contains(e.Location)) ? Cursors.SizeWE
+        Cursor = _cards.Any(c => Resizable(c.Def.Id) && _rects.TryGetValue(c.Def.Id, out var hr) && GripRect(Local(hr)).Contains(e.Location)) ? Cursors.SizeWE
             : _drag != null || _cards.Any(c => _rects.TryGetValue(c.Def.Id, out var r) && Local(r).Contains(e.Location)) ? Cursors.SizeAll
             : _btnSave.Contains(e.Location) || _btnCancel.Contains(e.Location) || _btnReset.Contains(e.Location) ? Cursors.Hand : Cursors.Default;
         if (_drag == null) return;
@@ -411,7 +411,7 @@ public sealed class TelemetryPanelForm : Form
                 if (Resizable(def.Id))
                 {
                     // Poignée rouge pour allonger la carte
-                    var h = Handle(lr);
+                    var h = GripRect(lr);
                     using var hb = new SolidBrush(def.Id == _resize ? Color.FromArgb(255, 70, 70) : Color.FromArgb(229, 9, 20));
                     using var hp = Rounded(h, (int)(3 * _scale));
                     g.FillPath(hb, hp);
