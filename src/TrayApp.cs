@@ -355,16 +355,6 @@ public sealed class TrayApp : ApplicationContext
     {
         switch (type)
         {
-            case "holoTest":
-                // Réservé à la direction (vérifié ici, pas seulement dans l'interface)
-                if (AuthService.SignedIn && AuthService.Profile?.Grade == "direction")
-                {
-                    if (m.TryGetProperty("on", out var hOn) && hOn.ValueKind == JsonValueKind.True) HoloTestMode.Start(() => _log.Equipment);
-                    else HoloTestMode.Stop();
-                }
-                else HoloTestMode.Stop();
-                _window.Post("holoTest", new { on = HoloTestMode.Active, folder = HoloTestMode.Folder });
-                break;
             case "ready":
                 PushState();
                 PushUpdate();
@@ -1651,7 +1641,6 @@ public sealed class TrayApp : ApplicationContext
                     foreach (var e in eq.OfType<System.Text.Json.Nodes.JsonObject>())
                         if (e["s"]?.GetValue<string>() is { Length: > 0 and < 60 } s && e["c"]?.GetValue<string>() is { Length: > 0 and < 120 } c)
                             kit[s] = c;
-                    r["charKey"] = HoloStore.KitKey(kit);
                     var gm = HoloStore.Models;
                     r["equipNames"] = new System.Text.Json.Nodes.JsonArray(kit.Select(kv => (System.Text.Json.Nodes.JsonNode)new System.Text.Json.Nodes.JsonObject
                         { ["slot"] = kv.Key, ["name"] = gm?.ItemName(kv.Value) ?? kv.Value }).ToArray());
@@ -1659,7 +1648,7 @@ public sealed class TrayApp : ApplicationContext
             }
             var t = _telemetry.Latest;
             var mine = t is { GameState: 3 } ? new { location = t.Place, body = t.Body, system = t.StarSystem } : null;
-            _window.Post("corpo", new { rows, mine, bodyHolo = HoloStore.HasBody, me = AuthService.Profile?.Id, share = _settings.ShareLive, now = DateTime.UtcNow.ToString("o") });
+            _window.Post("corpo", new { rows, mine, me = AuthService.Profile?.Id, share = _settings.ShareLive, now = DateTime.UtcNow.ToString("o") });
         }
         catch (Exception ex) { Diagnostic.Log("Corpo en direct (lecture) : " + ex.Message); }
     }
@@ -2217,8 +2206,6 @@ public sealed class TrayApp : ApplicationContext
         shipKey = f?.ShipKey,
         holo = HoloStore.Ready && f is { HasVehicle: true } ? HoloStore.IdFor(f.ShipKey, f.ShipName) : null,
         hud = f == null ? null : HudView(f),
-        bodyHolo = HoloStore.HasBody,
-        charKey = HoloStore.KitKey(_log.Equipment),
         equip = EquipView(),
         cards = f == null ? Array.Empty<object>() : TelemetryCards.Evaluate(f).Select(c => (object)new
         {

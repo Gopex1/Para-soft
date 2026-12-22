@@ -55,14 +55,8 @@ ${part('rightLeg', 'M48 102 L33 102 L34 150 L37 190 C37 194 45 194 45 190 L47 15
     }
     /** Hologramme du personnage tiré du jeu : silhouette + une couche par zone, teintée selon la blessure. */
     let bodyReady = false;
-    function bodyHolo(z, w, key = 'nu') {
-        if (!bodyReady) return bodySvg(z, Math.round(w * 0.62));
-        const k0 = encodeURIComponent(key || 'nu');
-        const layers = ['head', 'torso', 'leftArm', 'rightArm', 'leftLeg', 'rightLeg']
-            .filter((k) => z && TIER[z[k]])
-            .map((k) => `<i style="-webkit-mask-image:url(holo/char_${k0}_${k}.png);mask-image:url(holo/char_${k0}_${k}.png);background:${TIER[z[k]]}"></i>`).join('');
-        return `<div class="hd-bodyh" style="width:${w}px"><img src="holo/char_${k0}_base.png" alt="" onerror="this.style.visibility='hidden'">${layers}</div>`;
-    }
+    // Personnage : schéma simple du corps, coloré selon les blessures
+    function bodyHolo(z, w) { return bodySvg(z, Math.round(w * 0.62)); }
     const SLOT = { Armor_Helmet: 'Casque', Armor_Torso: 'Torse', Armor_Arms: 'Bras', Armor_Legs: 'Jambes', Armor_Undersuit: 'Sous-combinaison', backpack: 'Sac à dos' };
     const WSLOT = { weapon_attach_hand_right: 'EN MAIN', weapon_attach_hand_left: 'MAIN GAUCHE', wep_stocked_2: 'DOS', wep_stocked_3: 'DOS', wep_sidearm: 'CEINTURE', medPen_attach_1: 'MEDPEN', medPen_attach_2: 'MEDPEN', utility_attach_1: 'OUTIL', utility_attach_2: 'OUTIL', gadget_attach_1: 'GADGET' };
     function equipCards(eq) {
@@ -194,7 +188,7 @@ ${part('rightLeg', 'M48 102 L33 102 L34 150 L37 190 C37 194 45 194 45 190 L47 15
 </div>
 <article class="panel hd-center foot">
  <div class="hd-flags">${h.armistice ? '<span class="pill">ZONE D’ARMISTICE</span>' : '<span></span>'}<span class="pill ${h.crime ? 'red' : 'on'}">CRIMESTAT ${nf0.format(h.crime || 0)}</span></div>
- <div class="hd-body">${bodyHolo(z, 250, p?.charKey)}<div class="hd-base"></div></div>
+ <div class="hd-body">${bodyHolo(z, 250)}<div class="hd-base"></div></div>
  <div class="hd-tags">${tags || (injuries?.available ? '<span class="mut">Aucune blessure</span>' : '<span class="mut">Blessures : journal du jeu non trouvé</span>')}</div>
  <p class="hd-cap">${esc(LOCO[h.loco] || 'En jeu')}${h.place ? ` · ${esc(h.place)}` : ''}</p>
 </article>
@@ -249,7 +243,7 @@ ${part('rightLeg', 'M48 102 L33 102 L34 150 L37 190 C37 194 45 194 45 190 L47 15
         const worst = Object.entries(z).filter(([, t]) => TIER[t]).sort((a, b) => a[1] - b[1])[0];
         const dead = r.health != null && r.health <= 0.001;
         const inHand = (r.equipNames || []).find((e) => e.slot === 'weapon_attach_hand_right');
-        return `<div class="rd-h ${dead ? 'dead' : ''}">${bodyHolo(z, 84, r.charKey || 'nu')}<b>${name}</b><small>${dead ? '<em>MORT</em>' : ({ 1: 'À pied', 2: 'En EVA', 3: 'Assis' }[r.locomotion] || 'En jeu')}${worst ? ` · <span style="color:${TIER[worst[1]]}">T${worst[1]} ${ZONE_FR[worst[0]] || ''}</span>` : ''}</small>${inHand ? `<div class="rd-wep">${esc(inHand.name)}</div>` : ''}${gauge('Santé', r.health, hpCol(r.health))}</div>`;
+        return `<div class="rd-h ${dead ? 'dead' : ''}">${bodyHolo(z, 84)}<b>${name}</b><small>${dead ? '<em>MORT</em>' : ({ 1: 'À pied', 2: 'En EVA', 3: 'Assis' }[r.locomotion] || 'En jeu')}${worst ? ` · <span style="color:${TIER[worst[1]]}">T${worst[1]} ${ZONE_FR[worst[0]] || ''}</span>` : ''}</small>${inHand ? `<div class="rd-wep">${esc(inHand.name)}</div>` : ''}${gauge('Santé', r.health, hpCol(r.health))}</div>`;
     }
     function radar(rows, mine, meId, hasBody) {
         if (hasBody != null) bodyReady = !!hasBody;
@@ -266,9 +260,9 @@ ${part('rightLeg', 'M48 102 L33 102 L34 150 L37 190 C37 194 45 194 45 190 L47 15
         const parts = [];
         if (near.length) parts.push(section(`Près de vous · ${esc(here)}`, near));
         Object.entries(groups).sort((a, b) => b[1].length - a[1].length).forEach(([k, list]) => parts.push(section(esc(k), list)));
-        const anyHolo = live.some((r) => r.holo) || (bodyReady && live.some((r) => !r.ship));
+        const anyHolo = live.some((r) => r.holo);
         return `<div class="rd-wrap">${parts.length ? parts.join('') : '<article class="panel hd-card"><p class="hint">Aucun autre membre en jeu pour le moment.</p></article>'}
- <p class="hint">Personnages et vaisseaux redessinés sur ce PC à partir de l’équipement que chaque membre partage. Un membre sous le feu passe en tête, encadré de rouge.</p>
+ <p class="hint">Vaisseaux redessinés sur ce PC à partir des fichiers du jeu. Un membre sous le feu passe en tête, encadré de rouge.</p>
  ${anyHolo ? fankitNote() : ''}</div>`;
     }
 

@@ -10,11 +10,7 @@
 
     const host = window.chrome && window.chrome.webview;
     const send = (type, data = {}) => { if (host) host.postMessage({ type, ...data }); };
-    // Mode test des hologrammes : bouton visible seulement pour la direction (le programme le vérifie aussi)
-    let holoTestOn = false;
-    document.addEventListener('click', (e) => {
-        if (e.target.closest('[data-role="holo-test"]')) send('holoTest', { on: !holoTestOn });
-    });
+
     const $ = (s, r = document) => r.querySelector(s);
     const $$ = (s, r = document) => [...r.querySelectorAll(s)];
     const nf = new Intl.NumberFormat('fr-FR');
@@ -1002,7 +998,7 @@
         $('[data-role="corpo-list"]').classList.toggle('raid', corpoView === 'raid');
         $('[data-role="corpo-pick-btn"]').hidden = compact;
         $('[data-role="corpo-list"]').classList.toggle('radar', corpoView === 'radar');
-        if (corpoView === 'radar') { $('[data-role="corpo-list"]').innerHTML = window.ParallaxHud.radar(rows, corpo.mine, corpo.me, corpo.bodyHolo); return; }
+        if (corpoView === 'radar') { $('[data-role="corpo-list"]').innerHTML = window.ParallaxHud.radar(rows, corpo.mine, corpo.me); return; }
         if (corpoView === 'raid') { $('[data-role="corpo-list"]').innerHTML = list.length ? list.map((r) => raidFrame(r)).join('') : `<p class="hint">${corpoFilter === 'jeu' ? 'Personne n’est en jeu en ce moment.' : 'Aucun membre ne partage son état pour l’instant.'}</p>`; return; }
         if (compact) { $('[data-role="corpo-list"]').innerHTML = list.length ? list.map((r) => compactMate(r, now)).join('') : `<p class="hint">${corpoFilter === 'jeu' ? 'Personne n’est en jeu en ce moment.' : 'Aucun membre ne partage son état pour l’instant.'}</p>`; return; }
         $('[data-role="corpo-list"]').innerHTML = list.length ? list.map((r) => {
@@ -1182,8 +1178,6 @@
         const p = msg.payload || {};
         if (msg.type === 'state') {
             state = p; render(); window.ParallaxHud?.injuries(p.injuries);
-            const tb = $('[data-role="holo-test"]');
-            if (tb) tb.hidden = p?.auth?.grade !== 'direction';
         }
         else if (msg.type === 'result') {
             if (p.store && p.view && p.view.source !== 'manuel') showResult(p.view, p.preview, p.image);
@@ -1194,12 +1188,7 @@
             }
         }
         else if (msg.type === 'toast') toast(p.text, p.kind);
-        else if (msg.type === 'holoTest') {
-            holoTestOn = !!p.on;
-            const b = $('[data-role="holo-test"]');
-            if (b) { b.textContent = holoTestOn ? 'Test hologrammes : en cours' : 'Test hologrammes : arrêté'; b.classList.toggle('on', holoTestOn); }
-            if (holoTestOn) toast('Mode test : images dans Téléchargements › Parallax test hologrammes.', 'success');
-        }
+
         else if (msg.type === 'telemetry') { lastTel = p; renderTelemetry(p); window.ParallaxHud?.telemetry(p); }
         else if (msg.type === 'update') renderUpdate(p);
         else if (msg.type === 'refineryCapture') openRefinery(p);

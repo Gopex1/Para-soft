@@ -7,27 +7,6 @@ public sealed class Mesh
 {
     public Vector3[] V = Array.Empty<Vector3>();
     public int[] I = Array.Empty<int>();          // 3 indices par triangle
-    // Personnages : 8 os et 8 poids par sommet, et les noms des os (lus dans le fichier .skin voisin)
-    public ushort[]? Bi;
-    public byte[]? Bw;
-    public string[]? Bones;
-
-    /// <summary>Garde les triangles dont l'os principal vérifie la condition (par ex. les os du bras gauche).</summary>
-    public Mesh? FilterBones(Func<string, bool> keep)
-    {
-        if (Bi == null || Bw == null || Bones == null) return null;
-        string Main(int v)
-        {
-            int best = 0;
-            for (int k = 1; k < 8; k++) if (Bw[v * 8 + k] > Bw[v * 8 + best]) best = k;
-            var bi = Bi[v * 8 + best];
-            return bi < Bones.Length ? Bones[bi] : "";
-        }
-        var tri = new List<int>(I.Length);
-        for (int t = 0; t + 2 < I.Length; t += 3)
-            if (keep(Main(I[t])) || keep(Main(I[t + 1])) || keep(Main(I[t + 2]))) { tri.Add(I[t]); tri.Add(I[t + 1]); tri.Add(I[t + 2]); }
-        return new Mesh { V = V, I = tri.ToArray(), Bi = Bi, Bw = Bw, Bones = Bones };
-    }
 
     public static Mesh Merge(IEnumerable<Mesh> parts)
     {
@@ -52,7 +31,7 @@ public sealed class Mesh
             var c = (V[I[t]] + V[I[t + 1]] + V[I[t + 2]]) / 3f;
             if (keep(c)) { tri.Add(I[t]); tri.Add(I[t + 1]); tri.Add(I[t + 2]); }
         }
-        return new Mesh { V = V, I = tri.ToArray(), Bi = Bi, Bw = Bw, Bones = Bones };
+        return new Mesh { V = V, I = tri.ToArray() };
     }
 }
 
@@ -63,7 +42,7 @@ public sealed class Mesh
 public static class Ivo
 {
     private const uint SkinChunk = 0xB8757777, NodeChunk = 0x70697FDA;
-    private const uint TIdx = 0xEECDC168, TVertQ = 0xB3A70D5E, TVertF = 0x91329AE9, TWeights = 0x6ECA3708;
+    private const uint TIdx = 0xEECDC168, TVertQ = 0xB3A70D5E, TVertF = 0x91329AE9;
     private static readonly HashSet<uint> Streams = new()
     { TIdx, TVertQ, TVertF, 0x38A581FE, 0xEE057252, 0x9D51C5EE, 0x9CF3F615, 0xB95E9A1B, 0x677C7B23, 0xD9EED421, 0x6ECA3708 };
 
@@ -101,7 +80,7 @@ public static class Ivo
         int s0 = (int)c + 168 + 48 * ns;
         int pos = IndexOf(b, TIdx, s0);
         if (pos < 0) return null;
-        int idxBpe = 0, idxAt = -1, vBpe = 0, vAt = -1, wAt = -1;
+        int idxBpe = 0, idxAt = -1, vBpe = 0, vAt = -1;
         while (pos + 8 <= b.Length)
         {
             uint t = BitConverter.ToUInt32(b, pos); int bpe = BitConverter.ToInt32(b, pos + 4);
@@ -109,7 +88,6 @@ public static class Ivo
             long cnt = t == TIdx ? ni : nv;
             if (t == TIdx) { idxBpe = bpe; idxAt = pos + 8; }
             else if ((t == TVertQ || t == TVertF) && vAt < 0) { vBpe = bpe; vAt = pos + 8; }
-            else if (t == TWeights && bpe == 24 && wAt < 0) wAt = pos + 8;
             long next = pos + 8 + cnt * bpe;
             next = (next + 7) / 8 * 8;
             if (next > b.Length) break;
@@ -162,16 +140,6 @@ public static class Ivo
         }
         for (int k = 0; k < nv; k++) if (!done[k]) outV[k] = P[k];
         var mesh = new Mesh { V = outV, I = tris.ToArray() };
-        // Poids des os (personnages) : 8 os (16 bits) puis 8 poids (sur 255)
-        if (wAt >= 0 && wAt + (long)nv * 24 <= b.Length)
-        {
-            mesh.Bi = new ushort[nv * 8]; mesh.Bw = new byte[nv * 8];
-            for (int i = 0; i < nv; i++)
-            {
-                int p = wAt + i * 24;
-                for (int k = 0; k < 8; k++) { mesh.Bi[i * 8 + k] = BitConverter.ToUInt16(b, p + 2 * k); mesh.Bw[i * 8 + k] = b[p + 16 + k]; }
-            }
-        }
         return mesh;
     }
 

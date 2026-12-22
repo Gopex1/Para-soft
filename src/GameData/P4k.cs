@@ -21,8 +21,6 @@ public sealed class P4k : IDisposable
     public static readonly string[] Keep =
     {
         @"data\objects\spaceships\ships\", @"data\objects\spaceships\holoviewer_ships\", @"data\objects\vehicles\",
-        @"data\objects\characters\human\male_v7\", @"data\objects\characters\human\heads\male\npc\male16\",
-        @"data\objects\characters\human\backpack\", @"data\objects\fps_weapons\",
         @"data\localization\english\global.ini", @"data\localization\french_(france)\global.ini"
     };
 
@@ -30,7 +28,7 @@ public sealed class P4k : IDisposable
     {
         FilePath = path;
         _fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 16, FileOptions.RandomAccess);
-        var stamp = $"{_fs.Length}|{File.GetLastWriteTimeUtc(path).Ticks}|v2";
+        var stamp = $"{_fs.Length}|{File.GetLastWriteTimeUtc(path).Ticks}|v3";
         if (cacheFile != null && TryLoadCache(cacheFile, stamp)) return;
         ReadCentralDirectory();
         if (cacheFile != null) SaveCache(cacheFile, stamp);

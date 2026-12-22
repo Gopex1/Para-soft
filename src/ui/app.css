@@ -854,5 +854,3 @@ select.input option { background: #0a0b0d; }
 .rd-ship.fire .rd-shield { margin-top: 22px; }
 .rd-fire { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
-.hd-testbtn { margin-left: 10px; align-self: center; }
-.hd-testbtn.on { border-color: #F5A524; color: #F5A524; }
