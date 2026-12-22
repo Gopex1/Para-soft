@@ -69,6 +69,7 @@ public static class HoloTestMode
 
             info.AppendLine("Réglages : " + JsonSerializer.Serialize(tune));
             info.AppendLine("Repères : " + gm.Landmarks());
+            info.AppendLine("Couleurs : vert = arme en main, orange = dos 1, jaune = dos 2, rose = hanche, rouge = sac");
             foreach (var kv in kit.OrderBy(k => k.Key))
             {
                 var model = gm.ItemModel(kv.Value);
@@ -77,8 +78,10 @@ public static class HoloTestMode
             foreach (var (name, view) in new[] { ("face", new HoloRender.View(420, 620, 180, 4, .92f)), ("profil", new HoloRender.View(420, 620, 90, 4, .92f)),
                                                   ("dos", new HoloRender.View(420, 620, 0, 4, .92f)), ("trois-quarts", new HoloRender.View(420, 620, 140, 12, .92f)) })
             {
-                var png = gm.CharacterView(kit, view);
+                var notes = name == "face" ? new List<string>() : null;
+                var png = gm.CharacterView(kit, view, notes);
                 if (png != null) File.WriteAllBytes(Path.Combine(Folder, $"perso_{name}.png"), png);
+                if (notes != null) foreach (var l in notes) info.AppendLine(l);
             }
             // Chaque objet seul, et ses fichiers bruts, pour comprendre un modèle mal lu
             var views = new[] { ("face", new HoloRender.View(360, 360, 180, 0, .9f)), ("cote", new HoloRender.View(360, 360, 90, 0, .9f)), ("dessus", new HoloRender.View(360, 360, 0, 90, .9f)) };

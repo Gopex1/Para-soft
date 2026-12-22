@@ -209,6 +209,8 @@ public sealed class GameModels : IDisposable
         public float BackAngle { get; set; } = 35;          // inclinaison des armes dans le dos (degrés)
         public float HandPitch { get; set; } = 0;           // canon vers le bas (degrés) pour l'arme en main
         public bool PackMove { get; set; } = true;          // false : le sac garde la position de son modèle
+        public string PackUp { get; set; } = "+y";          // axe du modèle de sac qui monte le long du dos
+        public string PackOut { get; set; } = "+z";         // axe du modèle de sac qui s'éloigne du dos
         public Dictionary<string, string>? Kit { get; set; } // équipement imposé (mode test)
     }
     public static HoloTune Tune { get; set; } = new();
@@ -277,7 +279,7 @@ public sealed class GameModels : IDisposable
     }
 
     /// <summary>Le personnage complet (corps ou combinaison, armures, sac, armes accrochées).</summary>
-    private (Mesh All, Mesh? Body, Mesh? Head, Mesh? Helmet, Mesh? Torso, Mesh? Arms, Mesh? Legs, Mesh? Under)? Build(IReadOnlyDictionary<string, string> kit)
+    private (Mesh All, Mesh? Body, Mesh? Head, Mesh? Helmet, Mesh? Torso, Mesh? Arms, Mesh? Legs, Mesh? Under, List<(string Slot, Mesh M)> Items)? Build(IReadOnlyDictionary<string, string> kit)
     {
         Mesh? Get(string slot) => kit.TryGetValue(slot, out var it) && !string.IsNullOrWhiteSpace(it) ? Item(it) : null;
         var body = Skin(BodyDir + "m_body.skinm");
@@ -286,6 +288,8 @@ public sealed class GameModels : IDisposable
         var helmet = Get("Armor_Helmet"); var torso = Get("Armor_Torso"); var arms = Get("Armor_Arms");
         var legs = Get("Armor_Legs"); var under = Get("Armor_Undersuit");
         var parts = new List<Mesh?> { helmet ?? head, under ?? body, torso, arms, legs };
+        var items = new List<(string Slot, Mesh M)>();
+        void Add(string slot, Mesh m) { parts.Add(m); items.Add((slot, m)); }
 
         var lm = Landmarks();
         if (DrawGear && lm is var (hand, back, hip, H))
@@ -296,13 +300,17 @@ public sealed class GameModels : IDisposable
             // Sac à dos : contre le dos, à hauteur des omoplates
             if (Get("backpack") is { } pack)
             {
-                if (!t.PackMove) parts.Add(pack);
+                if (!t.PackMove) Add("backpack", pack);
                 else
                 {
-                    var (pm, px) = Box(pack.V);
-                    var c = (pm + px) / 2; var depth = px.Y - pm.Y;
-                    var to = back + new Vector3(0, -t.FaceSign * (depth / 2 + .03f), -.04f * H) + V3(t.Pack);
-                    parts.Add(new Mesh { V = pack.V.Select(p => p - c + to).ToArray(), I = pack.I });
+                    // Le sac est tourné pour que son « haut » monte le long du dos et son « dehors » parte vers l'arrière
+                    var outW = new Vector3(0, -t.FaceSign, 0);
+                    var turned = Place(pack, Axis(t.PackOut), Axis(t.PackUp), outW, Vector3.UnitZ, Vector3.Zero, Vector3.Zero);
+                    var (pm, px) = Box(turned.V);
+                    var depth = px.Y - pm.Y;
+                    var anchor = new Vector3((pm.X + px.X) / 2, t.FaceSign > 0 ? px.Y : pm.Y, (pm.Z + px.Z) / 2);
+                    var to = back + new Vector3(0, -t.FaceSign * .02f, -.02f * H) + V3(t.Pack);
+                    Add("backpack", new Mesh { V = turned.V.Select(p => p - anchor + to).ToArray(), I = turned.I });
                 }
             }
             // Arme en main : canon vers l'avant, poignée dans la main
@@ -310,7 +318,7 @@ public sealed class GameModels : IDisposable
             {
                 var pitch = t.HandPitch * MathF.PI / 180;
                 var fwd = face * MathF.Cos(pitch) - Vector3.UnitZ * MathF.Sin(pitch);
-                parts.Add(Place(inHand, wf, wu, fwd, Vector3.UnitZ, Vector3.Zero, hand + V3(t.Hand)));
+                Add("weapon_attach_hand_right", Place(inHand, wf, wu, fwd, Vector3.UnitZ, Vector3.Zero, hand + V3(t.Hand)));
             }
             // Armes dans le dos : en diagonale, crosse en bas
             // Le journal ne note pas quand une arme quitte le dos : si c'est la même que celle en main, on ne la dessine qu'en main
@@ -322,26 +330,45 @@ public sealed class GameModels : IDisposable
                     var a = t.BackAngle * MathF.PI / 180;
                     var dir = new Vector3(mirror * MathF.Sin(a), 0, MathF.Cos(a));
                     var to = back + new Vector3(0, -t.FaceSign * .14f, 0) + V3(t.Back) * new Vector3(mirror, 1, 1);
-                    parts.Add(Place(w, wf, wu, dir, -face, (wm + wx) / 2, to));
+                    Add(slot, Place(w, wf, wu, dir, -face, (wm + wx) / 2, to));
                 }
             // Arme de poing : à la hanche, canon vers le bas
             if (Get("wep_sidearm") is { } side)
             {
                 var (sm, sx) = Box(side.V);
-                parts.Add(Place(side, wf, wu, -Vector3.UnitZ, face, (sm + sx) / 2, hip + outward * .06f + V3(t.Hip)));
+                Add("wep_sidearm", Place(side, wf, wu, -Vector3.UnitZ, face, (sm + sx) / 2, hip + outward * .06f + V3(t.Hip)));
             }
         }
-        return (Mesh.Merge(parts.Where(p => p != null)!), body, head, helmet, torso, arms, legs, under);
+        return (Mesh.Merge(parts.Where(p => p != null)!), body, head, helmet, torso, arms, legs, under, items);
     }
 
-    /// <summary>Le personnage vu sous un autre angle (mode test).</summary>
-    public byte[]? CharacterView(IReadOnlyDictionary<string, string> kit, HoloRender.View view)
+    /// <summary>Le personnage vu sous un autre angle (mode test) : chaque objet accroché a sa couleur, et sa boîte est notée.</summary>
+    public byte[]? CharacterView(IReadOnlyDictionary<string, string> kit, HoloRender.View view, List<string>? notes = null)
     {
         var b = Build(kit);
         if (b == null) return null;
         var f = HoloRender.Frame(b.Value.All.V, view);
         var pad = (f.Max - f.Min) * .04f;
-        return HoloRender.Png(HoloRender.Render(b.Value.All, view, (f.Min - pad, f.Max + pad)), view.Width, view.Height);
+        var frame = (f.Min - pad, f.Max + pad);
+        var img = HoloRender.Render(b.Value.All, view, frame);
+        var col = new Dictionary<string, (byte, byte, byte)>
+        {
+            ["weapon_attach_hand_right"] = (80, 255, 120), ["wep_stocked_2"] = (255, 160, 40), ["wep_stocked_3"] = (255, 240, 60),
+            ["wep_sidearm"] = (255, 80, 220), ["backpack"] = (255, 70, 70)
+        };
+        foreach (var (slot, m) in b.Value.Items)
+        {
+            var layer = HoloRender.Render(m, view, frame, col.TryGetValue(slot, out var c) ? c : ((byte)255, (byte)255, (byte)255));
+            for (int i = 0; i < img.Length; i += 4)
+            {
+                var a = layer[i + 3] / 255f;
+                if (a <= 0) continue;
+                for (int k = 0; k < 3; k++) img[i + k] = (byte)(layer[i + k] * a + img[i + k] * (1 - a));
+                img[i + 3] = Math.Max(img[i + 3], layer[i + 3]);
+            }
+            if (notes != null) { var (mn, mx) = Box(m.V); notes.Add($"{slot} : boîte {mn} -> {mx}"); }
+        }
+        return HoloRender.Png(img, view.Width, view.Height);
     }
 
     public void ClearCharacters()
@@ -361,7 +388,7 @@ public sealed class GameModels : IDisposable
 
         var b = Build(kit);
         if (b == null) return null;
-        var (all, body, head, helmet, torso, arms, legs, under) = b.Value;
+        var (all, body, head, helmet, torso, arms, legs, under, _) = b.Value;
         var frame = HoloRender.Frame(all.V, Body);
         var pad = (frame.Max - frame.Min) * .04f;
         frame = (frame.Min - pad, frame.Max + pad);
