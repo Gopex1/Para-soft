@@ -297,6 +297,7 @@ public sealed class GameModels : IDisposable
             var t = Tune;
             var face = new Vector3(0, t.FaceSign, 0); var outward = new Vector3(t.RightSign, 0, 0);
             var wf = Axis(t.WeaponFwd); var wu = Axis(t.WeaponUp);
+            var backY = back.Y;   // surface où s'appuient les armes du dos (le dos, ou l'extérieur du sac)
             // Sac à dos : contre le dos, à hauteur des omoplates
             if (Get("backpack") is { } pack)
             {
@@ -310,7 +311,10 @@ public sealed class GameModels : IDisposable
                     var depth = px.Y - pm.Y;
                     var anchor = new Vector3((pm.X + px.X) / 2, t.FaceSign > 0 ? px.Y : pm.Y, (pm.Z + px.Z) / 2);
                     var to = back + new Vector3(0, -t.FaceSign * .02f, -.02f * H) + V3(t.Pack);
-                    Add("backpack", new Mesh { V = turned.V.Select(p => p - anchor + to).ToArray(), I = turned.I });
+                    var packed = new Mesh { V = turned.V.Select(p => p - anchor + to).ToArray(), I = turned.I };
+                    Add("backpack", packed);
+                    var (qm, qx) = Box(packed.V);
+                    backY = t.FaceSign > 0 ? qm.Y : qx.Y;
                 }
             }
             // Arme en main : canon vers l'avant, poignée dans la main
@@ -329,7 +333,8 @@ public sealed class GameModels : IDisposable
                     var (wm, wx) = Box(w.V);
                     var a = t.BackAngle * MathF.PI / 180;
                     var dir = new Vector3(mirror * MathF.Sin(a), 0, MathF.Cos(a));
-                    var to = back + new Vector3(0, -t.FaceSign * .14f, 0) + V3(t.Back) * new Vector3(mirror, 1, 1);
+                    var thick = Vector3.Dot(wx - wm, Vector3.Abs(wu));   // épaisseur de l'arme contre le dos
+                    var to = new Vector3(0, backY - t.FaceSign * (thick / 2 + .02f), back.Z) + V3(t.Back) * new Vector3(mirror, 1, 1);
                     Add(slot, Place(w, wf, wu, dir, -face, (wm + wx) / 2, to));
                 }
             // Arme de poing : à la hanche, canon vers le bas
