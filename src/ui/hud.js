@@ -135,6 +135,8 @@ ${part('rightLeg', 'M48 102 L33 102 L34 150 L37 190 C37 194 45 194 45 190 L47 15
         const weapons = (h.weapons || []).slice(0, 8).map((w) => `<div class="hd-row">${esc(w.n)}<span class="${w.on ? 'ok' : 'mut'}">${w.on ? 'SOUS TENSION' : 'HORS TENSION'}</span></div>`).join('')
             || '<p class="hint">Aucune arme signalée.</p>';
         const vs = h.vs ?? 0;
+        rot.faces = h.faces; rot.shield = h.shield; rot.hits = h.hits || []; rot.hullAt = h.hullAt;
+        if (rot.id !== holo) { rot.id = holo || null; rot.name = h.ship; preload(holo); }
         return `<div class="hd-grid">
 <div class="hd-col">
  <article class="panel hd-card"><h2 class="hd-ct">Boucliers · coque</h2>
@@ -149,7 +151,7 @@ ${part('rightLeg', 'M48 102 L33 102 L34 150 L37 190 C37 194 45 194 45 190 L47 15
  <div class="hd-tape">${heading(h.heading)}</div><div class="hd-hd">${nf0.format(h.heading ?? 0)}°</div>
  <div class="hd-side l"><div class="hd-lbl">Vitesse</div><div class="hd-big">${nf0.format(h.speed ?? 0)}<span>m/s</span></div>
   ${h.g != null ? `<div class="hd-lbl" style="margin-top:20px">Accélération</div><div class="hd-big s">${nf1.format(h.g)}<span>G</span></div>${h.gMax ? `${bar(Math.abs(h.g) / h.gMax, Math.abs(h.g) / h.gMax > 0.8 ? '#E50914' : '#F5A524')}<small>max ${nf0.format(h.gMax)} G</small>` : ''}` : ''}</div>
- <div class="hd-ship">${shipHolo(holo, h.ship, '34', 300)}</div>
+ <div class="hd-ship">${rotator()}</div>
  <div class="hd-side r">${h.alt != null ? `<div class="hd-lbl">Altitude</div><div class="hd-big">${nf0.format(h.alt)}<span>m</span></div>` : ''}${h.radarAlt > 0 ? `<div class="hd-lbl">Sol à ${nf0.format(h.radarAlt)} m</div>` : ''}
   <div class="hd-lbl" style="margin-top:20px">Vit. verticale</div><div class="hd-big s" style="color:${vs > 0.5 ? '#3DD68C' : vs < -0.5 ? '#F5A524' : ''}">${vs > 0 ? '+' : ''}${nf0.format(vs)}<span>m/s</span></div></div>
  <div class="hd-pills">${pills}</div>
@@ -166,6 +168,66 @@ ${part('rightLeg', 'M48 102 L33 102 L34 150 L37 190 C37 194 45 194 45 190 L47 15
  ${annHtml ? `<article class="panel hd-card"><h2 class="hd-ct">Voyants</h2><div class="hd-ann">${annHtml}</div></article>` : ''}
 </div></div>`;
     }
+
+    /* ---------------- Hologramme tournant du vaisseau, avec ses boucliers en 3D */
+    // 36 vues (tous les 10°), dessinées par le programme à la demande à partir des fichiers du jeu de ce PC.
+    const rot = { id: null, name: '', yaw: 140, drag: null, touched: 0, faces: null, shield: null, hits: [], hullAt: null };
+    const STEP = 10;
+    const frame = (yaw) => `r${String(((Math.round(yaw / STEP) * STEP) % 360 + 360) % 360).padStart(3, '0')}`;
+    function preload(id) {
+        if (!id) return;
+        let a = 0;
+        const next = () => { if (rot.id !== id || a >= 360) return; const im = new Image(); im.onload = im.onerror = next; im.src = `holo/${id}_${frame(a)}.png`; a += STEP; };
+        next();
+    }
+    function shieldArcs(front) {
+        // Anneau vu en perspective : avant, droite, arrière, gauche, qui tournent avec le vaisseau
+        const f = rot.faces && rot.faces.length ? rot.faces.slice(0, 4) : [rot.shield ?? 0, rot.shield ?? 0, rot.shield ?? 0, rot.shield ?? 0];
+        while (f.length < 4) f.push(f[0]);
+        const now = Date.now();
+        const hit = new Set((rot.hits || []).filter((x) => now - x.t < 4000).map((x) => x.f));
+        const cx = 160, cy = 118, R = 148, r = 46;
+        let out = '';
+        for (let i = 0; i < 4; i++) {
+            const v = clamp(f[i]);
+            const base = -90 - rot.yaw + 90 * i;
+            const col = hit.has(i) ? '#FF3B42' : v < 0.3 ? '#E50914' : v < 0.6 ? '#F5A524' : '#4AA3FF';
+            const pulse = hit.has(i) ? 0.55 + 0.45 * Math.sin(now / 90) : 1;
+            const w = hit.has(i) ? 6 : 2 + v * 4;
+            for (let d = -40; d < 40; d += 4) {
+                const a0 = ((base + d) * Math.PI) / 180, a1 = ((base + d + 4) * Math.PI) / 180;
+                const inFront = Math.sin((a0 + a1) / 2) > 0;
+                if (inFront !== front) continue;
+                out += `<path d="M${(cx + R * Math.cos(a0)).toFixed(1)} ${(cy + r * Math.sin(a0)).toFixed(1)} L${(cx + R * Math.cos(a1)).toFixed(1)} ${(cy + r * Math.sin(a1)).toFixed(1)}" stroke="${col}" stroke-width="${w.toFixed(1)}" stroke-linecap="round" opacity="${((0.3 + v * 0.7) * pulse * (front ? 1 : 0.55)).toFixed(2)}"/>`;
+            }
+            // Coup reçu : onde qui part de la face touchée
+            if (hit.has(i) && front === (Math.sin((base * Math.PI) / 180) > 0)) {
+                const t = (now % 900) / 900, a = (base * Math.PI) / 180;
+                out += `<ellipse cx="${(cx + R * Math.cos(a)).toFixed(1)}" cy="${(cy + r * Math.sin(a)).toFixed(1)}" rx="${(6 + t * 34).toFixed(1)}" ry="${(3 + t * 12).toFixed(1)}" fill="none" stroke="#FF3B42" stroke-width="2" opacity="${(1 - t).toFixed(2)}"/>`;
+            }
+        }
+        return out;
+    }
+    function rotatorInner() {
+        const img = rot.id ? `<img src="holo/${esc(rot.id)}_${frame(rot.yaw)}.png" alt="" draggable="false" onerror="this.style.visibility='hidden'">` : shapeSvg(rot.name, 170);
+        const hullHit = rot.hullAt && Date.now() - rot.hullAt < 3000;
+        return `<svg class="rot-back" viewBox="0 0 320 200">${shieldArcs(false)}</svg>${img}<svg class="rot-front" viewBox="0 0 320 200">${shieldArcs(true)}</svg>${hullHit ? '<span class="rot-hull">COQUE TOUCHÉE</span>' : ''}`;
+    }
+    const rotator = () => `<div class="hd-rot" title="Faites glisser pour tourner le vaisseau">${rotatorInner()}</div>`;
+    // Glisser à la souris pour tourner ; sinon il tourne doucement tout seul
+    document.addEventListener('pointerdown', (e) => { const el = e.target.closest('.hd-rot'); if (!el) return; rot.drag = { x: e.clientX, yaw: rot.yaw }; rot.touched = Date.now(); e.preventDefault(); });
+    document.addEventListener('pointermove', (e) => { if (!rot.drag) return; rot.yaw = rot.drag.yaw - (e.clientX - rot.drag.x) * 0.6; rot.touched = Date.now(); });
+    document.addEventListener('pointerup', () => { rot.drag = null; });
+    let rotLast = 0;
+    (function tick(t) {
+        requestAnimationFrame(tick);
+        if (t - rotLast < 60) return;
+        const dt = t - rotLast; rotLast = t;
+        const el = document.querySelector('.hd-rot');
+        if (!el || !el.offsetParent) return;
+        if (!rot.drag && Date.now() - rot.touched > 3000) rot.yaw += dt * 0.012;
+        el.innerHTML = rotatorInner();
+    })(0);
 
     const LOCO = { 1: 'À pied', 2: 'En EVA', 3: 'Assis' };
     function renderFoot(h, p) {

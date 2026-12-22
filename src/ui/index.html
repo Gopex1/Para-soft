@@ -54,10 +54,6 @@
                 Télémétrie
                 <span class="side-live" data-role="tel-badge" hidden>EN DIRECT</span>
             </button>
-            <button class="side-link" type="button" data-page="hud">
-                <svg viewBox="0 0 24 24"><path d="M12 3 4 8v8l8 5 8-5V8z"/><path d="M4 8l8 5 8-5M12 13v8"/></svg>
-                HUD en jeu
-            </button>
         </nav>
 
         <div data-role="site-nav-wrap"></div>
@@ -420,26 +416,6 @@
         </section>
 
         <!-- ---------- HUD en jeu ---------- -->
-        <section class="page" data-page="hud">
-            <header class="page-head tel-head">
-                <div>
-                    <p class="eyebrow">Télémétrie officielle du jeu</p>
-                    <h1 data-role="hud-title">HUD en jeu</h1>
-                    <p class="lead">Vos informations de vol ou à pied, en direct. Affichage seulement : rien n’agit sur le jeu.</p>
-                </div>
-                <div class="tabs" aria-label="Affichage">
-                    <button type="button" data-hud="auto">Auto</button>
-                    <button type="button" data-hud="vol">Vol</button>
-                    <button type="button" data-hud="pied">À pied</button>
-                </div>
-            </header>
-            <article class="panel tel-empty" data-role="hud-wait">
-                <h2 class="panel-title">En attente du jeu</h2>
-                <p class="hint">Le HUD apparaît dès que vous êtes en jeu avec la télémétrie activée (Réglages &gt; Télémétrie du jeu). En mode Auto, il passe tout seul de Vol à À pied.</p>
-            </article>
-            <div data-role="hud-body" hidden></div>
-            <div data-role="hud-fankit" hidden></div>
-        </section>
 
         <!-- ---------- Télémétrie ---------- -->
         <section class="page" data-page="telemetrie">

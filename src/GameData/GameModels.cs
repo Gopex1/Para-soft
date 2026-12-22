@@ -143,7 +143,10 @@ public sealed class GameModels : IDisposable
         if (_cache.TryGetValue(key, out var hit)) return hit;
         var m = ShipMesh(id);
         if (m == null) return null;
-        var v = view == "top" ? ShipTop : Ship34;
+        // « r045 » : vue tournante (angle en degrés), pour faire pivoter l'hologramme à la souris
+        var v = view == "top" ? ShipTop
+            : view.Length == 4 && view[0] == 'r' && int.TryParse(view[1..], out var yaw) && yaw >= 0 && yaw < 360 ? new HoloRender.View(520, 340, yaw, 20)
+            : Ship34;
         var png = HoloRender.Png(HoloRender.Render(m, v), v.Width, v.Height);
         _cache[key] = png;
         return png;

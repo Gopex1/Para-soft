@@ -2248,6 +2248,7 @@ public sealed class TrayApp : ApplicationContext
             maker = f.Manufacturer,
             speed = f.Speed, alt = f.Altitude, radarAlt = f.RadarAltitude, vs = f.VerticalSpeed, heading = f.Heading,
             g = f.GCurrent, gMax = f.GMax, hull = f.Hull, shield = f.ShieldLevel, faces = f.ShieldFaces,
+            hits = _hits.Select(x => new { f = x.Face, t = x.At }).ToArray(), hullAt = _hullAt > 0 ? _hullAt : (long?)null,
             h2 = f.Hydrogen, qf = f.QuantumFuel, boost = f.BoostReserve, boosting = f.BoostEngaged,
             mode = f.MasterMode, gear = f.Gear, lights = f.Lights, doorLock = f.DoorLock, landed = f.Landed,
             qt = f.QtState, qtSpool = f.QtSpool, qtDest = f.QtDestination, qtEta = f.QtEta, qtLeft = f.QtRemaining,
