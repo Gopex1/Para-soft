@@ -203,10 +203,10 @@ public sealed class GameModels : IDisposable
         public string WeaponFwd { get; set; } = "+y";       // axe du canon dans les modèles d'armes
         public string WeaponUp { get; set; } = "+z";
         public float[] Hand { get; set; } = { 0, 0, 0 };    // décalages (mètres, repère du personnage)
-        public float[] Back { get; set; } = { 0, 0, 0 };
+        public float[] Back { get; set; } = { 0, 0, .06f };
         public float[] Hip { get; set; } = { 0, 0, 0 };
-        public float[] Pack { get; set; } = { 0, 0, 0 };
-        public float BackAngle { get; set; } = 35;          // inclinaison des armes dans le dos (degrés)
+        public float[] Pack { get; set; } = { 0, 0, .17f };
+        public float BackAngle { get; set; } = 180;         // armes du dos : verticales, canon vers le bas (comme en jeu)
         public float HandPitch { get; set; } = 0;           // canon vers le bas (degrés) pour l'arme en main
         public bool PackMove { get; set; } = true;          // false : le sac garde la position de son modèle
         public string PackUp { get; set; } = "+y";          // axe du modèle de sac qui monte le long du dos
