@@ -30,6 +30,21 @@ public static class HoloRender
         return (mn, mx);
     }
 
+    /// <summary>
+    /// Cadrage fixe quelle que soit l'orientation : une sphère autour du modèle, pour que le vaisseau garde la même taille
+    /// quand il tourne.
+    /// </summary>
+    public static (Vector3 Min, Vector3 Max) SphereFrame(Vector3[] v, View view)
+    {
+        var mn = new Vector3(float.MaxValue); var mx = new Vector3(float.MinValue);
+        foreach (var g in v) { mn = Vector3.Min(mn, g); mx = Vector3.Max(mx, g); }
+        var c = (mn + mx) / 2; float r = 0;
+        foreach (var g in v) r = MathF.Max(r, (g - c).Length());
+        var q = Vector3.Transform(ToView(c), Rot(view.YawDeg, view.PitchDeg));
+        var half = new Vector3(r, r * view.Height / view.Width, r);
+        return (q - half, q + half);
+    }
+
     /// <summary>Image RGBA (W×H×4). frame : cadrage imposé (pour superposer plusieurs couches), sinon celui du maillage.</summary>
     public static byte[] Render(Mesh m, View view, (Vector3 Min, Vector3 Max)? frame = null, (byte R, byte G, byte B)? color = null)
     {

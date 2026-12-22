@@ -135,7 +135,7 @@ ${part('rightLeg', 'M48 102 L33 102 L34 150 L37 190 C37 194 45 194 45 190 L47 15
         const weapons = (h.weapons || []).slice(0, 8).map((w) => `<div class="hd-row">${esc(w.n)}<span class="${w.on ? 'ok' : 'mut'}">${w.on ? 'SOUS TENSION' : 'HORS TENSION'}</span></div>`).join('')
             || '<p class="hint">Aucune arme signalée.</p>';
         const vs = h.vs ?? 0;
-        rot.faces = h.faces; rot.shield = h.shield; rot.hull = h.hull; rot.hits = h.hits || []; rot.hullAt = h.hullAt;
+        rot.faces = h.faces; rot.shield = h.shield; rot.hull = h.hull; rot.heading = h.heading; rot.hits = h.hits || []; rot.hullAt = h.hullAt;
         if (rot.id !== holo) { rot.id = holo || null; rot.name = h.ship; preload(holo); }
         return `<div class="hd-grid">
 <div class="hd-col">
@@ -256,7 +256,7 @@ ${part('rightLeg', 'M48 102 L33 102 L34 150 L37 190 C37 194 45 194 45 190 L47 15
         if (rotEl) return rotEl;
         rotEl = document.createElement('div');
         rotEl.className = 'hd-rot';
-        rotEl.title = 'Faites glisser pour tourner le vaisseau';
+        rotEl.title = 'Le vaisseau suit votre cap en jeu. Faites-le glisser pour le tourner.';
         rotEl.innerHTML = '<svg class="rot-back" viewBox="0 0 320 220"></svg><img class="rot-a" alt="" draggable="false"><img class="rot-b" alt="" draggable="false"><div class="rot-shape"></div><svg class="rot-front" viewBox="0 0 320 220"></svg><span class="rot-hull" hidden>COQUE TOUCHÉE</span>';
         return rotEl;
     }
@@ -286,7 +286,15 @@ ${part('rightLeg', 'M48 102 L33 102 L34 150 L37 190 C37 194 45 194 45 190 L47 15
         if (!slot || !slot.offsetParent) return;
         const el = rotBox();
         if (el.parentNode !== slot) slot.appendChild(el);
-        if (rot.clock == null && !rot.drag && Date.now() - rot.touched > 3000) rot.yaw += dt * 0.012;
+        // Le vaisseau suit son cap en jeu (vu depuis le sud, nord au fond) ; on peut le tourner à la souris,
+        // il revient doucement à son cap 3 s après. Sans cap connu, il tourne lentement tout seul.
+        if (rot.clock == null && !rot.drag && Date.now() - rot.touched > 3000) {
+            if (rot.heading != null && Number.isFinite(rot.heading)) {
+                const target = -rot.heading;
+                const diff = ((target - rot.yaw) % 360 + 540) % 360 - 180;
+                rot.yaw += diff * Math.min(1, dt / 180);
+            } else rot.yaw += dt * 0.012;
+        }
         drawRot();
     })(0);
 

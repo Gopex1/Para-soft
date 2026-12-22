@@ -147,7 +147,9 @@ public sealed class GameModels : IDisposable
         var v = view == "top" ? ShipTop
             : view.Length == 4 && view[0] == 'r' && int.TryParse(view[1..], out var yaw) && yaw >= 0 && yaw < 360 ? new HoloRender.View(520, 340, yaw, 20)
             : Ship34;
-        var png = HoloRender.Png(HoloRender.Render(m, v), v.Width, v.Height);
+        // Vues tournantes : même cadrage pour tous les angles (taille constante)
+        var frame = view.StartsWith('r') ? HoloRender.SphereFrame(m.V, v) : ((Vector3, Vector3)?)null;
+        var png = HoloRender.Png(HoloRender.Render(m, v, frame), v.Width, v.Height);
         _cache[key] = png;
         return png;
     }
