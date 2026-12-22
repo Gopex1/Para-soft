@@ -164,6 +164,7 @@ public static partial class TelemetryCards
         C("solde", "perso", "État", "Solde", "wallet", "g", f => f.Balance is long b ? new CardValue($"{N(b)} aUEC", 1) : null);
 
         C("lieu", "perso", "Lieu", "Lieu", "pin", "w", f => f.Place is string p ? new CardValue(p) : null);
+        C("position", "perso", "Lieu", "Position", "planet", "w", f => f.FullPlace is string p ? new CardValue(p) : null);
         C("systeme", "perso", "Lieu", "Système", "planet", "w", f => f.StarSystem is string s ? new CardValue(s) : null);
         C("juridiction", "perso", "Lieu", "Juridiction", "law", "w", f => string.IsNullOrWhiteSpace(f.Jurisdiction) ? null : new CardValue(f.Jurisdiction!));
         C("armistice", "perso", "Lieu", "Zone d’armistice", "shield", "g", f => new CardValue(f.Armistice ? "Oui" : "Non", f.Armistice ? 1 : 0));
@@ -242,6 +243,11 @@ public static partial class TelemetryCards
         C("perte", "systemes", "Jeu", "Perte de paquets", "net", "o", f => f.PacketLoss is float v ? new CardValue($"{N(v, 1)} %", R(v / 10), v > 2 ? "r" : null) : null);
         C("serveur", "systemes", "Jeu", "Serveur (i/s)", "fps", "p", f => f.ServerFps is float v ? new CardValue(N(v), R(v / 30), v < 10 ? "r" : null) : null);
         C("shard", "systemes", "Jeu", "Serveur", "planet", "w", f => string.IsNullOrWhiteSpace(f.Shard) ? null : new CardValue(f.Shard!));
+        // Serveur et ping sur une seule carte (la couleur suit le ping)
+        C("serveur_ping", "systemes", "Jeu", "Serveur et ping", "net", "b", f =>
+            string.IsNullOrWhiteSpace(f.Shard) && f.PingMs is null ? null
+            : new CardValue($"{(string.IsNullOrWhiteSpace(f.Shard) ? "—" : f.Shard)}{(f.PingMs is float p ? $" · {N(p)} ms" : "")}",
+                f.PingMs is float q ? R(1 - q / 300) : null, f.PingMs is float c ? (c > 150 ? "r" : c > 80 ? "o" : "g") : null));
 
         // Armes
         C("preset", "armes", "Armement", "Groupe d’armes", "gun", "r", f => Ship(f, () => string.IsNullOrWhiteSpace(f.WeaponPreset) ? null : new CardValue(f.WeaponPreset!)));

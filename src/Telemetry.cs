@@ -121,6 +121,19 @@ public sealed class TelemetryFrame
     /// <summary>Système (« Nyx »).</summary>
     public string? StarSystem => Location.Count > 0 ? Pretty(Location[0]).Replace(" System", "").Replace("Système ", "") : null;
 
+    /// <summary>Chemin du lieu : « Stanton › Crusader › Yela ».</summary>
+    public string? FullPlace
+    {
+        get
+        {
+            var names = Location.Select(Pretty).Where(n => !string.IsNullOrWhiteSpace(n))
+                .Select((n, i) => i == 0 ? n.Replace(" System", "").Replace("Système ", "") : n).ToList();
+            var clean = names.Where((n, i) => i == 0 || !string.Equals(n, names[i - 1], StringComparison.OrdinalIgnoreCase)).ToList();
+            // Système › planète › lune (ou lieu) : trois niveaux au plus, pour rester lisible sur une carte
+            return clean.Count == 0 ? null : string.Join(" › ", clean.Take(3));
+        }
+    }
+
     private static string Pretty(TelemetryLocation l) => string.IsNullOrWhiteSpace(l.Name) ? l.Id : l.Name;
 }
 

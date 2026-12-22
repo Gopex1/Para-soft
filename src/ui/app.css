@@ -952,3 +952,6 @@ select.input option { background: #0a0b0d; }
 .lb-card.mini .lb-main { gap: 5px; }
 .lb-card.mini header b { font-size: 14px; }
 .lb-card.mini .lb-bar { grid-template-columns: 58px 1fr 62px; font-size: 11px; }
+
+/* Cartes longues (position) : sur deux lignes dans le programme */
+.mcard[data-card="position"] b, .gcard[data-card="position"] b { white-space: normal; overflow: visible; text-overflow: clip; line-height: 1.2; }
