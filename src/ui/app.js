@@ -979,7 +979,7 @@
         return m < 1 ? 'à l’instant' : m < 60 ? `il y a ${m} min` : m < 1440 ? `il y a ${Math.round(m / 60)} h` : `il y a ${Math.round(m / 1440)} j`;
     };
     // Infos affichées sous chaque membre dans Corpo en direct (choisies par chacun ; n'ont aucun effet sur l'overlay en jeu)
-    const CORPO_DEFAULT = ['solde', 'hydrogene', 'carb_q', 'medpens', 'medgun'];
+    const CORPO_DEFAULT = ['hydrogene', 'carb_q', 'leurres', 'brouilleurs', 'solde', 'medpens', 'medgun'];
     // Infos propres à Corpo en direct (lues dans le journal du jeu, pas dans la télémétrie)
     const CORPO_EXTRA = [
         { id: 'medpens', cat: 'perso', section: 'Soins', label: 'Medpens', icon: 'heart', color: 'g' },

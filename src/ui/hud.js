@@ -319,9 +319,11 @@ ${part('rightLeg', 'M48 102 L33 102 L34 150 L37 190 C37 194 45 194 45 190 L47 15
         // Infos choisies (solde, carburant, medpens…) : seulement celles que le membre partage et qui ne sont pas déjà affichées
         const SHOWN = new Set(['sante', 'coque', 'boucliers', 'saut', 'blessures', 'oxygene', 'lieu', 'systeme', 'nom', 'destination', 'posture']);
         const COL = { g: '#3DD68C', o: '#F5A524', r: '#FF3B42', b: '#6FB1FF', p: '#B98CFF', w: '#C9CED6' };
-        const extras = (chosen || []).filter((id) => !SHOWN.has(id) && r.cards?.[id]).map((id) => {
+        // Le solde seulement pour ceux hors vaisseau (en vaisseau : contre-mesures à la place)
+        const extras = (chosen || []).filter((id) => !SHOWN.has(id) && r.cards?.[id] && !(id === 'solde' && r.ship)).map((id) => {
             const c = r.cards[id];
-            return `<div class="lb-x"><span>${esc(c.l || id)}</span><b style="color:${COL[c.c] || '#fff'}">${esc(c.t ?? '—')}</b></div>`;
+            const SHORT = { carb_q: 'Quantique', hydrogene: 'Hydrogène' };
+            return `<div class="lb-x ${id === 'solde' ? 'wide' : ''}"><span>${esc(SHORT[id] || c.l || id)}</span><b style="color:${COL[c.c] || '#fff'}">${esc(c.t ?? '—')}</b></div>`;
         });
         return `<article class="lb-card ${fire ? 'fire' : ''} ${dead ? 'dead' : ''}">
  <div class="lb-vis ${r.ship ? 'ship' : 'foot'}">${vis}</div>

@@ -324,7 +324,7 @@ public sealed class TrayApp : ApplicationContext
                 shareStats = _settings.ShareStats,
                 shareLive = _settings.ShareLive,
                 shareBalance = _settings.ShareBalance,
-                corpoCards = _settings.CorpoCards ?? new List<string> { "solde", "hydrogene", "carb_q", "medpens", "medgun" },
+                corpoCards = _settings.CorpoCards ?? new List<string> { "hydrogene", "carb_q", "leurres", "brouilleurs", "solde", "medpens", "medgun" },
                 handle = _settings.Handle
             },
             systems = Systems().ToList(),
