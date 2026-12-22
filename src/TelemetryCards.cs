@@ -154,7 +154,7 @@ public static partial class TelemetryCards
             f => f.Locomotion switch { 1 => new("À pied", 1), 2 => new("En EVA", 1), 3 => new("Assis", 1), _ => null });
         C("role", "perso", "État", "Rôle", "role", "b",
             f => f.CrewRole switch { 1 => new("Pilote", 1), 2 => new("Tireur", 1), 3 => new("Équipage", 1), _ => null });
-        C("siege", "perso", "État", "Siège", "seat", "w", f => string.IsNullOrWhiteSpace(f.SeatName) ? null : new CardValue(f.SeatName!));
+        C("siege", "perso", "État", "Siège", "seat", "w", f => SeatLabel(f.SeatName) is string st ? new CardValue(st) : null);
         C("poste", "perso", "État", "Poste", "mode", "o",
             f => f.OperatorMode is int op && OperatorModes.TryGetValue(op, out var m) ? new CardValue(m, 1) : null);
         C("crimestat", "perso", "État", "CrimeStat", "law", "g",
@@ -381,5 +381,20 @@ public static partial class TelemetryCards
         if (sweep && sweepDeg < 0) sweepDeg += 360;
         if (!sweep && sweepDeg > 0) sweepDeg -= 360;
         gp.AddArc((float)(cx - r), (float)(cy - r), 2 * r, 2 * r, (float)a1, (float)sweepDeg);
+    }
+
+    // Nom technique du siège (ex. « ARGO_MOLE_SCItem_Seat_1017084156755 ») → libellé lisible, ou rien
+    static string? SeatLabel(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return null;
+        var s = raw.ToLowerInvariant();
+        if (!s.Contains('_') && !System.Text.RegularExpressions.Regex.IsMatch(s, @"\d{5,}")) return raw.Trim();
+        (string k, string l)[] map = {
+            ("copilot", "Copilote"), ("co_pilot", "Copilote"), ("pilot", "Pilote"), ("turret", "Tourelle"), ("gunner", "Artilleur"),
+            ("mining", "Minage"), ("salvage", "Récupération"), ("tractor", "Rayon tracteur"), ("engineer", "Ingénierie"),
+            ("bed", "Lit"), ("medical", "Médical"), ("passenger", "Passager"), ("operator", "Opérateur"), ("remote", "Tourelle"),
+        };
+        foreach (var (k, l) in map) if (s.Contains(k)) return l;
+        return null;
     }
 }

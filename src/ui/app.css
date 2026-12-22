@@ -911,7 +911,8 @@ select.input option { background: #0a0b0d; }
 .tb-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .tb-head h2 { margin: 0; font-size: 20px; font-weight: 600; }
 .tb-sec { margin: 10px 0 0; font-size: 12px; letter-spacing: .14em; text-transform: uppercase; color: var(--color-text-secondary, #9aa0a6); font-weight: 600; }
-.tb-more { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; align-items: start; }
+.tb-more { columns: 260px; column-gap: 12px; }
+.tb-more > * { break-inside: avoid; display: block; width: 100%; margin: 0 0 12px; }
 .tb-row { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; padding: 7px 0; border-bottom: 1px solid rgba(255,255,255,.06); font-size: 13px; }
 .tb-row:last-child { border-bottom: 0; }
 .tb-row span { color: var(--color-text, #e8eaed); }
