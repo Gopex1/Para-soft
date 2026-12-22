@@ -163,8 +163,25 @@ public sealed class GameModels : IDisposable
     private Mesh? Skin(string path) => _meshes.GetOrAdd("skin:" + path, _ =>
     {
         var d = _p4k.Read(path);
-        return d == null ? null : Ivo.Read(d, null);
+        var m = d == null ? null : Ivo.Read(d, null);
+        // Noms des os de ce modèle (fichier .skin voisin), pour le plier avec le squelette du corps
+        if (m != null && path.EndsWith("m", StringComparison.OrdinalIgnoreCase) && _p4k.Read(path[..^1]) is { } sk)
+            m.Bones = Skeleton.Read(sk)?.Names;
+        return m;
     });
+
+    private Skeleton? _skel;
+    private bool _skelTried;
+    private Skeleton? Skel
+    {
+        get
+        {
+            if (!_skelTried) { _skelTried = true; if (_p4k.Read(BodyDir + "m_body.skin") is { } b) _skel = Skeleton.Read(b); }
+            return _skel;
+        }
+    }
+
+    private static Mesh Move(Mesh m, Matrix4x4 t) => new() { V = m.V.Select(v => Vector3.Transform(v, t)).ToArray(), I = m.I };
 
     private Mesh? Prop(string path) => _meshes.GetOrAdd("prop:" + path, _ =>
     {
@@ -212,6 +229,8 @@ public sealed class GameModels : IDisposable
         public string PackUp { get; set; } = "+y";          // axe du modèle de sac qui monte le long du dos
         public string PackOut { get; set; } = "+z";         // axe du modèle de sac qui s'éloigne du dos
         public Dictionary<string, string>? Kit { get; set; } // équipement imposé (mode test)
+        public bool PoseOn { get; set; } = true;            // position de combat quand une arme est en main
+        public Pose.Params Combat { get; set; } = new();
     }
     public static HoloTune Tune { get; set; } = new();
     /// <summary>Armes et sac dessinés seulement en mode test (direction), tant que l'accroche n'est pas validée.</summary>
@@ -283,7 +302,7 @@ public sealed class GameModels : IDisposable
     }
 
     /// <summary>Le personnage complet (corps ou combinaison, armures, sac, armes accrochées).</summary>
-    private (Mesh All, Mesh? Body, Mesh? Head, Mesh? Helmet, Mesh? Torso, Mesh? Arms, Mesh? Legs, Mesh? Under, List<(string Slot, Mesh M)> Items)? Build(IReadOnlyDictionary<string, string> kit)
+    private (Mesh All, Mesh? Body, Mesh? Head, Mesh? Helmet, Mesh? Torso, Mesh? Arms, Mesh? Legs, Mesh? Under, List<(string Slot, Mesh M)> Items, Func<Mesh?, Mesh?> Posed)? Build(IReadOnlyDictionary<string, string> kit)
     {
         Mesh? Get(string slot) => kit.TryGetValue(slot, out var it) && !string.IsNullOrWhiteSpace(it) ? Item(it) : null;
         var body = Skin(BodyDir + "m_body.skinm");
@@ -291,7 +310,20 @@ public sealed class GameModels : IDisposable
         if (body == null) return null;
         var helmet = Get("Armor_Helmet"); var torso = Get("Armor_Torso"); var arms = Get("Armor_Arms");
         var legs = Get("Armor_Legs"); var under = Get("Armor_Undersuit");
-        var parts = new List<Mesh?> { helmet ?? head, under ?? body, torso, arms, legs };
+        // Arme en main : le personnage passe en position de combat (squelette plié, chaque pièce suit ses os)
+        var inHand = DrawGear ? Get("weapon_attach_hand_right") : null;
+        kit.TryGetValue("weapon_attach_hand_right", out var handCls);
+        var pistol = handCls?.Contains("pistol", StringComparison.OrdinalIgnoreCase) == true;
+        Matrix4x4[]? skin = null; Vector3 grip = default, gripFwd = Vector3.UnitY;
+        var sk = Skel;
+        if (inHand != null && Tune.PoseOn && sk != null)
+        {
+            var (world, g, f) = Pose.Combat(sk, Tune.Combat, pistol);
+            skin = Pose.SkinMats(sk, world); grip = g; gripFwd = f;
+        }
+        Mesh? Posed(Mesh? m) => m == null || skin == null || sk == null ? m : Pose.Apply(m, sk, skin);
+        Matrix4x4 BoneMove(string bone) => skin != null && sk != null && sk.Index.TryGetValue(bone, out var bi) ? skin[bi] : Matrix4x4.Identity;
+        var parts = new List<Mesh?> { Posed(helmet ?? head), Posed(under ?? body), Posed(torso), Posed(arms), Posed(legs) };
         var items = new List<(string Slot, Mesh M)>();
         void Add(string slot, Mesh m) { parts.Add(m); items.Add((slot, m)); }
 
@@ -316,21 +348,24 @@ public sealed class GameModels : IDisposable
                     var anchor = new Vector3((pm.X + px.X) / 2, t.FaceSign > 0 ? px.Y : pm.Y, (pm.Z + px.Z) / 2);
                     var to = back + new Vector3(0, -t.FaceSign * .02f, -.02f * H) + V3(t.Pack);
                     var packed = new Mesh { V = turned.V.Select(p => p - anchor + to).ToArray(), I = turned.I };
-                    Add("backpack", packed);
+                    Add("backpack", Move(packed, BoneMove("Spine3")));
                     var (qm, qx) = Box(packed.V);
                     backY = t.FaceSign > 0 ? qm.Y : qx.Y;
                 }
             }
             // Arme en main : canon vers l'avant, poignée dans la main
-            if (Get("weapon_attach_hand_right") is { } inHand)
+            if (inHand != null)
             {
-                var pitch = t.HandPitch * MathF.PI / 180;
-                var fwd = face * MathF.Cos(pitch) - Vector3.UnitZ * MathF.Sin(pitch);
-                Add("weapon_attach_hand_right", Place(inHand, wf, wu, fwd, Vector3.UnitZ, Vector3.Zero, hand + V3(t.Hand)));
+                if (skin != null) Add("weapon_attach_hand_right", Place(inHand, wf, wu, gripFwd, Vector3.UnitZ, Vector3.Zero, grip + V3(t.Hand)));
+                else
+                {
+                    var pitch = t.HandPitch * MathF.PI / 180;
+                    var fwd = face * MathF.Cos(pitch) - Vector3.UnitZ * MathF.Sin(pitch);
+                    Add("weapon_attach_hand_right", Place(inHand, wf, wu, fwd, Vector3.UnitZ, Vector3.Zero, hand + V3(t.Hand)));
+                }
             }
             // Armes dans le dos : en diagonale, crosse en bas
             // Le journal ne note pas quand une arme quitte le dos : si c'est la même que celle en main, on ne la dessine qu'en main
-            kit.TryGetValue("weapon_attach_hand_right", out var handCls);
             foreach (var (slot, mirror) in new[] { ("wep_stocked_2", 1f), ("wep_stocked_3", -1f) })
                 if (!(kit.TryGetValue(slot, out var sc) && string.Equals(sc, handCls, StringComparison.OrdinalIgnoreCase)) && Get(slot) is { } w)
                 {
@@ -339,7 +374,7 @@ public sealed class GameModels : IDisposable
                     var dir = new Vector3(mirror * MathF.Sin(a), 0, MathF.Cos(a));
                     var thick = Vector3.Dot(wx - wm, Vector3.Abs(wu));   // épaisseur de l'arme contre le dos
                     var to = new Vector3(0, backY - t.FaceSign * (thick / 2 + .02f), back.Z) + V3(t.Back) * new Vector3(mirror, 1, 1);
-                    Add(slot, Place(w, wf, wu, dir, -face, (wm + wx) / 2, to));
+                    Add(slot, Move(Place(w, wf, wu, dir, -face, (wm + wx) / 2, to), BoneMove("Spine3")));
                 }
             // Arme de poing : à la hanche, canon vers le bas
             if (Get("wep_sidearm") is { } side)
@@ -348,7 +383,7 @@ public sealed class GameModels : IDisposable
                 Add("wep_sidearm", Place(side, wf, wu, -Vector3.UnitZ, face, (sm + sx) / 2, hip + outward * .06f + V3(t.Hip)));
             }
         }
-        return (Mesh.Merge(parts.Where(p => p != null)!), body, head, helmet, torso, arms, legs, under, items);
+        return (Mesh.Merge(parts.Where(p => p != null)!), body, head, helmet, torso, arms, legs, under, items, Posed);
     }
 
     /// <summary>Le personnage vu sous un autre angle (mode test) : chaque objet accroché a sa couleur, et sa boîte est notée.</summary>
@@ -397,7 +432,7 @@ public sealed class GameModels : IDisposable
 
         var b = Build(kit);
         if (b == null) return null;
-        var (all, body, head, helmet, torso, arms, legs, under, _) = b.Value;
+        var (all, body, head, helmet, torso, arms, legs, under, _, posed) = b.Value;
         var frame = HoloRender.Frame(all.V, Body);
         var pad = (frame.Max - frame.Min) * .04f;
         frame = (frame.Min - pad, frame.Max + pad);
@@ -408,14 +443,18 @@ public sealed class GameModels : IDisposable
         Mesh? Part(string z)
         {
             Mesh? bodyPart(string f) => Skin(BodyDir + @"anatomy\" + f);
+            // Le côté vient des os (fiable même bras pliés) ; à défaut, de la position
+            static bool Arm(string n, string side) => n.StartsWith(side) && (n.Contains("Arm") || n.Contains("Hand") || n.Contains("Shoulder"));
+            static bool Leg(string n, string side) => n.StartsWith(side) && (n.Contains("Leg") || n.Contains("Foot") || n.Contains("Toe") || n.Contains("Glut") || n.Contains("Thigh"));
+            Mesh? side(Mesh? m, Func<string, bool> byBone, Func<Vector3, bool> byPos) => m == null ? null : m.FilterBones(byBone) ?? m.Filter(byPos);
             return z switch
             {
-                "head" => helmet ?? head,
-                "torso" => torso != null ? Mesh.Merge(new[] { torso, bodyPart("m_body_Torso.skinm") }.Where(p => p != null)!) : bodyPart("m_body_Torso.skinm"),
-                "leftArm" => Both(arms?.Filter(c => c.X < -.05f && c.Z > 1.0f), bodyPart("m_body_armL.skinm")),
-                "rightArm" => Both(arms?.Filter(c => c.X > .05f && c.Z > 1.0f), bodyPart("m_body_armR.skinm")),
-                "leftLeg" => Both(legs?.Filter(c => c.X < 0 && c.Z < 1.1f), bodyPart("m_body_legL.skinm")),
-                "rightLeg" => Both(legs?.Filter(c => c.X > 0 && c.Z < 1.1f), bodyPart("m_body_legR.skinm")),
+                "head" => posed(helmet ?? head),
+                "torso" => Both(posed(torso), posed(bodyPart("m_body_Torso.skinm"))),
+                "leftArm" => Both(posed(side(arms, n => Arm(n, "Left"), c => c.X < -.05f && c.Z > 1.0f)), posed(bodyPart("m_body_armL.skinm"))),
+                "rightArm" => Both(posed(side(arms, n => Arm(n, "Right"), c => c.X > .05f && c.Z > 1.0f)), posed(bodyPart("m_body_armR.skinm"))),
+                "leftLeg" => Both(posed(side(legs, n => Leg(n, "Left"), c => c.X < 0 && c.Z < 1.1f)), posed(bodyPart("m_body_legL.skinm"))),
+                "rightLeg" => Both(posed(side(legs, n => Leg(n, "Right"), c => c.X > 0 && c.Z < 1.1f)), posed(bodyPart("m_body_legR.skinm"))),
                 _ => null
             };
         }
