@@ -371,7 +371,9 @@
     });
 
     let telTab = 'perso';
-    let telView = 'cartes';
+    let telView = 'tableau';
+    try { const v = localStorage.getItem('parallax-tel-view'); if (['tableau', 'mini', 'jeu'].includes(v)) telView = v; } catch { /* stockage indisponible */ }
+    window.addEventListener('parallax-tel-redraw', () => renderTelemetry(lastTel));
     const TCOL = (k) => (state.telemetry?.colors || {})[k] || '#C9CED6';
     const ticon = (key, color, x, y, size) => {
         const d = (state.telemetry?.icons || {})[key];
@@ -435,6 +437,8 @@
         $('[data-role="tel-tabs"]').innerHTML = (t.categories || []).map((c) =>
             `<button type="button" class="${c.id === telTab ? 'on' : ''}" data-tab="${c.id}">${esc(c.label)} <i>${cards.filter((x) => x.cat === c.id).length}</i></button>`).join('');
         $$('[data-view]').forEach((b) => b.classList.toggle('on', b.dataset.view === telView));
+        // Vue Tableau : pas d'onglets de catégories (tout est affiché)
+        $('[data-role="tel-tabs"]').hidden = telView === 'tableau';
 
         // Zone de signature choisie selon le vaisseau
         const zoneNote = $('[data-role="t-zone"]');
@@ -458,6 +462,13 @@
             return;
         }
         overlay.hidden = true;
+        if (telView === 'tableau' && window.ParallaxHud?.telBoard && p.hud) {
+            let mode = 'auto';
+            try { mode = localStorage.getItem('parallax-tel-mode') || 'auto'; } catch { /* stockage indisponible */ }
+            const onFoot = mode === 'pied' || (mode === 'auto' && !p.vehicle);
+            box.innerHTML = window.ParallaxHud.telBoard(p, cards, onFoot ? injuryPanel() : '');
+            return;
+        }
         box.innerHTML = (telTab === 'perso' ? injuryBlock() : '') + sections.map((sec) =>
             `<p class="sec">${esc(sec)}</p><div class="${telView === 'cartes' ? 'ggrid' : 'mgrid'}">${mine.filter((c) => c.sec === sec).map((c) => cardHtml(c, telView)).join('')}</div>`).join('');
     }
@@ -520,7 +531,7 @@
         const tab = e.target.closest('[data-tab]');
         if (tab) { telTab = tab.dataset.tab; renderTelemetry(lastTel); return; }
         const view = e.target.closest('[data-view]');
-        if (view) { telView = view.dataset.view; renderTelemetry(lastTel); return; }
+        if (view) { telView = view.dataset.view; try { localStorage.setItem('parallax-tel-view', telView); } catch { /* stockage indisponible */ } renderTelemetry(lastTel); return; }
         const pick = e.target.closest('[data-role="ov-pick"] .mcard.pick');
         if (pick) {
             const id = pick.dataset.card;
@@ -961,6 +972,22 @@
         return `<p class="sec">Blessures</p><div class="injbox">${injuryFig(z, 92)}<div><div class="zgrid">${tiles}</div>
             <p class="hint">${any ? 'Une zone redevient saine après un soin au lit médical, et tout redevient sain quand vous réapparaissez après une mort (télémétrie activée). Un soin au medgun n’est pas noté par le jeu : cliquez alors sur « Soigné ». ' : ''}Lu dans le journal du jeu, en anglais comme en français.</p>
             ${Object.keys(z).length > 1 ? '<button type="button" class="link" data-heal="*">Tout marquer comme soigné</button>' : ''}</div></div>`;
+    }
+    // Même chose, au style du tableau (la silhouette du tableau montre déjà les zones)
+    function injuryPanel() {
+        const inj = state?.injuries;
+        if (!inj || !inj.available) return '';
+        const z = Object.fromEntries(Object.entries(inj.zones || {}).map(([k, v]) => [k, v.t]));
+        const rows = INJ_ZONES.map(([k, label]) => {
+            const t = z[k];
+            const at = t && inj.zones[k].at ? new Date(inj.zones[k].at).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) : '';
+            return `<div class="tb-inj"><span>${label}${t && at ? `<small>depuis ${at}</small>` : ''}</span>${t
+                ? `<b style="color:${INJ_COL[t]}">T${t} · ${INJ_WORD[t]}</b><button type="button" class="link-btn" data-heal="${k}">Soigné</button>`
+                : '<b class="inj-ok">Sain</b><i></i>'}</div>`;
+        }).join('');
+        const n = Object.keys(z).length;
+        return `<article class="panel hd-card tb-injp"><h2 class="hd-ct">Blessures ${n > 1 ? '<button type="button" class="link-btn" data-heal="*">Tout soigné</button>' : ''}</h2>${rows}
+            <p class="hint">${n ? 'Un soin au medgun n’est pas noté par le jeu : cliquez sur « Soigné ». ' : ''}Lu dans le journal du jeu.</p></article>`;
     }
     document.addEventListener('click', (e) => {
         const b = e.target.closest('[data-heal]');

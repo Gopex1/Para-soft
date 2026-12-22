@@ -90,7 +90,7 @@ public sealed class GameModels : IDisposable
         var t = itemClass;
         while (t.Length > 0)
         {
-            if (_names.TryGetValue("item_Name_" + t, out var n) || _names.TryGetValue("item_Name" + t, out n)) return n;
+            if (_names.TryGetValue("item_Name_" + t, out var n) || _names.TryGetValue("item_Name" + t, out n)) return n.Replace("\\n", " ").Trim();
             var i = t.LastIndexOf('_'); if (i <= 0) break; t = t[..i];
         }
         return null;

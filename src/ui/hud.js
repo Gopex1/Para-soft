@@ -207,6 +207,38 @@ ${part('rightLeg', 'M48 102 L33 102 L34 150 L37 190 C37 194 45 194 45 190 L47 15
 </div></div>`;
     }
 
+    /* ---------------- Télémétrie : vue « Tableau » (mise en page du HUD + toutes les autres données) */
+    let telMode = 'auto';
+    try { telMode = localStorage.getItem('parallax-tel-mode') || 'auto'; } catch { /* stockage indisponible */ }
+    // Cartes déjà montrées par la mise en page (on ne les répète pas dans « Autres données »)
+    const SHOWN_FOOT = new Set(['sante', 'oxygene', 'faim', 'soif', 'coeur', 'temperature', 'ivresse', 'air', 'exterieur', 'pression', 'gravite', 'radiation', 'juridiction', 'armistice', 'crimestat', 'lieu', 'systeme', 'contrat', 'posture']);
+    const SHOWN_VOL = new Set(['nom', 'coque', 'boucliers', 'mode', 'vitesse', 'vvert', 'altradar', 'altitude', 'cap', 'gforce', 'hydrogene', 'carb_q', 'boost', 'saut', 'destination', 'train', 'lumieres', 'portes', 'leurres', 'brouilleurs', 'lieu', 'systeme', 'contrat', 'armistice', 'crimestat']);
+    function telBoard(p, cards, extra) {
+        const h = p?.hud;
+        if (!h) return '';
+        const view = telMode === 'auto' ? (p.vehicle ? 'vol' : 'pied') : telMode;
+        const sw = `<div class="tb-head"><h2>${view === 'vol' ? `En vol${h.ship ? ` · ${esc(h.ship)}` : ''}` : `À pied${h.place ? ` · ${esc(h.place)}` : ''}`}</h2>
+<div class="tabs" data-role="tel-modes">${[['auto', 'Auto'], ['vol', 'Vol'], ['pied', 'À pied']].map(([k, l]) => `<button type="button" data-telmode="${k}" class="${telMode === k ? 'on' : ''}">${l}</button>`).join('')}</div></div>`;
+        const main = view === 'vol' && !p.vehicle ? '<article class="panel hd-card"><p class="hint">Vous n’êtes pas dans un vaisseau.</p></article>'
+            : view === 'vol' ? renderFlight(h, p.holo) : renderFoot(h, p);
+        // Toutes les autres données de la télémétrie, rangées par thème, dans le même style
+        const shown = view === 'vol' ? SHOWN_VOL : SHOWN_FOOT;
+        const rest = (cards || []).filter((c) => !shown.has(c.id) && c.text != null && (view === 'vol' || c.cat !== 'vaisseau'));
+        const groups = new Map();
+        rest.forEach((c) => { const k = c.sec || 'Autres'; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(c); });
+        const COL = { g: '#3DD68C', o: '#F5A524', r: '#FF3B42', b: '#6FB1FF', p: '#B98CFF', w: '#C9CED6' };
+        const panels = [...groups.entries()].map(([sec, list]) => `<article class="panel hd-card"><h2 class="hd-ct">${esc(sec)}</h2>${list.map((c) =>
+            `<div class="tb-row"><span>${esc(c.label)}</span><b style="color:${COL[c.color] || '#fff'}">${esc(c.text)}</b>${c.ratio != null ? `<i><em style="width:${Math.round(Math.max(0, Math.min(1, c.ratio)) * 100)}%;background:${COL[c.color] || '#fff'}"></em></i>` : ''}</div>`).join('')}</article>`).join('');
+        return `<div class="tb">${sw}${main}${extra || panels ? `<h3 class="tb-sec">Autres données</h3><div class="tb-more">${extra || ''}${panels}</div>` : ''}</div>`;
+    }
+    document.addEventListener('click', (e) => {
+        const b = e.target.closest('[data-telmode]');
+        if (!b) return;
+        telMode = b.dataset.telmode;
+        try { localStorage.setItem('parallax-tel-mode', telMode); } catch { /* stockage indisponible */ }
+        window.dispatchEvent(new Event('parallax-tel-redraw'));
+    });
+
     function renderHud() {
         const box = $('[data-role="hud-body"]');
         if (!box) return;
@@ -387,7 +419,7 @@ ${part('rightLeg', 'M48 102 L33 102 L34 150 L37 190 C37 194 45 194 45 190 L47 15
         return '';
     }
 
-    window.ParallaxHud = { board,
+    window.ParallaxHud = { board, telBoard,
         telemetry(p) { lastTel = p; if (p && p.bodyHolo != null) bodyReady = !!p.bodyHolo; if ($('.page[data-page="hud"]')?.classList.contains('is-active')) renderHud(); },
         injuries(p) { injuries = p; if ($('.page[data-page="hud"]')?.classList.contains('is-active')) renderHud(); },
         show() { renderHud(); },
