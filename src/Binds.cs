@@ -147,7 +147,7 @@ public static class Binds
         var d = new Dictionary<string, List<string>>();
         var path = MapsPath(live);
         if (!File.Exists(path)) return d;
-        var doc = XDocument.Load(path);
+        var doc = LoadShared(path);
         foreach (var am in doc.Descendants("actionmap"))
             foreach (var a in am.Elements("action"))
             {
@@ -163,7 +163,7 @@ public static class Binds
         var list = new List<(int, string)>();
         var path = MapsPath(live);
         if (!File.Exists(path)) return list;
-        foreach (var o in XDocument.Load(path).Descendants("options"))
+        foreach (var o in LoadShared(path).Descendants("options"))
             if ((string?)o.Attribute("type") == "joystick" && int.TryParse((string?)o.Attribute("instance"), out var n))
                 list.Add((n, (string?)o.Attribute("Product") ?? ""));
         return list;
@@ -176,6 +176,20 @@ public static class Binds
         if (!m.Success) return 0;
         var guid = $"{{{m.Groups[2].Value}{m.Groups[1].Value}-0000-0000-0000-504944564944}}";
         return Joysticks(live).Where(j => j.product.Contains(guid, StringComparison.OrdinalIgnoreCase)).Select(j => j.instance).DefaultIfEmpty(0).Min();
+    }
+
+    /// <summary>Lit le fichier des touches même s'il est ouvert par le jeu.</summary>
+    private static XDocument LoadShared(string path)
+    {
+        for (var i = 0; ; i++)
+        {
+            try
+            {
+                using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                return XDocument.Load(fs);
+            }
+            catch (IOException) when (i < 4) { Thread.Sleep(150); }
+        }
     }
 
     /* Écriture ------------------------------------------------------------------------------ */
@@ -236,7 +250,7 @@ public static class Binds
             if (File.Exists(path))
             {
                 Backup(path);
-                doc = XDocument.Load(path, LoadOptions.PreserveWhitespace);
+                doc = LoadShared(path);
             }
             else
             {
@@ -298,7 +312,9 @@ public static class Binds
     /// <summary>Copie sans reprendre la protection « lecture seule » de l'original.</summary>
     private static void CopyPlain(string from, string to)
     {
-        File.WriteAllBytes(to, File.ReadAllBytes(from));
+        using var src = new FileStream(from, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        using var dst = new FileStream(to, FileMode.Create, FileAccess.Write);
+        src.CopyTo(dst);
     }
 
     public static List<string> Backups()

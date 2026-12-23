@@ -1924,10 +1924,17 @@ public sealed class TrayApp : ApplicationContext
 
     private void BindJoyCaptured(string id, string label)
     {
-        var live = Binds.LiveFolder(LogWatcher.FindGameLog(_settings.GameLogPath));
+        // Toujours répondre à la page, même si la lecture du fichier du jeu échoue (sinon l'onglet attend sans rien dire)
         var colon = id.LastIndexOf(':');
         var button = colon > 0 && int.TryParse(id[(colon + 1)..], out var b) ? b : 0;
-        var instance = live == null || colon <= 0 ? 0 : Binds.InstanceFor(live, id[..colon]);
+        var instance = 0;
+        try
+        {
+            var live = Binds.LiveFolder(LogWatcher.FindGameLog(_settings.GameLogPath));
+            if (live != null && colon > 0) instance = Binds.InstanceFor(live, id[..colon]);
+        }
+        catch (Exception ex) { Diagnostic.Log("Binds : numéro du joystick introuvable · " + ex.Message); }
+        Diagnostic.Log($"Binds : {label} → js{instance} bouton {button}");
         PostBinds(new { op = "joy", ok = button > 0, button, instance, label, error = button > 0 ? null : "bouton non reconnu" });
     }
 
