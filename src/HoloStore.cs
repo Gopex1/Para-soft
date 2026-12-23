@@ -51,7 +51,10 @@ public static class HoloStore
         {
             var i = n.LastIndexOf('_');
             if (i <= 0) return null;
-            return gm.Ship(n[..i], n[(i + 1)..]);
+            var view = n[(i + 1)..];
+            if (view is not ("top" or "34") && !System.Text.RegularExpressions.Regex.IsMatch(view, @"^r\d{3}$")) return null;
+            // Le site (page Corpo en direct ouverte dans le programme) demande par le nom de classe du jeu (« AEGS_Gladius »)
+            return gm.Ship(n[..i], view) ?? (gm.ShipId(Uri.UnescapeDataString(n[..i]), null) is string id ? gm.Ship(id, view) : null);
         }
         catch (Exception ex) { Diagnostic.Log("Hologramme " + name + " : " + ex.Message); return null; }
     }
