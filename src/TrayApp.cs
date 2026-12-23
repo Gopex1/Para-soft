@@ -15,6 +15,7 @@ public sealed class TrayApp : ApplicationContext
     private readonly HotkeyWindow _hotkeys = new();
     private readonly JoystickInput _joy = new();
     private string? _joyCapture;   // action en attente d'un bouton (Réglages)
+    private bool _bindJoyCapture;  // page Binds : en attente d'un bouton de joystick
 
     private static readonly (string Name, int Id)[] Actions =
     {
@@ -118,6 +119,12 @@ public sealed class TrayApp : ApplicationContext
         _hotkeys.Pressed += id => OnAction(id, "Touche");
         _joy.ButtonDown += (id, label) =>
         {
+            if (_bindJoyCapture)
+            {
+                _bindJoyCapture = false;
+                BindJoyCaptured(id, label);
+                return;
+            }
             if (_joyCapture is string which)
             {
                 _joyCapture = null;
@@ -190,7 +197,7 @@ public sealed class TrayApp : ApplicationContext
         if (afterUpdate)
             _tray.ShowBalloonTip(6000, "Parallax Signature mis à jour", $"Version {Updater.Current} installée.", ToolTipIcon.Info);
 
-        _elevationTimer.Tick += (_, _) => CheckElevation();
+        _elevationTimer.Tick += (_, _) => { CheckElevation(); FlushBinds(); };
         _elevationTimer.Start();
         Diagnostic.Log($"Droits : programme {(Elevation.SelfIsAdmin ? "administrateur" : "normal")}");
 
@@ -437,6 +444,9 @@ public sealed class TrayApp : ApplicationContext
                 break;
             case "installUpdate":
                 _ = InstallUpdateAsync();
+                break;
+            case "binds":
+                HandleBinds(m);
                 break;
             case "extractFonts":
                 if (AuthService.Profile?.Grade != "direction") break;
@@ -1845,6 +1855,93 @@ public sealed class TrayApp : ApplicationContext
     }
 
     /// <summary>Toutes les 10 s : le jeu tourne-t-il en administrateur alors que le programme non ?</summary>
+    /* Binds du jeu (onglet « Binds » de Mon profil, page du site affichée dans le programme) ---------- */
+
+    private void PostBinds(object payload)
+    {
+        try { _window.BeginInvoke(new Action(() => _window.Post("binds", payload))); } catch { }
+    }
+
+    private object BindsData(string live, string? message = null, string? kind = null) => new
+    {
+        op = "data",
+        ok = true,
+        message,
+        kind,
+        gameRunning = Binds.GameRunning(),
+        maps = Binds.Catalog(live),
+        user = Binds.UserBinds(live),
+        pending = Binds.Pending(),
+        backups = Binds.Backups(),
+        joysticks = Binds.Joysticks(live).Select(j => new { j.instance, j.product })
+    };
+
+    private void HandleBinds(JsonElement m)
+    {
+        var op = m.TryGetProperty("op", out var o) ? o.GetString() : null;
+        if (op == "joyCapture")
+        {
+            _bindJoyCapture = _joy.Available;
+            if (!_joy.Available) PostBinds(new { op = "joy", ok = false, error = "Windows ne donne pas accès aux joysticks sur ce PC." });
+            return;
+        }
+        if (op == "joyCancel") { _bindJoyCapture = false; return; }
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                var live = Binds.LiveFolder(LogWatcher.FindGameLog(_settings.GameLogPath))
+                           ?? throw new InvalidOperationException("dossier de Star Citizen introuvable (lancez le jeu une fois avec Parallax Signature ouvert)");
+                string Str(string k) => m.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : "";
+                switch (op)
+                {
+                    case "get":
+                        PostBinds(BindsData(live));
+                        break;
+                    case "set":
+                        var msg = Binds.Submit(live, new Binds.Change(Str("map"), Str("action"), Str("dev"), Str("input")));
+                        Diagnostic.Log($"Binds : {Str("map")}/{Str("action")} {Str("dev")} → « {Str("input")} »");
+                        PostBinds(BindsData(live, msg, "success"));
+                        break;
+                    case "cancelPending":
+                        Binds.ClearPending();
+                        PostBinds(BindsData(live, "Changements en attente annulés.", "success"));
+                        break;
+                    case "restore":
+                        PostBinds(BindsData(live, Binds.Restore(live, Str("name")), "success"));
+                        break;
+                }
+            }
+            catch (Exception ex)
+            {
+                Diagnostic.Log("Binds : " + ex.Message);
+                PostBinds(new { op = "error", ok = false, error = ex.Message });
+            }
+        });
+    }
+
+    private void BindJoyCaptured(string id, string label)
+    {
+        var live = Binds.LiveFolder(LogWatcher.FindGameLog(_settings.GameLogPath));
+        var colon = id.LastIndexOf(':');
+        var button = colon > 0 && int.TryParse(id[(colon + 1)..], out var b) ? b : 0;
+        var instance = live == null || colon <= 0 ? 0 : Binds.InstanceFor(live, id[..colon]);
+        PostBinds(new { op = "joy", ok = button > 0, button, instance, label, error = button > 0 ? null : "bouton non reconnu" });
+    }
+
+    private void FlushBinds()
+    {
+        if (Binds.Pending().Count == 0) return;
+        var live = Binds.LiveFolder(LogWatcher.FindGameLog(_settings.GameLogPath));
+        if (live == null) return;
+        try
+        {
+            var n = Binds.FlushPending(live);
+            if (n > 0) { Toast($"Star Citizen fermé : {n} changement{(n > 1 ? "s" : "")} de touches appliqué{(n > 1 ? "s" : "")}.", "success"); PostBinds(BindsData(live)); }
+        }
+        catch (Exception ex) { Diagnostic.Log("Binds en attente : " + ex.Message); }
+    }
+
     private void CheckElevation()
     {
         bool? game;

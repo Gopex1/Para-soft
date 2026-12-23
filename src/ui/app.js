@@ -189,6 +189,10 @@
             siteLogged = false;
             if (!siteWaiting) { siteWaiting = true; send('siteTicket', { next: sitePath }); }
             siteCover('Connexion au site…');
+        } else if (d.type === 'binds') {
+            // Onglet « Binds » de Mon profil : le site demande, le programme lit/écrit les touches du jeu
+            const str = (v) => (typeof v === 'string' ? v.slice(0, 120) : '');
+            send('binds', { op: str(d.op), map: str(d.map), action: str(d.action), dev: str(d.dev), input: str(d.input), name: str(d.name) });
         } else if (d.type === 'error') {
             siteLogged = false;
             siteCover('Connexion au site impossible pour le moment.', true);
@@ -1268,6 +1272,9 @@
         else if (msg.type === 'corpo') { corpo = p; renderCorpo(); }
         else if (msg.type === 'injuries') { if (state) state.injuries = p; renderTelemetry(lastTel); window.ParallaxHud?.injuries(p); }
         else if (msg.type === 'navigate') go(p.page);
+        else if (msg.type === 'binds') {
+            try { $('[data-role="site-frame"]').contentWindow.postMessage({ source: 'parallax-app', type: 'binds', ...p }, SITE); } catch { /* site pas ouvert */ }
+        }
         else if (msg.type === 'joyCaptured') {
             if (joyWaiting !== p.which) return;
             joyWaiting = null;
