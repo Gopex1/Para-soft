@@ -122,6 +122,7 @@ public sealed class TrayApp : ApplicationContext
             if (_bindJoyCapture)
             {
                 _bindJoyCapture = false;
+                Diagnostic.Log($"Binds : bouton reçu de Windows → {label} ({id})");
                 BindJoyCaptured(id, label);
                 return;
             }
@@ -1882,6 +1883,7 @@ public sealed class TrayApp : ApplicationContext
         if (op == "joyCapture")
         {
             _bindJoyCapture = _joy.Available;
+            Diagnostic.Log($"Binds : attente d'un bouton de joystick (lecture des manettes {(_joy.Available ? "active" : "indisponible")})");
             if (!_joy.Available) PostBinds(new { op = "joy", ok = false, error = "Windows ne donne pas accès aux joysticks sur ce PC." });
             return;
         }
