@@ -28,6 +28,8 @@ public sealed class JoystickInput : NativeWindow, IDisposable
     [DllImport("hid.dll")] private static extern uint HidP_MaxUsageListLength(int reportType, ushort usagePage, IntPtr preparsed);
     [DllImport("hid.dll")] private static extern int HidP_GetCaps(IntPtr preparsed, byte[] caps);
     [DllImport("hid.dll")] private static extern int HidP_GetButtonCaps(int reportType, byte[] caps, ref ushort length, IntPtr preparsed);
+    [DllImport("hid.dll")] private static extern int HidP_GetValueCaps(int reportType, byte[] caps, ref ushort length, IntPtr preparsed);
+    [DllImport("hid.dll")] private static extern int HidP_GetUsageValue(int reportType, ushort usagePage, ushort link, ushort usage, out uint value, IntPtr preparsed, IntPtr report, uint reportLength);
     [DllImport("hid.dll", CharSet = CharSet.Unicode)] private static extern bool HidD_GetProductString(SafeFileHandle device, byte[] buffer, uint length);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern SafeFileHandle CreateFile(string name, uint access, uint share, IntPtr security, uint creation, uint flags, IntPtr template);
@@ -40,7 +42,13 @@ public sealed class JoystickInput : NativeWindow, IDisposable
         public string Id = "";            // VID_xxxx&PID_yyyy
         public string Name = "Manette";
         public readonly Dictionary<byte, HashSet<ushort>> Pressed = new();
+        // Chapeaux (« hat switch » : flèches à 4 ou 8 directions) : collection, valeurs min et max, direction actuelle
+        public readonly List<(ushort link, int min, int max)> Hats = new();
+        public int[] HatDir = Array.Empty<int>();
     }
+
+    private static readonly string[] HatNames = { "up", "right", "down", "left" };
+    private static readonly string[] HatFr = { "↑", "→", "↓", "←" };
 
     private readonly Dictionary<IntPtr, Device?> _devices = new();
     private static readonly int HeaderSize = Marshal.SizeOf<IntPtr>() * 2 + 8;   // RAWINPUTHEADER
@@ -94,6 +102,7 @@ public sealed class JoystickInput : NativeWindow, IDisposable
             for (var i = 0; i < count; i++)
             {
                 var report = reports + (int)(i * sizeHid);
+                ReadHats(dev, report, sizeHid);
                 uint len = (uint)usages.Length;
                 if (HidP_GetUsages(0, ButtonPage, 0, usages, ref len, dev.Preparsed, report, sizeHid) != HIDP_STATUS_SUCCESS) continue;
                 var key = dev.ReportIds ? Marshal.ReadByte(report) : (byte)0;
@@ -108,6 +117,54 @@ public sealed class JoystickInput : NativeWindow, IDisposable
             }
         }
         finally { Marshal.FreeHGlobal(buffer); }
+    }
+
+    /// <summary>Chapeaux : une direction franche (haut, droite, bas, gauche) qui vient d'apparaître compte comme un appui.
+    /// Identifiant « VID_…&PID_…:hat1_up », comme les noms de Star Citizen.</summary>
+    private void ReadHats(Device dev, IntPtr report, uint length)
+    {
+        for (var h = 0; h < dev.Hats.Count; h++)
+        {
+            var (link, min, max) = dev.Hats[h];
+            if (HidP_GetUsageValue(0, 0x01, link, 0x39, out var raw, dev.Preparsed, report, length) != HIDP_STATUS_SUCCESS) continue;
+            var v = (int)raw - min;
+            var positions = max - min + 1;               // 4 (sans diagonales) ou 8
+            var dir = -1;                                // -1 : centré ou diagonale
+            if (v >= 0 && v < positions)
+            {
+                if (positions >= 8) { if (v % 2 == 0) dir = v / 2; }
+                else if (positions == 4) dir = v;
+            }
+            if (dir == dev.HatDir[h]) continue;
+            dev.HatDir[h] = dir;
+            if (dir < 0) continue;
+            Presses++;
+            ButtonDown?.Invoke($"{dev.Id}:hat{h + 1}_{HatNames[dir]}", $"{dev.Name} · chapeau {h + 1} {HatFr[dir]}");
+        }
+    }
+
+    private static void FindHats(Device dev)
+    {
+        var caps = new byte[64];
+        if (HidP_GetCaps(dev.Preparsed, caps) != HIDP_STATUS_SUCCESS) return;
+        var n = BitConverter.ToUInt16(caps, 48);   // NumberInputValueCaps
+        if (n == 0) return;
+        var buf = new byte[n * 72];                // sizeof(HIDP_VALUE_CAPS)
+        if (HidP_GetValueCaps(0, buf, ref n, dev.Preparsed) != HIDP_STATUS_SUCCESS) return;
+        for (var i = 0; i < n; i++)
+        {
+            var o = i * 72;
+            var page = BitConverter.ToUInt16(buf, o);
+            var isRange = buf[o + 12] != 0;
+            var usage = BitConverter.ToUInt16(buf, o + 56);    // NotRange.Usage ou Range.UsageMin
+            var usageMax = BitConverter.ToUInt16(buf, o + 58);
+            if (page != 0x01 || !(usage == 0x39 || (isRange && usage <= 0x39 && usageMax >= 0x39))) continue;
+            var link = BitConverter.ToUInt16(buf, o + 6);
+            int min = BitConverter.ToInt32(buf, o + 40), max = BitConverter.ToInt32(buf, o + 44);
+            if (max <= min || max - min > 15) continue;
+            dev.Hats.Add((link, min, max));
+        }
+        dev.HatDir = Enumerable.Repeat(-1, dev.Hats.Count).ToArray();
     }
 
     private Device? DeviceFor(IntPtr hDevice)
@@ -131,6 +188,7 @@ public sealed class JoystickInput : NativeWindow, IDisposable
             if (dev != null)
             {
                 dev.ReportIds = UsesReportIds(dev.Preparsed);
+                try { FindHats(dev); } catch { /* pas de chapeau lisible */ }
                 var path = DeviceName(hDevice);
                 var vid = System.Text.RegularExpressions.Regex.Match(path, @"VID_([0-9A-F]{4}).*?PID_([0-9A-F]{4})", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
                 dev.Id = vid.Success ? $"VID_{vid.Groups[1].Value.ToUpperInvariant()}&PID_{vid.Groups[2].Value.ToUpperInvariant()}" : path;
@@ -140,7 +198,7 @@ public sealed class JoystickInput : NativeWindow, IDisposable
         catch (Exception ex) { Diagnostic.Log("Manette : lecture impossible · " + ex.Message); dev = null; }
         // Une ligne par périphérique, à sa première action : on voit dans le journal ce que Windows transmet
         Diagnostic.Log(dev == null ? "Manette : périphérique sans boutons lisibles (ignoré)"
-            : $"Manette vue : {dev.Name} ({dev.Id}) · {dev.MaxUsages} boutons · {(dev.ReportIds ? "avec" : "sans")} numéros de rapport");
+            : $"Manette vue : {dev.Name} ({dev.Id}) · {dev.MaxUsages} boutons · {dev.Hats.Count} chapeau(x) · {(dev.ReportIds ? "avec" : "sans")} numéros de rapport");
         _devices[hDevice] = dev;
         return dev;
     }

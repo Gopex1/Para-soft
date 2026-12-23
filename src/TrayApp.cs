@@ -1933,7 +1933,10 @@ public sealed class TrayApp : ApplicationContext
     {
         // Toujours répondre à la page, même si la lecture du fichier du jeu échoue (sinon l'onglet attend sans rien dire)
         var colon = id.LastIndexOf(':');
-        var button = colon > 0 && int.TryParse(id[(colon + 1)..], out var b) ? b : 0;
+        var part = colon > 0 ? id[(colon + 1)..] : "";
+        var button = int.TryParse(part, out var b) ? b : 0;
+        var hat = System.Text.RegularExpressions.Regex.IsMatch(part, @"^hat\d_(up|down|left|right)$") ? part : null;
+        var input = hat ?? (button > 0 ? $"button{button}" : null);
         var instance = 0;
         try
         {
@@ -1941,8 +1944,8 @@ public sealed class TrayApp : ApplicationContext
             if (live != null && colon > 0) instance = Binds.InstanceFor(live, id[..colon]);
         }
         catch (Exception ex) { Diagnostic.Log("Binds : numéro du joystick introuvable · " + ex.Message); }
-        Diagnostic.Log($"Binds : {label} → js{instance} bouton {button}");
-        PostBinds(new { op = "joy", ok = button > 0, button, instance, label, error = button > 0 ? null : "bouton non reconnu" });
+        Diagnostic.Log($"Binds : {label} → js{instance}_{input}");
+        PostBinds(new { op = "joy", ok = input != null, button, input, instance, label, error = input != null ? null : "bouton non reconnu" });
     }
 
     private void FlushBinds()
