@@ -130,7 +130,10 @@ public sealed class JoystickInput : NativeWindow, IDisposable
                 dev.Name = ProductName(path) ?? "Manette";
             }
         }
-        catch { dev = null; }
+        catch (Exception ex) { Diagnostic.Log("Manette : lecture impossible · " + ex.Message); dev = null; }
+        // Une ligne par périphérique, à sa première action : on voit dans le journal ce que Windows transmet
+        Diagnostic.Log(dev == null ? "Manette : périphérique sans boutons lisibles (ignoré)"
+            : $"Manette vue : {dev.Name} ({dev.Id}) · {dev.MaxUsages} boutons · {(dev.ReportIds ? "avec" : "sans")} numéros de rapport");
         _devices[hDevice] = dev;
         return dev;
     }
