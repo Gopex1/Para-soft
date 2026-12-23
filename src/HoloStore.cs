@@ -76,14 +76,19 @@ public static class HoloStore
         foreach (var e in pk.Entries.Values.OrderBy(x => x.Path))
         {
             list.AppendLine($"{e.Size,12}  {e.Path}");
-            var isFont = ext.Take(5).Any(x => e.Path.EndsWith(x, StringComparison.OrdinalIgnoreCase));
+            var pl = e.Path.ToLowerInvariant();
+            var isFont = ext.Take(5).Any(x => pl.EndsWith(x))
+                || pl.EndsWith("fontconfig.xml") && !pl.Contains(@"\localization\")
+                || pl.StartsWith(@"data\ui\fonts\") || pl.StartsWith(@"engine\fonts\") && pl.EndsWith(".xml")
+                || pl.Contains(@"\english\hud_font") || pl.Contains(@"\french\hud_font");
             if (!isFont || e.Size > 30_000_000 || total + e.Size > 300_000_000) continue;
             try
             {
                 var b = pk.Read(e.Path);
-                if (b == null) continue;
+                if (b == null) { list.AppendLine("   ! illisible : " + pk.Why(e.Path)); continue; }
                 File.WriteAllBytes(Path.Combine(outDir, e.Path.Replace('\\', '_').Replace('/', '_')), b);
                 copied++; total += b.Length;
+                list.AppendLine("   copié");
             }
             catch (Exception ex) { list.AppendLine("   ! " + ex.Message); }
         }

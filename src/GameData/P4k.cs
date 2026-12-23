@@ -157,6 +157,15 @@ public sealed class P4k : IDisposable
     public bool Has(string path) => Entries.ContainsKey(path);
 
     /// <summary>Contenu d'un fichier de l'archive (décompressé en mémoire).</summary>
+    /// <summary>Explique pourquoi un fichier ne peut pas être lu (diagnostic).</summary>
+    public string Why(string path)
+    {
+        if (!Entries.TryGetValue(path, out var e)) return "absent de l'index";
+        var h = new byte[30];
+        lock (_lock) { _fs.Seek(e.Offset, SeekOrigin.Begin); _fs.ReadExactly(h); }
+        return $"méthode {e.Method}, en-tête {BitConverter.ToUInt32(h, 0):X8}, méthode locale {BitConverter.ToUInt16(h, 8)}, drapeaux {BitConverter.ToUInt16(h, 6):X4}";
+    }
+
     public byte[]? Read(string path)
     {
         if (!Entries.TryGetValue(path, out var e)) return null;
