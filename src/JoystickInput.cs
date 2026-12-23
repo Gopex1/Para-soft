@@ -63,9 +63,12 @@ public sealed class JoystickInput : NativeWindow, IDisposable
 
     public bool Available { get; }
 
+    /// <summary>Compteurs pour le diagnostic : messages reçus de Windows, rapports de manette, appuis détectés.</summary>
+    public int Messages, Reports, Presses;
+
     protected override void WndProc(ref Message m)
     {
-        if (m.Msg == WM_INPUT) { try { OnInput(m.LParam); } catch { /* un périphérique exotique ne doit rien casser */ } }
+        if (m.Msg == WM_INPUT) { Messages++; try { OnInput(m.LParam); } catch { /* un périphérique exotique ne doit rien casser */ } }
         else if (m.Msg == WM_INPUT_DEVICE_CHANGE) Forget(m.LParam);
         base.WndProc(ref m);
     }
@@ -80,6 +83,7 @@ public sealed class JoystickInput : NativeWindow, IDisposable
         {
             if (GetRawInputData(handle, RID_INPUT, buffer, ref size, (uint)HeaderSize) != size) return;
             if ((uint)Marshal.ReadInt32(buffer, 0) != RIM_TYPEHID) return;
+            Reports++;
             var hDevice = Marshal.ReadIntPtr(buffer, 8);
             var dev = DeviceFor(hDevice);
             if (dev == null) return;
@@ -97,7 +101,10 @@ public sealed class JoystickInput : NativeWindow, IDisposable
                 var before = dev.Pressed.TryGetValue(key, out var b) ? b : new HashSet<ushort>();
                 dev.Pressed[key] = now;
                 foreach (var button in now.Where(u => !before.Contains(u)).OrderBy(u => u))
+                {
+                    Presses++;
                     ButtonDown?.Invoke($"{dev.Id}:{button}", $"{dev.Name} · bouton {button}");
+                }
             }
         }
         finally { Marshal.FreeHGlobal(buffer); }

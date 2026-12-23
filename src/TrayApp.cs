@@ -16,6 +16,7 @@ public sealed class TrayApp : ApplicationContext
     private readonly JoystickInput _joy = new();
     private string? _joyCapture;   // action en attente d'un bouton (Réglages)
     private bool _bindJoyCapture;  // page Binds : en attente d'un bouton de joystick
+    private (int m, int r, int p) _bindJoyStart;
 
     private static readonly (string Name, int Id)[] Actions =
     {
@@ -1883,11 +1884,17 @@ public sealed class TrayApp : ApplicationContext
         if (op == "joyCapture")
         {
             _bindJoyCapture = _joy.Available;
+            _bindJoyStart = (_joy.Messages, _joy.Reports, _joy.Presses);
             Diagnostic.Log($"Binds : attente d'un bouton de joystick (lecture des manettes {(_joy.Available ? "active" : "indisponible")})");
             if (!_joy.Available) PostBinds(new { op = "joy", ok = false, error = "Windows ne donne pas accès aux joysticks sur ce PC." });
             return;
         }
-        if (op == "joyCancel") { _bindJoyCapture = false; return; }
+        if (op is "joyCancel" or "joyStatus")
+        {
+            Diagnostic.Log($"Binds : pendant l'attente, {_joy.Messages - _bindJoyStart.m} messages de Windows, {_joy.Reports - _bindJoyStart.r} rapports de manette, {_joy.Presses - _bindJoyStart.p} appuis détectés{(_bindJoyCapture ? "" : " (attente déjà terminée)")}");
+            if (op == "joyCancel") _bindJoyCapture = false;
+            return;
+        }
         _ = Task.Run(() =>
         {
             try
