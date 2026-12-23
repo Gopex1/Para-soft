@@ -438,6 +438,18 @@ public sealed class TrayApp : ApplicationContext
             case "installUpdate":
                 _ = InstallUpdateAsync();
                 break;
+            case "extractFonts":
+                if (AuthService.Profile?.Grade != "direction") break;
+                Toast("Recherche des polices dans les fichiers du jeu…", "info");
+                _ = Task.Run(() =>
+                {
+                    string r;
+                    try { r = HoloStore.ExtractFonts(LogWatcher.FindGameLog(_settings.GameLogPath)); }
+                    catch (Exception ex) { r = "Échec : " + ex.Message; }
+                    Diagnostic.Log("Polices : " + r);
+                    try { _window.BeginInvoke(new Action(() => Toast(r, r.StartsWith("Échec") ? "error" : "success"))); } catch { }
+                });
+                break;
             case "desktopShortcut":
                 Toast(Shortcuts.Create(Shortcuts.DesktopPath) ? "Raccourci créé sur le bureau." : "Impossible de créer le raccourci.",
                     File.Exists(Shortcuts.DesktopPath) ? "success" : "error");

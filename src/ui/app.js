@@ -217,6 +217,7 @@
         if (a.name) {
             $('[data-role="account-name"]').textContent = a.name;
             $('[data-role="account-grade"]').textContent = GRADES[a.grade] || 'Accès non validé';
+            document.querySelectorAll('[data-role="dir-only"]').forEach((el) => { el.hidden = a.grade !== 'direction'; });
             $('[data-role="account-avatar"]').innerHTML = a.avatar
                 ? `<img src="${esc(a.avatar)}" alt="">`
                 : esc(a.name.charAt(0).toUpperCase());
@@ -751,6 +752,7 @@
         'share-off': () => send('setShareStats', { on: false }),
         'install-update': () => send('installUpdate'),
         'desktop-shortcut': () => send('desktopShortcut'),
+        'extract-fonts': () => send('extractFonts'),
         quit: () => send('quit'),
         login: () => send('login'),
         logout: () => send('logout'),

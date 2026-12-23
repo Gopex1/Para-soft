@@ -55,4 +55,39 @@ public static class HoloStore
         }
         catch (Exception ex) { Diagnostic.Log("Hologramme " + name + " : " + ex.Message); return null; }
     }
+
+    /// <summary>
+    /// Outil de la direction : cherche les polices dans les fichiers du jeu de ce PC et les copie dans le dossier
+    /// du programme (…\ParallaxSignature\polices-jeu). Rien n'est envoyé ailleurs.
+    /// </summary>
+    public static string ExtractFonts(string? gameLogPath)
+    {
+        var dir = string.IsNullOrEmpty(gameLogPath) ? null : Path.GetDirectoryName(gameLogPath);
+        var p4kPath = dir == null ? null : Path.Combine(dir, "Data.p4k");
+        if (p4kPath == null || !File.Exists(p4kPath)) return "Fichiers du jeu introuvables.";
+        string[] ext = { ".ttf", ".otf", ".ttc", ".woff", ".woff2", ".fnt", ".gfx", ".swf" };
+        bool Font(string p) => p.Contains("font", StringComparison.OrdinalIgnoreCase)
+            || ext.Any(e => p.EndsWith(e, StringComparison.OrdinalIgnoreCase) && e is ".ttf" or ".otf" or ".ttc" or ".woff" or ".woff2");
+        using var pk = new P4k(p4kPath, Font);
+        var outDir = Path.Combine(Settings.Folder, "polices-jeu");
+        Directory.CreateDirectory(outDir);
+        var list = new System.Text.StringBuilder();
+        int copied = 0; long total = 0;
+        foreach (var e in pk.Entries.Values.OrderBy(x => x.Path))
+        {
+            list.AppendLine($"{e.Size,12}  {e.Path}");
+            var isFont = ext.Take(5).Any(x => e.Path.EndsWith(x, StringComparison.OrdinalIgnoreCase));
+            if (!isFont || e.Size > 30_000_000 || total + e.Size > 300_000_000) continue;
+            try
+            {
+                var b = pk.Read(e.Path);
+                if (b == null) continue;
+                File.WriteAllBytes(Path.Combine(outDir, e.Path.Replace('\\', '_').Replace('/', '_')), b);
+                copied++; total += b.Length;
+            }
+            catch (Exception ex) { list.AppendLine("   ! " + ex.Message); }
+        }
+        File.WriteAllText(Path.Combine(outDir, "liste.txt"), list.ToString());
+        return $"{pk.Entries.Count} fichiers trouvés, {copied} polices copiées dans {outDir}";
+    }
 }

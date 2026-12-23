@@ -24,6 +24,17 @@ public sealed class P4k : IDisposable
         @"data\localization\english\global.ini", @"data\localization\french_(france)\global.ini"
     };
 
+    private readonly Func<string, bool>? _filter;
+
+    /// <summary>Index d'un autre choix de fichiers (sans cache), par ex. pour les polices.</summary>
+    public P4k(string path, Func<string, bool> filter)
+    {
+        FilePath = path;
+        _filter = filter;
+        _fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 16, FileOptions.RandomAccess);
+        ReadCentralDirectory();
+    }
+
     public P4k(string path, string? cacheFile = null)
     {
         FilePath = path;
@@ -84,7 +95,7 @@ public sealed class P4k : IDisposable
                 var total = 46 + nl + el + cl;
                 if (p + total > have) break;
                 var path = Encoding.UTF8.GetString(buf, p + 46, nl);
-                if (Wanted(path))
+                if (_filter?.Invoke(path) ?? Wanted(path))
                 {
                     // Champ ZIP64 (0x0001) : tailles et position réelles
                     int q = p + 46 + nl, end = q + el;
