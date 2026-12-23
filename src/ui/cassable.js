@@ -22,7 +22,8 @@
     const SHIPS = [
         { id: 'prospector', name: 'MISC Prospector', heads: [{ size: 1, head: 'Mining_Laser_GRIN_Arbor_S1' }] },
         { id: 'mole', name: 'Argo MOLE', heads: [1, 2, 3].map(() => ({ size: 2, head: 'Mining_Laser_GRIN_Arbor_S2' })) },
-        { id: 'golem', name: 'Drake Golem', heads: [{ size: 1, head: 'Mining_Laser_DRAK_Golem_S1', locked: true }] }
+        { id: 'golem', name: 'Drake Golem', heads: [{ size: 1, head: 'Mining_Laser_DRAK_Golem_S1', locked: true }] },
+        { id: 'hyun', name: 'Gatac Hyūn', heads: [{ size: 1, head: 'Mining_Laser_GRIN_Arbor_S1' }] }
     ];
 
     /** Nom lisible d'un équipement du wiki. */
