@@ -30,7 +30,9 @@
     let statsPeriod = 'week';
 
     /* ---------------- navigation ---------------- */
+    let curPage = null;
     function go(page) {
+        curPage = page;
         $$('.side-link[data-page]').forEach((b) => b.classList.toggle('is-active', b.dataset.page === page));
         if (page !== 'site') $$('.side-link[data-site]').forEach((b) => b.classList.remove('is-active'));
         document.querySelector('.main').classList.toggle('is-site', page === 'site');
@@ -1198,9 +1200,10 @@
     }
     $$('[data-role="live-toggle"]').forEach((i) => i.addEventListener('change', (e) => send('setShareLive', { on: e.target.checked })));
     $$('[data-role="balance-toggle"]').forEach((i) => i.addEventListener('change', (e) => send('setShareBalance', { on: e.target.checked })));
+    // Liste de la corpo relue seulement quand la page Corpo est affichée
     setInterval(() => {
-        if (!document.hidden && state?.auth?.state === 'ok') send('corpoLoad');
-    }, 10000);
+        if (curPage === 'corpo' && !document.hidden && state?.auth?.state === 'ok') send('corpoLoad');
+    }, 15000);
 
     /* ---------------- mises à jour ---------------- */
     function renderUpdate(u) {

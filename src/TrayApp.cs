@@ -1668,6 +1668,8 @@ public sealed class TrayApp : ApplicationContext
     private async Task LoadCorpoAsync()
     {
         if (!AuthService.SignedIn) return;
+        // Fenêtre réduite ou cachée dans la barre des tâches : rien à afficher, pas de lecture
+        if (!_window.Visible || _window.WindowState == FormWindowState.Minimized) return;
         try
         {
             using var doc = await SiteApi.GetAsync("member_presence?select=*,profiles(pseudo,avatar_url,grade,absent_from,absent_to,absent_note)&order=updated_at.desc&limit=200");
@@ -2253,7 +2255,7 @@ public sealed class TrayApp : ApplicationContext
         // Carte « Corpo en direct » choisie pour l'affichage en jeu : membres relus toutes les 10 s
         if (SelectedCards().Contains("corpo") && AuthService.SignedIn && DateTime.UtcNow >= _corpoOverlayNext)
         {
-            _corpoOverlayNext = DateTime.UtcNow.AddSeconds(10);
+            _corpoOverlayNext = DateTime.UtcNow.AddSeconds(20);
             _ = LoadCorpoOverlayAsync();
         }
         SyncCorpoPanel();

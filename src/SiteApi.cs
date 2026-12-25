@@ -7,7 +7,8 @@ namespace ParallaxSignature;
 /// <summary>Appels au site (base Supabase) avec la session du membre connecté.</summary>
 public static class SiteApi
 {
-    private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(20) };
+    // Réponses compressées (gzip/brotli) : 5 à 10 fois moins de données reçues du site
+    private static readonly HttpClient Http = new(new HttpClientHandler { AutomaticDecompression = System.Net.DecompressionMethods.All }) { Timeout = TimeSpan.FromSeconds(20) };
 
     private static async Task<HttpRequestMessage> RequestAsync(HttpMethod method, string path)
     {
