@@ -527,7 +527,7 @@ ${part('rightLeg', 'M48 102 L33 102 L34 150 L37 190 C37 194 45 194 45 190 L47 15
             groups.get(k).push(r);
         });
         const order = [...groups.entries()].sort((a, b) => (b[0].startsWith('Près') ? 1 : 0) - (a[0].startsWith('Près') ? 1 : 0)
-            || Math.min(...a[1].map(rank)) - Math.min(...b[1].map(rank)) || b[1].length - a[1].length);
+            || Math.min(...a[1].map(rank)) - Math.min(...b[1].map(rank)) || b[1].length - a[1].length || a[0].localeCompare(b[0], 'fr')); // ordre fixe : les cartes ne changent plus de place à chaque mise à jour
         const head = `<div class="lb-kpis">${kpi(live.length, 'en jeu')}${kpi(live.filter((r) => r.ship).length, 'en vaisseau')}${kpi(live.filter((r) => !r.ship).length, 'à pied')}${kpi(live.filter((r) => r.ship && r.qt_state === 'saut').length, 'en saut')}${kpi(fireN, 'sous le feu', fireN ? 'red' : '')}${kpi(live.filter((r) => hurt(r) && !dead(r)).length, 'blessés', live.some((r) => hurt(r) && !dead(r)) ? 'orange' : '')}${kpi(live.filter(dead).length, 'morts', live.some(dead) ? 'red' : '')}</div>`;
         const body = order.map(([k, list]) => `<section class="lb-group"><h3>${esc(k)} <span>${list.length}</span></h3><div class="lb-grid ${compact ? 'mini' : ''}">${list.sort(sortFn).map((r) => boardCard(r, chosen, compact)).join('')}</div></section>`).join('');
         return `<div class="lb-wrap">${head}${body || '<p class="hint">Aucun autre membre en jeu pour le moment.</p>'}</div>`;
