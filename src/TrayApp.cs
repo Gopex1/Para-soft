@@ -723,6 +723,7 @@ public sealed class TrayApp : ApplicationContext
                     if (m.TryGetProperty("cardBg", out var obg) && obg.TryGetInt32(out var bgv)) _settings.TelemetryCardBg = Math.Clamp(bgv, 0, 100);
                     if (m.TryGetProperty("corpoMode", out var ocm) && ocm.GetString() is string cm && cm is "vignettes" or "raid") _settings.CorpoOverlayMode = cm;
                     if (m.TryGetProperty("corpoCols", out var occ) && occ.TryGetInt32(out var ccols)) _settings.CorpoRaidColumns = Math.Clamp(ccols, 1, 3);
+                    if (m.TryGetProperty("corpoScale", out var ocs) && ocs.TryGetInt32(out var cscale)) { _settings.CorpoTileScale = Math.Clamp(cscale, 60, 250); _telPanel.CorpoScale = _settings.CorpoTileScale; }
                     _settings.Save();
                     PushState();
                     break;
@@ -1789,6 +1790,7 @@ public sealed class TrayApp : ApplicationContext
         _telPanel.CorpoMates = _corpoMates;
         _telPanel.CorpoRaid = _settings.CorpoOverlayMode == "raid";
         _telPanel.CorpoRaidColumns = _settings.CorpoRaidColumns;
+        _telPanel.CorpoScale = _settings.CorpoTileScale;
     }
 
     private List<CorpoMate> _corpoMates = new();
@@ -2664,6 +2666,7 @@ public sealed class TrayApp : ApplicationContext
                 cardBg = _settings.TelemetryCardBg,
                 corpoMode = _settings.CorpoOverlayMode,
                 corpoCols = _settings.CorpoRaidColumns,
+                corpoScale = _settings.CorpoTileScale,
                 placed = _settings.TelemetryPositions.Count,
                 editing = _telPanel.Editing
             },

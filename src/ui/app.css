@@ -1077,3 +1077,6 @@ select.input option { background: #0a0b0d; }
 .al-vol b { text-align: right; font-variant-numeric: tabular-nums; }
 .al-vol { grid-template-columns: minmax(0, 1fr) 52px auto; }
 .al-vol > span { grid-column: 1 / -1; }
+.ov-corpo-scale { display: grid; gap: 6px; font-size: 12px; color: var(--color-text-secondary); max-width: 340px; }
+.ov-corpo-scale[hidden] { display: none; }
+.ov-corpo-scale input { width: 100%; accent-color: var(--color-primary); }

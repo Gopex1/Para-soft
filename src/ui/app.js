@@ -526,6 +526,11 @@
         $$('[data-corpo-mode]').forEach((b) => b.classList.toggle('is-on', b.dataset.corpoMode === cMode));
         $('[data-role="ov-corpo-cols"]').hidden = cMode !== 'raid';
         $$('[data-corpo-cols]').forEach((b) => b.classList.toggle('is-on', Number(b.dataset.corpoCols) === (ov.corpoCols || 2)));
+        $('[data-role="ov-corpo-scale-wrap"]').hidden = cMode === 'raid';
+        $('[data-role="ov-corpo-scale-note"]').hidden = cMode === 'raid';
+        const cs = $('[data-role="ov-corpo-scale"]');
+        if (document.activeElement !== cs) cs.value = ov.corpoScale ?? 130;
+        $('[data-role="ov-corpo-scale-v"]').textContent = `${cs.value} %`;
         // Aperçu : les cartes choisies, avec leurs vraies valeurs
         const byId = new Map(cards.map((c) => [c.id, c]));
         const shown = chosen.map((id) => byId.get(id)).filter((c) => c && c.text != null);
@@ -567,7 +572,7 @@
         const co = e.target.closest('[data-corner]');
         if (co) sendOverlay({ corner: co.dataset.corner });
     });
-    [['ov-scale', 'scale'], ['ov-opacity', 'opacity'], ['ov-bg', 'cardBg']].forEach(([role, key]) => {
+    [['ov-scale', 'scale'], ['ov-opacity', 'opacity'], ['ov-bg', 'cardBg'], ['ov-corpo-scale', 'corpoScale']].forEach(([role, key]) => {
         const el = $(`[data-role="${role}"]`);
         el.addEventListener('input', () => { $(`[data-role="${role}-v"]`).textContent = `${el.value} %`; });
         el.addEventListener('change', () => sendOverlay({ [key]: Number(el.value) }));

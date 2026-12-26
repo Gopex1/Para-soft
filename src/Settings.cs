@@ -111,6 +111,7 @@ public sealed class Settings
     public string TelemetryStyle { get; set; } = "mini-fond";   // mini-fond, mini-transparent, jauge-fond, jauge-transparent
     public string TelemetryCorner { get; set; } = "bas-gauche"; // bas-gauche, bas-droite, haut-gauche, haut-droite
     public int TelemetryScale { get; set; } = 100;
+    public int CorpoTileScale { get; set; } = 130;   // taille des vignettes « Corpo en direct » en jeu, indépendante des autres cartes
     /// <summary>Carte « Corpo en direct » en jeu : « vignettes » (une carte par joueur) ou « raid » (liste de cadres).</summary>
     public string CorpoOverlayMode { get; set; } = "vignettes";
     public int CorpoRaidColumns { get; set; } = 2;

@@ -288,8 +288,11 @@ public sealed class TelemetryPanelForm : Form
     private List<CorpoMate> MatesShown => CorpoMates.Count == 0 && Editing
         ? new List<CorpoMate> { new("exemple1", "Joueur 1", "À pied", "Lorville, Stanton", 1f, new()), new("exemple2", "Joueur 2", "Argo MOLE", "Pyro", .42f, null) { InShip = true, State = 'v', Hull = .7f, Shield = .4f }, new("exemple4", "Joueur 4", "À pied", "Levski, Nyx", .35f, new() { ["leftArm"] = 2, ["torso"] = 3 }), new("exemple3", "Joueur 3", "Drake Cutlass", "Nyx", .9f, null) }
         : CorpoMates;
-    private int TileW => (int)(112 * _scale);
-    private int TileH => (int)(150 * _scale);
+    /// <summary>Taille des vignettes « Corpo en direct » (en %), indépendante de la taille des autres cartes.</summary>
+    public int CorpoScale { get; set; } = 130;
+    private float MateS => Math.Clamp(CorpoScale, 60, 250) / 100f;
+    private int TileW => (int)(112 * MateS);
+    private int TileH => (int)(150 * MateS);
 
     private int FrameW => (int)(196 * _scale);
     private int FrameH => (int)(32 * _scale);
@@ -859,7 +862,7 @@ public sealed class TelemetryPanelForm : Form
 
     private void DrawMate(Graphics g, Rectangle t, CorpoMate m)
     {
-        var s = _scale;
+        var s = MateS;
         using var white = new SolidBrush(Color.FromArgb(242, 243, 245));
         using var muted = new SolidBrush(Color.FromArgb(195, 200, 207));
         using var dim = new SolidBrush(Color.FromArgb(127, 138, 150));
@@ -956,8 +959,8 @@ public sealed class TelemetryPanelForm : Form
         }
         void Bar(string name, float? v, Color c, string text, float yy)
         {
-            g.DrawString(name, barFont, dim, new RectangleF(x, yy - 1 * s, 30 * s, rowH), nowrap);
-            var bx = x + 30 * s; var bwid = w - 30 * s - 26 * s;
+            g.DrawString(name, barFont, dim, new RectangleF(x, yy - 1 * s, 34 * s, rowH), nowrap);
+            var bx = x + 34 * s; var bwid = Math.Max(4 * s, w - 34 * s - 32 * s);
             using (var track = new SolidBrush(Color.FromArgb(29, 34, 41))) g.FillRectangle(track, bx, yy + 2.5f * s, bwid, 3 * s);
             if (v is float vv && vv > 0.005f) using (var fill = new SolidBrush(c)) g.FillRectangle(fill, bx, yy + 2.5f * s, bwid * Math.Clamp(vv, 0, 1), 3 * s);
             using var vb = new SolidBrush(Color.FromArgb(232, 234, 237));
