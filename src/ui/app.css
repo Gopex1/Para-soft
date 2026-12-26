@@ -1075,3 +1075,5 @@ select.input option { background: #0a0b0d; }
 .al-vol span { display: grid; gap: 2px; } .al-vol small { color: var(--color-text-muted); font-size: 12px; }
 .al-vol input[type=range] { width: 100%; accent-color: var(--color-primary); }
 .al-vol b { text-align: right; font-variant-numeric: tabular-nums; }
+.al-vol { grid-template-columns: minmax(0, 1fr) 52px auto; }
+.al-vol > span { grid-column: 1 / -1; }
