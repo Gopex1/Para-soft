@@ -132,21 +132,26 @@ public static partial class Reader
         return bmp;
     }
 
+    /// <summary>Image Windows Forms → image du lecteur de texte de Windows, sans passer par un fichier PNG.</summary>
+    private static SoftwareBitmap ToSoftwareBitmap(Bitmap bmp)
+    {
+        int w = bmp.Width, h = bmp.Height;
+        var data = bmp.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+        try
+        {
+            var bytes = new byte[w * 4 * h];
+            for (var y = 0; y < h; y++) Marshal.Copy(data.Scan0 + y * data.Stride, bytes, y * w * 4, w * 4);
+            // Image opaque : on force l'alpha à 255 (même résultat que l'ancien passage par un PNG)
+            for (var i = 3; i < bytes.Length; i += 4) bytes[i] = 255;
+            var buffer = Windows.Security.Cryptography.CryptographicBuffer.CreateFromByteArray(bytes);
+            return SoftwareBitmap.CreateCopyFromBuffer(buffer, BitmapPixelFormat.Bgra8, w, h, BitmapAlphaMode.Premultiplied);
+        }
+        finally { bmp.UnlockBits(data); }
+    }
+
     private static async Task<string> RecognizeLinesAsync(OcrEngine engine, Bitmap bmp, bool rows = false)
     {
-        using var ms = new MemoryStream();
-        bmp.Save(ms, ImageFormat.Png);
-        using var ras = new InMemoryRandomAccessStream();
-        using (var writer = new DataWriter(ras.GetOutputStreamAt(0)))
-        {
-            writer.WriteBytes(ms.ToArray());
-            await writer.StoreAsync();
-            await writer.FlushAsync();
-            writer.DetachStream();
-        }
-        ras.Seek(0);
-        var decoder = await BitmapDecoder.CreateAsync(ras);
-        using var soft = await decoder.GetSoftwareBitmapAsync(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied);
+        using var soft = ToSoftwareBitmap(bmp);   // copie directe des pixels (plus d'encodage PNG à chaque lecture)
         // Un seul passage du lecteur de Windows à la fois (lecture de signature, valeur des cailloux…)
         await OcrGate.WaitAsync();
         OcrResult result;
@@ -499,19 +504,7 @@ public static partial class Reader
             g.Clear(Color.White);
             g.DrawImageUnscaled(bmp, margin, margin);
         }
-        using var ms = new MemoryStream();
-        padded.Save(ms, ImageFormat.Png);
-        using var ras = new InMemoryRandomAccessStream();
-        using (var writer = new DataWriter(ras.GetOutputStreamAt(0)))
-        {
-            writer.WriteBytes(ms.ToArray());
-            await writer.StoreAsync();
-            await writer.FlushAsync();
-            writer.DetachStream();
-        }
-        ras.Seek(0);
-        var decoder = await BitmapDecoder.CreateAsync(ras);
-        using var soft = await decoder.GetSoftwareBitmapAsync(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied);
+        using var soft = ToSoftwareBitmap(padded);   // copie directe des pixels (plus d'encodage PNG à chaque lecture)
         // Un seul passage du lecteur de Windows à la fois (lecture de signature, valeur des cailloux…)
         await OcrGate.WaitAsync();
         OcrResult result;
@@ -638,19 +631,7 @@ public static partial class Reader
 
     private static async Task<List<List<(string Text, Rectangle Rect)>>> RecognizeWordsAsync(OcrEngine engine, Bitmap bmp)
     {
-        using var ms = new MemoryStream();
-        bmp.Save(ms, ImageFormat.Png);
-        using var ras = new InMemoryRandomAccessStream();
-        using (var writer = new DataWriter(ras.GetOutputStreamAt(0)))
-        {
-            writer.WriteBytes(ms.ToArray());
-            await writer.StoreAsync();
-            await writer.FlushAsync();
-            writer.DetachStream();
-        }
-        ras.Seek(0);
-        var decoder = await BitmapDecoder.CreateAsync(ras);
-        using var soft = await decoder.GetSoftwareBitmapAsync(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied);
+        using var soft = ToSoftwareBitmap(bmp);   // copie directe des pixels (plus d'encodage PNG à chaque lecture)
         // Un seul passage du lecteur de Windows à la fois (lecture de signature, valeur des cailloux…)
         await OcrGate.WaitAsync();
         OcrResult result;
