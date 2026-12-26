@@ -518,8 +518,7 @@ public sealed class TrayApp : ApplicationContext
                 break;
             case "setRaidStats":
             {
-                var on = m.TryGetProperty("on", out var rso) && rso.ValueKind == JsonValueKind.True;
-                _ = SetRaidStatsAsync(on);
+                _ = SetRaidStatsAsync(m.TryGetProperty("on", out var rso) && rso.ValueKind == JsonValueKind.True);
                 break;
             }
             case "setAutoUpdate":
