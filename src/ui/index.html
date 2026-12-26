@@ -392,6 +392,23 @@
         <!-- ---------- Corpo en direct ---------- -->
         <section class="page" data-page="raid">
             <div data-role="raid-root"><p class="hint">Chargement…</p></div>
+            <article class="panel al-card rp-orders" data-role="rp-orders" hidden>
+                <h2 class="panel-title">Ordres et messages <span class="al-only">chef et officiers</span></h2>
+                <p class="hint">Envoyés aux participants de la sortie, par-dessus leur jeu.</p>
+                <div class="al-presets" data-role="rp-presets">
+                    <button type="button" class="on" data-rp-preset="regroupement"><i>⚑</i>Regroupement</button>
+                    <button type="button" data-rp-preset="objectif"><i>◎</i>Objectif</button>
+                    <button type="button" data-rp-preset="repli"><i>↩</i>Repli</button>
+                    <button type="button" data-rp-preset="rendezvous"><i>⌖</i>Rendez-vous</button>
+                </div>
+                <div class="al-two">
+                    <label class="al-field"><span>Lieu ou précision</span><input class="input" maxlength="100" data-role="rp-order-text" placeholder="Ex. Seraphim Station"></label>
+                    <label class="al-field"><span>Durée d’affichage</span><select class="input" data-role="rp-ttl"><option value="10">10 secondes</option><option value="20" selected>20 secondes</option><option value="30">30 secondes</option><option value="60">1 minute</option></select></label>
+                </div>
+                <button class="btn al-send" type="button" data-action="rp-send-order">Envoyer l’ordre</button>
+                <label class="al-field"><span>Message libre</span><textarea class="input" rows="2" maxlength="140" data-role="rp-msg" placeholder="Ex. Tout le monde au hangar 3 dans 5 minutes"></textarea></label>
+                <button class="btn al-send" type="button" data-action="rp-send-message">Envoyer le message</button>
+            </article>
         </section>
 
         <section class="page" data-page="alertes">

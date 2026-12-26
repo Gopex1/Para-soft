@@ -1920,7 +1920,8 @@ public sealed class TrayApp : ApplicationContext
     {
         if (!AuthService.SignedIn) { Toast("Connectez-vous avec Discord pour envoyer une alerte.", "error"); return; }
         var kind = alert.TryGetValue("kind", out var k) ? k as string : null;
-        if (kind is "ordre" or "message" && !IsOfficer()) { Toast("Les ordres et messages sont réservés aux officiers.", "error"); return; }
+        // Ordres et messages : officiers et plus, ou chef de sortie vers sa sortie (vérifié par le relais)
+        if (kind is "ordre" or "message" && !IsOfficer() && !alert.ContainsKey("raid_id")) { Toast("Les ordres et messages sont réservés aux officiers.", "error"); return; }
         if (!_relay.Connected) { AlertRefusedToast("relais_injoignable"); return; }
         // État tout frais pour le relais (vaisseau, lieu, coque) juste avant l'alerte
         _relayLast = null;

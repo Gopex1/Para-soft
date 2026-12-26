@@ -1049,3 +1049,5 @@ select.input option { background: #0a0b0d; }
 .rp-m { grid-template-columns: 9px minmax(0, 1fr) auto minmax(46px, auto); }
 .rp-m .hp { white-space: nowrap; }
 .rp-lead select.input { padding: 0 34px 0 12px; line-height: 36px; }
+
+.rp-orders { margin-top: 16px; max-width: 760px; }

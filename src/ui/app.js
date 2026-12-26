@@ -1383,6 +1383,7 @@
         const badge = $('[data-role="raid-badge"]');
         const running = raids.filter((r) => r.op && r.op.started_at && !r.op.ended_at);
         badge.hidden = !running.length; badge.textContent = running.length ? '●' : '';
+        if (!raidData.live || !raids.length) $('[data-role="rp-orders"]').hidden = true;
         if (!raidData.live) { root.innerHTML = '<div class="page-head"><div><p class="eyebrow">Corpo en direct</p><h1>Raid en cours</h1></div></div><p class="al-warn">Relais de la corpo injoignable : le raid en direct reprendra dès qu’il répond.</p>'; return; }
         if (!raids.length) { root.innerHTML = '<div class="page-head"><div><p class="eyebrow">Corpo en direct</p><h1>Raid en cours</h1><p class="lead">Aucune sortie en cours où vous êtes inscrit. La page s’active 30 minutes avant le début d’une sortie (présent ou peut-être).</p></div></div>'; return; }
         raids.forEach(trackArrivals);
@@ -1422,10 +1423,10 @@
         }).join('');
         const log = [...(op?.log || []), ...(raidLocal[raid.id] || [])].sort((a, b) => b.at.localeCompare(a.at)).slice(0, 25);
         const can = raid.can_control;
+        $('[data-role="rp-orders"]').hidden = !can;
         const lead = !can ? '' : !op?.started_at || op.ended_at
-            ? `<div class="rp-lead"><button class="btn btn-primary" type="button" data-op="start">${op?.ended_at ? 'Relancer l’opération' : 'Lancer l’opération'}</button><button class="btn btn-ghost" type="button" data-go-alerts>Envoyer un ordre</button></div>`
-            : `<div class="rp-lead"><button class="btn btn-ghost" type="button" data-go-alerts>Envoyer un ordre</button>
-                <button class="btn btn-ghost" type="button" data-op="${op.paused_at ? 'resume' : 'pause'}">${op.paused_at ? 'Relancer le chrono' : 'Mettre le chrono en pause'}</button>
+            ? `<div class="rp-lead"><button class="btn btn-primary" type="button" data-op="start">${op?.ended_at ? 'Relancer l’opération' : 'Lancer l’opération'}</button></div>`
+            : `<div class="rp-lead"><button class="btn btn-ghost" type="button" data-op="${op.paused_at ? 'resume' : 'pause'}">${op.paused_at ? 'Relancer le chrono' : 'Mettre le chrono en pause'}</button>
                 <select class="input" data-role="op-phase">${PHASES.map((p) => `<option${p === op.phase ? ' selected' : ''}>${p}</option>`).join('')}</select>
                 <button class="btn btn-ghost danger" type="button" data-op="end">Terminer l’opération</button></div>`;
         root.innerHTML = `
@@ -1449,7 +1450,29 @@
             send('raidOp', { raid: raidSel, action: b.dataset.op });
             return;
         }
-        if (e.target.closest('[data-go-alerts]')) { go('alertes'); const sel = $('[data-role="al-to"]'); if ([...sel.options].some((o) => o.value === raidSel)) sel.value = raidSel; }
+        if (e.target.closest('[data-go-alerts]')) $('[data-role="rp-orders"]').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+    // Ordres et messages de la page Raid : toujours vers les participants de la sortie affichée
+    $('[data-role="rp-presets"]').addEventListener('click', (e) => {
+        const b = e.target.closest('[data-rp-preset]');
+        if (b) $$('[data-rp-preset]').forEach((x) => x.classList.toggle('on', x === b));
+    });
+    const rpTarget = () => {
+        const raid = (raidData.raids || []).find((r) => r.id === raidSel);
+        return raid ? { raid: raid.title, raid_id: raid.id, to: (raid.members || []).map((m) => m.id) } : null;
+    };
+    $('[data-action="rp-send-order"]').addEventListener('click', () => {
+        const t = rpTarget();
+        if (!t) return;
+        send('sendAlert', { kind: 'ordre', preset: $('[data-rp-preset].on')?.dataset.rpPreset || 'regroupement', text: $('[data-role="rp-order-text"]').value.trim(), ttl: Number($('[data-role="rp-ttl"]').value), ...t });
+    });
+    $('[data-action="rp-send-message"]').addEventListener('click', () => {
+        const t = rpTarget();
+        const text = $('[data-role="rp-msg"]').value.trim();
+        if (!t) return;
+        if (!text) { toast('Écrivez un message.', 'error'); return; }
+        send('sendAlert', { kind: 'message', text, ttl: Number($('[data-role="rp-ttl"]').value), ...t });
+        $('[data-role="rp-msg"]').value = '';
     });
     $('[data-role="raid-root"]').addEventListener('change', (e) => {
         if (e.target.matches('[data-role="op-phase"]')) send('raidOp', { raid: raidSel, action: 'phase', phase: e.target.value });
