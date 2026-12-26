@@ -484,7 +484,6 @@ public sealed class TrayApp : ApplicationContext
                 if (_settings.ShareLive) _ = PresenceTickAsync(true);
                 else if (AuthService.SignedIn)
                 {
-                    _ = SiteApi.RpcAsync("presence_update", new { p = new { stop = true } }).ContinueWith(t => { if (t.IsCompletedSuccessfully) t.Result.Dispose(); });
                     _ = _relay.SendAsync(new { t = "p", p = new { stop = true } });
                     _relayLast = null;
                 }
@@ -1678,30 +1677,15 @@ public sealed class TrayApp : ApplicationContext
         // Valeurs arrondies : on n'envoie que si quelque chose a vraiment changé
         var key = JsonSerializer.Serialize(p.ToDictionary(kv => kv.Key, kv => kv.Value is float x ? (object)Math.Round(x, 2) : kv.Value));
         var now = DateTime.UtcNow;
-        if (_relay.Connected)
+        // Tout passe par le relais de la corpo : plus rien n'est envoyé au site (Supabase)
+        if (!_relay.Connected) return;
+        if (key != _relayLast ? now - _relayAt >= TimeSpan.FromSeconds(1) : now - _relayAt >= TimeSpan.FromSeconds(20))
         {
-            // Relais : dès que ça change (au plus une fois par seconde), sinon un signe de vie toutes les 20 s
-            if (key != _relayLast ? now - _relayAt >= TimeSpan.FromSeconds(1) : now - _relayAt >= TimeSpan.FromSeconds(20))
-            {
-                _relayLast = key;
-                _relayAt = now;
-                _ = _relay.SendAsync(new { t = "p", p });
-            }
-            // Base du site : seulement le dernier état connu (« vu il y a… »), toutes les 100 s
-            if (now - _presenceAt < TimeSpan.FromSeconds(100)) return;
+            _relayLast = key;
+            _relayAt = now;
+            _ = _relay.SendAsync(new { t = "p", p });
         }
-        else if (force ? now - _presenceAt < TimeSpan.FromSeconds(2)
-                       : now - _presenceAt < TimeSpan.FromSeconds(key != _presenceLast ? 10 : 60))
-            return; // sans relais : base du site dès que ça change (au plus toutes les 10 s, 2 s sous le feu), sinon toutes les 60 s
-        _presenceBusy = true;
-        try
-        {
-            using var _ = await SiteApi.RpcAsync("presence_update", new { p });
-            _presenceLast = key;
-            _presenceAt = DateTime.UtcNow;
-        }
-        catch (Exception ex) { Diagnostic.Log("Corpo en direct : " + ex.Message); _presenceAt = DateTime.UtcNow; }
-        finally { _presenceBusy = false; }
+        await Task.CompletedTask;
     }
 
     private System.Media.SoundPlayer? _helmetPlayer;
@@ -1921,14 +1905,10 @@ public sealed class TrayApp : ApplicationContext
         if (!_window.Visible || _window.WindowState == FormWindowState.Minimized) return;
         try
         {
-            // Avec le relais, la base du site ne sert plus qu'aux membres hors ligne (et aux anciennes versions) : relue toutes les 30 s au plus
-            if (!_relay.Connected || _corpoSnapshot == null || DateTime.UtcNow - _corpoSnapshotAt > TimeSpan.FromSeconds(30))
-            {
-                using var doc = await SiteApi.GetAsync("member_presence?select=*,profiles(pseudo,avatar_url,grade,absent_from,absent_to,absent_note)&order=updated_at.desc&limit=200");
-                _corpoSnapshot = System.Text.Json.Nodes.JsonNode.Parse(doc.RootElement.GetRawText()) as System.Text.Json.Nodes.JsonArray ?? new();
-                _corpoSnapshotAt = DateTime.UtcNow;
-            }
+            // Tout vient du relais de la corpo (membres en ligne et hors ligne) : rien n'est lu sur le site
+            _corpoSnapshot ??= new();
             PostCorpo();
+            await Task.CompletedTask;
         }
         catch (Exception ex) { Diagnostic.Log("Corpo en direct (lecture) : " + ex.Message); }
     }
@@ -2551,11 +2531,8 @@ public sealed class TrayApp : ApplicationContext
         var alert = _settings.TelemetryAlerts ? _alerts.Current : null;
         _telPanel.HelmetWarning = _settings.TelemetryAlerts ? _alerts.NoHelmet : null;
         // Carte « Corpo en direct » choisie pour l'affichage en jeu : membres relus toutes les 10 s
-        if (SelectedCards().Contains("corpo") && AuthService.SignedIn && !_relay.Connected && DateTime.UtcNow >= _corpoOverlayNext)
-        {
-            _corpoOverlayNext = DateTime.UtcNow.AddSeconds(20);
-            _ = LoadCorpoOverlayAsync();
-        }
+        // Relais injoignable : la carte Corpo en jeu se vide (plus de lecture sur le site)
+        if (!_relay.Connected && _corpoMates.Count > 0) { _corpoMates = new(); TelemetryCards.CorpoValue = new CardValue("Relais injoignable", 0, "w"); }
         SyncCorpoPanel();
         var game = GameScreen.GameWindow();
         var foreground = game != IntPtr.Zero && GetForegroundWindow() == game;
@@ -2744,13 +2721,23 @@ public sealed class TrayApp : ApplicationContext
         _raidBusy = true;
         try
         {
-            using var doc = await SiteApi.RpcAsync("raid_presence_update", new { p = payload });
-            var titles = doc.RootElement.ValueKind == JsonValueKind.Array
-                ? doc.RootElement.EnumerateArray().Select(e => e.TryGetProperty("title", out var t) ? t.GetString() ?? "" : "").ToList()
-                : new List<string>();
-            _raidLastSent = key;
+            // Sorties en cours où le membre est inscrit : lues sur le site toutes les 5 minutes (ce n'est pas de la télémétrie)
+            if (force || DateTime.UtcNow - _raidListAt > TimeSpan.FromMinutes(5))
+            {
+                _raidListAt = DateTime.UtcNow;
+                _raidIds = await LoadMyActiveRaidsAsync();
+                var titles = _raidIds.Select(r => r.Title).ToList();
+                if (!titles.SequenceEqual(_raidActive)) { _raidActive = titles; PushState(); }
+            }
+            // L'état partagé part sur le relais de la corpo, plus sur le site
+            if (_raidIds.Count > 0)
+            {
+                payload["raids"] = _raidIds.Select(r => r.Id).ToArray();
+                _ = _relay.SendRaidAsync(payload);
+            }
+            else if (_raidLastSent != null) _ = _relay.SendRaidAsync(new Dictionary<string, object?> { ["stop"] = true });
+            _raidLastSent = _raidIds.Count > 0 ? key : null;
             _raidLastAt = DateTime.UtcNow;
-            if (!titles.SequenceEqual(_raidActive)) { _raidActive = titles; PushState(); }
         }
         catch (Exception ex)
         {
@@ -2765,9 +2752,36 @@ public sealed class TrayApp : ApplicationContext
     {
         _raidActive = new();
         _raidLastSent = null;
+        _raidIds = new();
         if (!AuthService.SignedIn) return;
-        try { using var _ = await SiteApi.RpcAsync("raid_presence_update", new { p = new { stop = true } }); }
-        catch (Exception ex) { Diagnostic.Log("Partage raid (arrêt) : " + ex.Message); }
+        await _relay.SendRaidAsync(new Dictionary<string, object?> { ["stop"] = true });
+    }
+
+    private List<(string Id, string Title)> _raidIds = new();
+    private DateTime _raidListAt;
+
+    /// <summary>Sorties prévues où le membre est inscrit (présent ou peut-être), de 30 min avant à 1 h après la fin.</summary>
+    private async Task<List<(string Id, string Title)>> LoadMyActiveRaidsAsync()
+    {
+        var me = AuthService.Profile?.Id;
+        if (me == null) return new();
+        try
+        {
+            var from = DateTime.UtcNow.AddDays(-1).ToString("yyyy-MM-ddTHH:mm:ssZ");
+            var to = DateTime.UtcNow.AddMinutes(30).ToString("yyyy-MM-ddTHH:mm:ssZ");
+            using var doc = await SiteApi.GetAsync($"raids?select=id,title,starts_at,duration_minutes,raid_signups!inner(profile_id,status)&raid_signups.profile_id=eq.{me}&raid_signups.status=in.(present,maybe)&status=eq.planned&ended_at=is.null&starts_at=gte.{Uri.EscapeDataString(from)}&starts_at=lte.{Uri.EscapeDataString(to)}&limit=10");
+            var list = new List<(string, string)>();
+            foreach (var r in doc.RootElement.EnumerateArray())
+            {
+                if (!DateTime.TryParse(r.GetProperty("starts_at").GetString(), null, System.Globalization.DateTimeStyles.AdjustToUniversal, out var start)) continue;
+                var mins = r.TryGetProperty("duration_minutes", out var d) && d.ValueKind == JsonValueKind.Number ? d.GetInt32() : 120;
+                var now = DateTime.UtcNow;
+                if (now < start.AddMinutes(-30) || now > start.AddMinutes(mins + 60)) continue;
+                list.Add((r.GetProperty("id").GetString() ?? "", r.GetProperty("title").GetString() ?? "Sortie"));
+            }
+            return list;
+        }
+        catch (Exception ex) { Diagnostic.Log("Partage raid (sorties) : " + ex.Message); return _raidIds; }
     }
 
     private void Quit()
@@ -2805,10 +2819,6 @@ public sealed class TrayApp : ApplicationContext
         {
             try { Task.Run(() => _stats.FlushAsync()).Wait(TimeSpan.FromSeconds(4)); } catch { /* envoi au prochain lancement */ }
             try { Task.Run(() => _sessions.TickAsync(true, true)).Wait(TimeSpan.FromSeconds(4)); } catch { /* envoyée au prochain lancement (logbackups) */ }
-        }
-        if (_settings.ShareLive && AuthService.SignedIn)
-        {
-            try { Task.Run(() => SiteApi.RpcAsync("presence_update", new { p = new { online = false } })).Wait(TimeSpan.FromSeconds(3)); } catch { /* hors ligne au bout de 2 min de toute façon */ }
         }
         if (_settings.ShareLive && _relay.Connected)
         {

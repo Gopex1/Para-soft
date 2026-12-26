@@ -95,6 +95,21 @@ public sealed class LiveRelay : IDisposable
         catch (Exception ex) { Diagnostic.Log("Relais corpo (alerte) : " + ex.Message); return "envoi_impossible"; }
     }
 
+    /// <summary>Équipage des raids : état partagé seulement pour les sorties où le membre est inscrit.</summary>
+    public async Task<bool> SendRaidAsync(Dictionary<string, object?> raid)
+    {
+        if (!Connected) return false;
+        if (!_httpMode) return await SendAsync(new { t = "r", r = raid });
+        try
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Post, HttpBase + "r") { Content = new StringContent(JsonSerializer.Serialize(new { r = raid }), Encoding.UTF8, "application/json") };
+            req.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", await AuthService.EnsureTokenAsync());
+            using var res = await Http.SendAsync(req, _cts.Token);
+            return res.IsSuccessStatusCode;
+        }
+        catch (Exception ex) { Diagnostic.Log("Relais corpo (raid) : " + ex.Message); return false; }
+    }
+
     private void OnAlerts(JsonNode? list)
     {
         if (list is not JsonArray arr) return;
