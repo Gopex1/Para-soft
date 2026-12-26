@@ -998,3 +998,9 @@ select.input option { background: #0a0b0d; }
 .al-two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .al-send { background: var(--color-secondary); color: #fff; }
 .al-send:hover { background: #4a9bff; }
+.al-grid > * { min-width: 0; }
+.al-card { grid-template-columns: minmax(0, 1fr); }
+.al-marks button, .al-presets button { min-width: 0; padding: 6px; text-align: center; }
+.al-item b { white-space: nowrap; }
+.al-item .d { flex: 1; min-width: 0; }
+.al-two > * { min-width: 0; }
