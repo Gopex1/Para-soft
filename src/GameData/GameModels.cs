@@ -82,6 +82,19 @@ public sealed class GameModels : IDisposable
         }
     }
 
+    /// <summary>
+    /// Variante notée par une ou deux lettres collées au modèle : « anvl_lightning_f8c » → modèle « anvl_lightning_f8 »
+    /// (F8C Lightning, dont le modèle 3D du jeu s'appelle « F8 »).
+    /// </summary>
+    private static bool VariantOf(string c, string id)
+    {
+        if (c.Length <= id.Length || !c.StartsWith(id, StringComparison.Ordinal) || !char.IsDigit(id[^1])) return false;
+        var rest = c[id.Length..];
+        var end = rest.IndexOf('_');
+        var tag = end < 0 ? rest : rest[..end];
+        return tag.Length is 1 or 2 && tag.All(char.IsLetter);
+    }
+
     private static string Norm(string s) => Regex.Replace(s.Trim().ToLowerInvariant().Replace('-', '_').Replace(' ', '_'), "_+", "_");
 
     /// <summary>Nom affiché d'un objet (« rrs_combat_light_arms_01_01_01 » -> « Arden-SL Arms … »).</summary>
@@ -104,7 +117,7 @@ public sealed class GameModels : IDisposable
             c = Norm(c);
             string? best = null;
             foreach (var id in _ships.Keys)
-                if ((c == id || c.StartsWith(id + "_")) && (best == null || id.Length > best.Length)) best = id;
+                if ((c == id || c.StartsWith(id + "_") || VariantOf(c, id)) && (best == null || id.Length > best.Length)) best = id;
             return best;
         }
         if (!string.IsNullOrWhiteSpace(shipClass) && Best(shipClass) is { } a) return a;
