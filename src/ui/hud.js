@@ -405,7 +405,7 @@ ${part('rightLeg', 'M48 102 L33 102 L34 150 L37 190 C37 194 45 194 45 190 L47 15
         const z = r.cards?.blessures?.z || {};
         const worst = Object.entries(z).filter(([, t]) => TIER[t]).sort((a, b) => a[1] - b[1])[0];
         const dead = r.health != null && r.health <= 0.001;
-        const inHand = (r.equipNames || []).find((e) => e.slot === 'weapon_attach_hand_right');
+        const inHand = r.ship ? null : (r.equipNames || []).find((e) => e.slot === 'weapon_attach_hand_right');   // en vaisseau : rien en main
         return `<div class="rd-h ${dead ? 'dead' : ''}">${bodyHolo(z, 84)}<b>${name}</b><small>${dead ? '<em>MORT</em>' : ({ 1: 'À pied', 2: 'En EVA', 3: 'Assis' }[r.locomotion] || 'En jeu')}${worst ? ` · <span style="color:${TIER[worst[1]]}">T${worst[1]} ${ZONE_FR[worst[0]] || ''}</span>` : ''}</small>${inHand ? `<div class="rd-wep">${esc(inHand.name)}</div>` : ''}${gauge('Santé', r.health, hpCol(r.health))}</div>`;
     }
     function radar(rows, mine, meId, hasBody) {
@@ -480,7 +480,8 @@ ${part('rightLeg', 'M48 102 L33 102 L34 150 L37 190 C37 194 45 194 45 190 L47 15
         if (fire) tags.push(`<span class="lb-tag red">Tirs : ${esc(fire.faces.length ? fire.faces.map((i) => FACE_FR[i]).join(' + ') : 'coque')}</span>`);
         if (r.ship && r.qt_state && r.qt_state !== 'arret') tags.push(`<span class="lb-tag blue">${QT_FR[r.qt_state] || esc(r.qt_state)}${r.qt_destination ? ` → ${esc(r.qt_destination)}` : ''}</span>`);
         if (hurt.length) tags.push(`<span class="lb-tag" style="--c:${TIER[hurt[0][1]]}">Blessure T${hurt[0][1]} · ${ZONE_FR[hurt[0][0]] || ''}${hurt.length > 1 ? ` +${hurt.length - 1}` : ''}</span>`);
-        if (inHand) tags.push(rawName(inHand.name) ? '<span class="lb-tag">Porte un objet</span>' : `<span class="lb-tag green">En main : ${esc(inHand.name)}</span>`);
+        // En vaisseau : pas d'objet « en main » (le jeu garde le dernier objet tenu à pied)
+        if (inHand && !r.ship) tags.push(rawName(inHand.name) ? '<span class="lb-tag">Porte un objet</span>' : `<span class="lb-tag green">En main : ${esc(inHand.name)}</span>`);
         // Infos choisies (solde, carburant, medpens…) : seulement celles que le membre partage et qui ne sont pas déjà affichées
         const SHOWN = new Set(['sante', 'coque', 'boucliers', 'saut', 'blessures', 'oxygene', 'lieu', 'systeme', 'nom', 'destination', 'posture']);
         const COL = { g: '#3DD68C', o: '#F5A524', r: '#FF3B42', b: '#6FB1FF', p: '#B98CFF', w: '#C9CED6' };
