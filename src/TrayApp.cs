@@ -2236,7 +2236,23 @@ public sealed class TrayApp : ApplicationContext
                     if (bl.TryGetProperty("z", out var z) && z.ValueKind == JsonValueKind.Object)
                         foreach (var zz in z.EnumerateObject()) if (zz.Value.ValueKind == JsonValueKind.Number) zones[zz.Name] = zz.Value.GetInt32();
                 }
-                list.Add(new CorpoMate(Str(r, "profile_id") ?? Guid.NewGuid().ToString("N"), name ?? "Membre", what, where, hp, zones));
+                double? Num(string k) => r.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetDouble() : null;
+                var inShip = !string.IsNullOrWhiteSpace(ship);
+                // Sous le feu : touché dans les 12 dernières secondes (même règle que la page Raid)
+                var fire = false;
+                if (r.TryGetProperty("combat", out var cb) && cb.ValueKind == JsonValueKind.Object && cb.TryGetProperty("hits", out var hitsEl) && hitsEl.ValueKind == JsonValueKind.Array)
+                {
+                    var nowMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                    foreach (var hit in hitsEl.EnumerateArray())
+                        if (hit.ValueKind == JsonValueKind.Object && hit.TryGetProperty("t", out var ht) && ht.ValueKind == JsonValueKind.Number && nowMs - ht.GetDouble() < 12000) { fire = true; break; }
+                }
+                var state = fire ? 'f' : inShip ? (Str(r, "qt_state") == "saut" ? 'q' : 'v') : loco switch { 2 => 'e', 3 => 's', _ => 'p' };
+                list.Add(new CorpoMate(Str(r, "profile_id") ?? Guid.NewGuid().ToString("N"), name ?? "Membre", what, where, hp, zones)
+                {
+                    State = state, InShip = inShip,
+                    Holo = inShip && HoloStore.Ready ? HoloStore.IdFor(Str(r, "ship_class"), ship) : null,
+                    Hull = inShip ? (float?)Num("hull") : null, Shield = inShip ? (float?)Num("shield") : null
+                });
             }
             list.Sort((a, b) => string.Compare(a.Name, b.Name, StringComparison.CurrentCultureIgnoreCase));
             _corpoMates = list;

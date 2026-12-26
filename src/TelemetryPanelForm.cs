@@ -12,7 +12,60 @@ namespace ParallaxSignature;
 public sealed record OperationGroup(string Title, string Status, char Tone, float? Hull, float? Shield, List<CorpoMate> Members);
 public sealed record OperationView(string Title, DateTime? StartedAt, DateTime? PausedAt, double PausedMs, bool Ended, string? Phase, string? Order, List<OperationGroup> Groups);
 
-public sealed record CorpoMate(string Id, string Name, string What, string Where, float? Health, Dictionary<string, int>? Zones);
+public sealed record CorpoMate(string Id, string Name, string What, string Where, float? Health, Dictionary<string, int>? Zones)
+{
+    /// <summary>État affiché en badge : 'p' à pied, 'v' en vol, 'q' en saut, 'f' sous le feu, 's' assis, 'e' EVA.</summary>
+    public char State { get; init; } = 'p';
+    public bool InShip { get; init; }
+    public string? Holo { get; init; }          // hologramme du vaisseau (fichiers du jeu), ou null
+    public float? Hull { get; init; }
+    public float? Shield { get; init; }
+}
+
+/// <summary>Images des hologrammes de vaisseaux pour les cartes en jeu : préparées en arrière-plan, puis gardées à la bonne taille.</summary>
+public static class MateHolos
+{
+    private static readonly Dictionary<string, Bitmap?> Ready = new();
+    private static readonly HashSet<string> Pending = new();
+    private static readonly object Gate = new();
+    /// <summary>Image prête (largeur w), ou null : elle est alors demandée en arrière-plan.</summary>
+    public static Bitmap? Get(string id, int w)
+    {
+        var key = id + "|" + w;
+        lock (Gate)
+        {
+            if (Ready.TryGetValue(key, out var b)) return b;
+            if (!Pending.Add(key)) return null;
+        }
+        Task.Run(() =>
+        {
+            Bitmap? small = null;
+            try
+            {
+                var png = HoloStore.Get(id + "_34");
+                if (png != null)
+                {
+                    using var ms = new MemoryStream(png);
+                    using var src = new Bitmap(ms);
+                    var h = Math.Max(1, (int)Math.Round(src.Height * (w / (double)src.Width)));
+                    small = new Bitmap(w, h, System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
+                    using var g = Graphics.FromImage(small);
+                    g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
+                    g.PixelOffsetMode = System.Drawing.Drawing2D.PixelOffsetMode.HighQuality;
+                    g.DrawImage(src, 0, 0, w, h);
+                }
+            }
+            catch { small = null; }
+            lock (Gate)
+            {
+                // Peu de vaisseaux différents à la fois : au-delà de 40 images, on repart de zéro
+                if (Ready.Count > 40) { foreach (var x in Ready.Values) x?.Dispose(); Ready.Clear(); }
+                Ready[key] = small; Pending.Remove(key);
+            }
+        });
+        return null;
+    }
+}
 
 public sealed class TelemetryPanelForm : Form
 {
@@ -233,10 +286,10 @@ public sealed class TelemetryPanelForm : Form
     private const int Columns = 4;
 
     private List<CorpoMate> MatesShown => CorpoMates.Count == 0 && Editing
-        ? new List<CorpoMate> { new("exemple1", "Joueur 1", "À pied", "Lorville, Stanton", 1f, new()), new("exemple2", "Joueur 2", "Argo MOLE", "Pyro", .42f, new() { ["leftArm"] = 2 }), new("exemple3", "Joueur 3", "Drake Cutlass", "Nyx", .9f, null) }
+        ? new List<CorpoMate> { new("exemple1", "Joueur 1", "À pied", "Lorville, Stanton", 1f, new()), new("exemple2", "Joueur 2", "Argo MOLE", "Pyro", .42f, null) { InShip = true, State = 'v', Hull = .7f, Shield = .4f }, new("exemple4", "Joueur 4", "À pied", "Levski, Nyx", .35f, new() { ["leftArm"] = 2, ["torso"] = 3 }), new("exemple3", "Joueur 3", "Drake Cutlass", "Nyx", .9f, null) }
         : CorpoMates;
-    private int TileW => (int)(100 * _scale);
-    private int TileH => (int)(132 * _scale);
+    private int TileW => (int)(112 * _scale);
+    private int TileH => (int)(150 * _scale);
 
     private int FrameW => (int)(196 * _scale);
     private int FrameH => (int)(32 * _scale);
@@ -748,44 +801,176 @@ public sealed class TelemetryPanelForm : Form
         : v <= 0.001f ? Color.FromArgb(229, 9, 20) : v < 0.2f ? Color.FromArgb(249, 115, 22) : v < 0.5f ? Color.FromArgb(245, 165, 36) : Color.FromArgb(74, 222, 128);
 
     /// <summary>Carte d'un membre : pseudo, vaisseau ou à pied, zone, bonhomme des blessures, points de vie.</summary>
+    private static readonly Color HoloBlue = Color.FromArgb(92, 200, 255);
+    // Bonhomme holographique (même dessin que dans le programme et sur le site), repère 100 × 200
+    private static readonly (string Zone, string Path)[] HoloBody =
+    {
+        ("head", "M50 6 C59 6 63 13 63 21 C63 30 57 36 50 36 C43 36 37 30 37 21 C37 13 41 6 50 6 Z"),
+        ("torso", "M36 42 L64 42 C70 44 72 50 71 58 L68 98 L32 98 L29 58 C28 50 30 44 36 42 Z"),
+        ("leftArm", "M72 46 C78 48 81 54 82 62 L86 100 C86 104 80 105 79 101 L72 64 Z"),
+        ("rightArm", "M28 46 C22 48 19 54 18 62 L14 100 C14 104 20 105 21 101 L28 64 Z"),
+        ("leftLeg", "M52 102 L67 102 L66 150 L63 190 C63 194 55 194 55 190 L53 150 Z"),
+        ("rightLeg", "M48 102 L33 102 L34 150 L37 190 C37 194 45 194 45 190 L47 150 Z"),
+    };
+    private static System.Drawing.Drawing2D.GraphicsPath SvgPath(string d, float x0, float y0, float k)
+    {
+        var p = new System.Drawing.Drawing2D.GraphicsPath();
+        var t = d.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        PointF cur = default, start = default;
+        PointF P(int i) => new(x0 + float.Parse(t[i], System.Globalization.CultureInfo.InvariantCulture) * k, y0 + float.Parse(t[i + 1], System.Globalization.CultureInfo.InvariantCulture) * k);
+        for (var i = 0; i < t.Length;)
+        {
+            var c = t[i][0]; var rest = t[i][1..];
+            if (rest.Length > 0) t[i] = rest; else i++;
+            switch (c)
+            {
+                case 'M': cur = start = P(i); i += 2; p.StartFigure(); break;
+                case 'L': { var n = P(i); p.AddLine(cur, n); cur = n; i += 2; break; }
+                case 'C': { var a = P(i); var b = P(i + 2); var n = P(i + 4); p.AddBezier(cur, a, b, n); cur = n; i += 6; break; }
+                case 'Z': p.CloseFigure(); cur = start; break;
+                default: i++; break;
+            }
+        }
+        return p;
+    }
+    private static void DrawHoloBody(Graphics g, RectangleF box, Dictionary<string, int>? zones, float s)
+    {
+        var k = Math.Min(box.Width / 100f, box.Height / 200f);
+        var x0 = box.X + (box.Width - 100 * k) / 2; var y0 = box.Y + (box.Height - 200 * k) / 2;
+        foreach (var (zone, d) in HoloBody)
+        {
+            var tier = zones != null && zones.TryGetValue(zone, out var tz) ? tz : 0;
+            var c = tier > 0 && TierColor.TryGetValue(tier, out var tc) ? tc : HoloBlue;
+            using var path = SvgPath(d, x0, y0, k);
+            using (var fill = new SolidBrush(Color.FromArgb(tier > 0 ? 140 : 36, c))) g.FillPath(fill, path);
+            using (var pen = new Pen(c, Math.Max(1f, 1.3f * s))) g.DrawPath(pen, path);
+        }
+    }
+    /// <summary>Silhouette simple d'un vaisseau quand son hologramme n'est pas disponible.</summary>
+    private static void DrawShipGlyph(Graphics g, RectangleF b, float s)
+    {
+        float cx = b.X + b.Width / 2, cy = b.Y + b.Height / 2, w = Math.Min(b.Width * .7f, b.Height * 1.6f), h = w * .45f;
+        var pts = new[] { new PointF(cx, cy - h / 2), new PointF(cx + w * .12f, cy - h * .05f), new PointF(cx + w / 2, cy + h * .22f), new PointF(cx + w * .1f, cy + h * .18f),
+            new PointF(cx + w * .07f, cy + h / 2), new PointF(cx - w * .07f, cy + h / 2), new PointF(cx - w * .1f, cy + h * .18f), new PointF(cx - w / 2, cy + h * .22f), new PointF(cx - w * .12f, cy - h * .05f) };
+        using var fill = new SolidBrush(Color.FromArgb(40, HoloBlue));
+        using var pen = new Pen(HoloBlue, Math.Max(1f, 1.3f * s));
+        g.FillPolygon(fill, pts); g.DrawPolygon(pen, pts);
+    }
+
     private void DrawMate(Graphics g, Rectangle t, CorpoMate m)
     {
         var s = _scale;
         using var white = new SolidBrush(Color.FromArgb(242, 243, 245));
-        using var muted = new SolidBrush(Color.FromArgb(160, 166, 175));
-        using var dim = new SolidBrush(Color.FromArgb(120, 126, 135));
+        using var muted = new SolidBrush(Color.FromArgb(195, 200, 207));
+        using var dim = new SolidBrush(Color.FromArgb(127, 138, 150));
         using var nameFont = new Font("Segoe UI Semibold", 8.5f * s, FontStyle.Bold);
-        using var smallFont = new Font("Segoe UI", 7f * s);
-        using var tinyFont = new Font("Segoe UI", 6.5f * s);
-        using var hpFont = new Font("Segoe UI Semibold", 7.5f * s, FontStyle.Bold);
+        using var smallFont = new Font("Segoe UI", 6.8f * s);
+        using var tinyFont = new Font("Segoe UI", 6.2f * s);
+        using var badgeFont = new Font("Segoe UI Semibold", 5.8f * s, FontStyle.Bold);
+        using var barFont = new Font("Segoe UI", 6.2f * s);
+        using var valFont = new Font("Segoe UI Semibold", 6.4f * s, FontStyle.Bold);
         var nowrap = new StringFormat { Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap };
-        var center = new StringFormat(nowrap) { Alignment = StringAlignment.Center };
+        var right = new StringFormat(nowrap) { Alignment = StringAlignment.Far };
         var hp = m.Health;
         var dead = hp is float v0 && v0 <= 0.001f;
-        var tint = hp is not float hv ? Color.FromArgb(14, 17, 22) : dead ? Color.FromArgb(80, 12, 16) : hv < 0.2f ? Color.FromArgb(74, 32, 12) : hv < 0.5f ? Color.FromArgb(62, 46, 14) : Color.FromArgb(14, 17, 22);
-        var edge = hp is not float he || he >= 0.5f ? Color.FromArgb(48, 54, 62) : HpColor(hp);
-        using (var tb = new SolidBrush(Bg(tint)))
-        using (var tp = new Pen(edge))
+        // Fond sombre, bord bleu discret ; orange sous 50 % de vie, rouge sous 20 %
+        var crit = hp is float hc && hc < 0.2f;
+        var hurt = hp is float hh && hh < 0.5f;
+        var tint = crit ? Color.FromArgb(200, 40, 8, 10) : Color.FromArgb(190, 10, 13, 18);
+        var edge = crit ? Color.FromArgb(180, 255, 59, 66) : hurt ? Color.FromArgb(150, 255, 138, 31) : Color.FromArgb(50, 92, 200, 255);
         using (var path = Rounded(t, (int)(8 * s)))
         {
-            g.FillPath(tb, path);
-            g.DrawPath(tp, path);
+            using (var tb = new SolidBrush(Bg(tint))) g.FillPath(tb, path);
+            using (var tp = new Pen(edge, crit || hurt ? 1.4f * s : 1f)) g.DrawPath(tp, path);
         }
+        var pad = 7 * s;
+        var x = t.X + pad; var w = t.Width - 2 * pad;
         var y = t.Y + 5 * s;
-        g.DrawString(m.Name, nameFont, white, new RectangleF(t.X + 3, y, t.Width - 6, 15 * s), center); y += 15 * s;
-        g.DrawString(m.What, smallFont, muted, new RectangleF(t.X + 3, y, t.Width - 6, 12 * s), center); y += 12 * s;
-        if (!string.IsNullOrEmpty(m.Where)) g.DrawString(m.Where, tinyFont, dim, new RectangleF(t.X + 3, y, t.Width - 6, 11 * s), center);
-        y += 13 * s;
-        DrawFigure(g, new RectangleF(t.X, y, t.Width, t.Bottom - y - 26 * s), m.Zones);
-        // Points de vie
-        var by = t.Bottom - 22 * s;
-        var bar = new RectangleF(t.X + 8 * s, by, t.Width - 16 * s, 4 * s);
-        using (var track = new SolidBrush(Color.FromArgb(40, 44, 50))) g.FillRectangle(track, bar);
-        var col = HpColor(hp);
-        if (hp is float hpv && hpv > 0.005f)
-            using (var fill = new SolidBrush(col)) g.FillRectangle(fill, bar.X, bar.Y, bar.Width * Math.Clamp(hpv, 0, 1), bar.Height);
-        using var hpBrush = new SolidBrush(col);
-        g.DrawString(hp is float hv2 ? (dead ? "Mort" : $"{Math.Round(hv2 * 100)} PV") : "—", hpFont, hpBrush, new RectangleF(t.X, by + 5 * s, t.Width, 13 * s), center);
+        // Badge d'état
+        var (label, bc) = m.State switch
+        {
+            'f' => ("Sous le feu", Color.FromArgb(255, 106, 111)),
+            'q' => ("En saut", HoloBlue),
+            'v' => ("En vol", Color.FromArgb(95, 211, 138)),
+            's' => ("Assis", Color.FromArgb(195, 200, 207)),
+            'e' => ("EVA", Color.FromArgb(195, 200, 207)),
+            _ => ("À pied", Color.FromArgb(195, 200, 207))
+        };
+        if (dead) (label, bc) = ("Mort", Color.FromArgb(255, 106, 111));
+        var bw = g.MeasureString(label, badgeFont).Width + 4 * s;
+        var badge = new RectangleF(t.Right - pad - bw, y + 2 * s, bw, 10 * s);
+        using (var bp = Rounded(Rectangle.Round(badge), (int)(5 * s)))
+        using (var bb = new SolidBrush(Color.FromArgb(46, bc))) g.FillPath(bb, bp);
+        using (var bt = new SolidBrush(bc))
+            g.DrawString(label, badgeFont, bt, badge, new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center });
+        g.DrawString(m.Name, nameFont, white, new RectangleF(x, y, w - bw - 3 * s, 14 * s), nowrap); y += 14 * s;
+        g.DrawString(m.What, smallFont, muted, new RectangleF(x, y, w, 11 * s), nowrap); y += 10.5f * s;
+        if (!string.IsNullOrEmpty(m.Where)) g.DrawString(m.Where, tinyFont, dim, new RectangleF(x, y, w, 10 * s), nowrap);
+        y += 11 * s;
+        // Barres en bas : coque et boucliers en vaisseau, puis vie
+        var rows = m.InShip ? 3 : 1;
+        var rowH = 9.5f * s;
+        var barsTop = t.Bottom - 5 * s - rows * rowH;
+        var vis = new RectangleF(t.X + 3 * s, y, t.Width - 6 * s, Math.Max(4, barsTop - y - 2 * s));
+        // Lueur bleue derrière l'hologramme
+        using (var glowPath = new System.Drawing.Drawing2D.GraphicsPath())
+        {
+            glowPath.AddEllipse(vis.X + vis.Width * .1f, vis.Y, vis.Width * .8f, vis.Height);
+            using var glow = new System.Drawing.Drawing2D.PathGradientBrush(glowPath) { CenterColor = Color.FromArgb(40, HoloBlue), SurroundColors = new[] { Color.FromArgb(0, HoloBlue) } };
+            g.FillPath(glow, glowPath);
+        }
+        if (m.InShip)
+        {
+            if (m.State == 'f')
+                using (var ring = new Pen(Color.FromArgb(170, 255, 59, 66), 1f * s) { DashStyle = System.Drawing.Drawing2D.DashStyle.Dash })
+                {
+                    var d = Math.Min(vis.Width * .78f, vis.Height * 1.05f);
+                    g.DrawEllipse(ring, vis.X + (vis.Width - d) / 2, vis.Y + (vis.Height - d) / 2, d, d);
+                }
+            var img = m.Holo != null && HoloStore.Ready ? MateHolos.Get(m.Holo, Math.Max(16, (int)vis.Width)) : null;
+            if (img != null)
+            {
+                var k = Math.Min(vis.Width / img.Width, vis.Height / img.Height);
+                var iw = img.Width * k; var ih = img.Height * k;
+                g.DrawImage(img, vis.X + (vis.Width - iw) / 2, vis.Y + (vis.Height - ih) / 2, iw, ih);
+            }
+            else DrawShipGlyph(g, vis, s);
+        }
+        else
+        {
+            var bodyBox = new RectangleF(vis.X, vis.Y + 1 * s, vis.Width, vis.Height - 2 * s);
+            DrawHoloBody(g, bodyBox, m.Zones, s);
+            // Blessures listées à droite du bonhomme
+            if (m.Zones is { Count: > 0 })
+            {
+                var ly = vis.Bottom - m.Zones.Count * 8.5f * s;
+                foreach (var (zone, tier) in m.Zones.OrderBy(z => z.Value))
+                {
+                    var zname = zone switch { "head" => "Tête", "torso" => "Torse", "leftArm" => "Bras g.", "rightArm" => "Bras d.", "leftLeg" => "Jambe g.", "rightLeg" => "Jambe d.", _ => zone };
+                    using var tb2 = new SolidBrush(TierColor.TryGetValue(tier, out var tc2) ? tc2 : Color.White);
+                    var txt = $"T{tier} {zname}";
+                    g.DrawString(txt, tinyFont, tb2, new RectangleF(t.X, ly, t.Right - pad - t.X, 9 * s), right);
+                    ly += 8.5f * s;
+                }
+            }
+        }
+        void Bar(string name, float? v, Color c, string text, float yy)
+        {
+            g.DrawString(name, barFont, dim, new RectangleF(x, yy - 1 * s, 30 * s, rowH), nowrap);
+            var bx = x + 30 * s; var bwid = w - 30 * s - 26 * s;
+            using (var track = new SolidBrush(Color.FromArgb(29, 34, 41))) g.FillRectangle(track, bx, yy + 2.5f * s, bwid, 3 * s);
+            if (v is float vv && vv > 0.005f) using (var fill = new SolidBrush(c)) g.FillRectangle(fill, bx, yy + 2.5f * s, bwid * Math.Clamp(vv, 0, 1), 3 * s);
+            using var vb = new SolidBrush(Color.FromArgb(232, 234, 237));
+            g.DrawString(text, valFont, vb, new RectangleF(x, yy - 1 * s, w, rowH), right);
+        }
+        static string P(float? v) => v is float f ? $"{Math.Round(f * 100)} %" : "—";
+        var by = barsTop;
+        if (m.InShip)
+        {
+            Bar("Coque", m.Hull, HpColor(m.Hull), P(m.Hull), by); by += rowH;
+            Bar("Boucl.", m.Shield, HoloBlue, P(m.Shield), by); by += rowH;
+        }
+        Bar("Vie", hp, HpColor(hp), hp is float hv2 ? (dead ? "Mort" : $"{Math.Round(hv2 * 100)} PV") : "—", by);
     }
 
     /* ---------------------------------------------- mode Raid */
