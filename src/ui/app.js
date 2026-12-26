@@ -1286,6 +1286,8 @@
         $$('[data-role="alerts-toggle"]').forEach((i) => { i.checked = s.alertsInGame !== false; });
         const vol = $('[data-role="call-volume"]');
         if (vol && document.activeElement !== vol) { vol.value = s.callVolume ?? 20; $('[data-role="call-volume-label"]').textContent = `${vol.value} %`; }
+        const hv = $('[data-role="helmet-volume"]');
+        if (hv && document.activeElement !== hv) { hv.value = s.helmetVolume ?? 100; $('[data-role="helmet-volume-label"]').textContent = `${hv.value} %`; }
         const sosv = $('[data-role="sos-volume"]');
         if (sosv && document.activeElement !== sosv) { sosv.value = s.sosVolume ?? 20; $('[data-role="sos-volume-label"]').textContent = `${sosv.value} %`; }
         ['sos', 'cible', 'soins', 'transport'].forEach((k) => { const el = $(`[data-role="al-key-${k}"]`); if (el) el.textContent = s[`${k}Label`] || ''; });
@@ -1324,6 +1326,15 @@
     $('[data-role="sos-volume"]').addEventListener('change', (e) => {
         if (state?.settings) state.settings.sosVolume = Number(e.target.value);
         send('setSosVolume', { value: Number(e.target.value) });
+    });
+    $('[data-role="helmet-volume"]').addEventListener('input', (e) => { $('[data-role="helmet-volume-label"]').textContent = `${e.target.value} %`; });
+    $('[data-role="helmet-volume"]').addEventListener('change', (e) => {
+        if (state?.settings) state.settings.helmetVolume = Number(e.target.value);
+        send('setHelmetVolume', { value: Number(e.target.value) });
+    });
+    $('[data-action="test-helmet-sound"]').addEventListener('click', () => {
+        if (state?.settings) state.settings.helmetVolume = Number($('[data-role="helmet-volume"]').value);
+        send('setHelmetVolume', { value: Number($('[data-role="helmet-volume"]').value), test: true });
     });
     $('[data-action="test-sos-sound"]').addEventListener('click', () => send('setSosVolume', { value: Number($('[data-role="sos-volume"]').value), test: true }));
     $('[data-action="test-call-sound"]').addEventListener('click', () => {

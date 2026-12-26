@@ -388,6 +388,7 @@ public sealed class TrayApp : ApplicationContext
                 alertsInGame = _settings.AlertsInGame,
                 callVolume = _settings.CallSoundVolume,
                 sosVolume = _settings.SosSoundVolume,
+                helmetVolume = _settings.HelmetSoundVolume,
                 readyYesKey = _settings.ReadyYesKey, readyYesModifiers = _settings.ReadyYesModifiers, readyYesLabel = Settings.KeyLabel(_settings.ReadyYesKey, _settings.ReadyYesModifiers),
                 readyNoKey = _settings.ReadyNoKey, readyNoModifiers = _settings.ReadyNoModifiers, readyNoLabel = Settings.KeyLabel(_settings.ReadyNoKey, _settings.ReadyNoModifiers),
                 joy = Actions.ToDictionary(a => a.Name, a => _settings.Joy.TryGetValue(a.Name, out var jb) ? jb.Label : null),
@@ -482,6 +483,13 @@ public sealed class TrayApp : ApplicationContext
                 _settings.SosSoundVolume = m.TryGetProperty("value", out var sv) && sv.ValueKind == JsonValueKind.Number ? Math.Clamp(sv.GetInt32(), 0, 100) : _settings.SosSoundVolume;
                 _settings.Save();
                 if (m.TryGetProperty("test", out var stt) && stt.ValueKind == JsonValueKind.True) PlaySosMorse();
+                PushState();
+                break;
+            case "setHelmetVolume":
+                _settings.HelmetSoundVolume = m.TryGetProperty("value", out var hv) && hv.ValueKind == JsonValueKind.Number ? Math.Clamp(hv.GetInt32(), 0, 100) : _settings.HelmetSoundVolume;
+                _settings.Save();
+                if (_helmetPlaying) { _helmetPlaying = false; HelmetSound(true); }   // alarme en cours : nouveau volume tout de suite
+                if (m.TryGetProperty("test", out var ht) && ht.ValueKind == JsonValueKind.True && !_helmetPlaying) PlaySound("helmet-alert.wav", _settings.HelmetSoundVolume);
                 PushState();
                 break;
             case "setCallVolume":
@@ -1746,6 +1754,7 @@ public sealed class TrayApp : ApplicationContext
     }
 
     private System.Media.SoundPlayer? _helmetPlayer;
+    private int _helmetPlayerVol = -1;
     private bool _helmetPlaying;
 
     /// <summary>Son de l'alerte casque : joué en boucle tant que le bandeau est affiché, coupé dès qu'il disparaît.</summary>
@@ -1756,12 +1765,16 @@ public sealed class TrayApp : ApplicationContext
         {
             if (on)
             {
-                if (_helmetPlayer == null)
+                if (_settings.HelmetSoundVolume <= 0) return;   // à 0 % : bandeau seul, sans son
+                if (_helmetPlayer == null || _helmetPlayerVol != _settings.HelmetSoundVolume)
                 {
-                    var stream = typeof(TrayApp).Assembly.GetManifestResourceStream("helmet-alert.wav");
-                    if (stream == null) return;
-                    _helmetPlayer = new System.Media.SoundPlayer(stream);
+                    _helmetPlayer?.Stop();
+                    _helmetPlayer?.Dispose();
+                    var data = ScaledWav("helmet-alert.wav", _settings.HelmetSoundVolume);
+                    if (data == null) return;
+                    _helmetPlayer = new System.Media.SoundPlayer(new MemoryStream(data));
                     _helmetPlayer.Load();
+                    _helmetPlayerVol = _settings.HelmetSoundVolume;
                 }
                 _helmetPlayer.PlayLooping();
             }
@@ -1986,29 +1999,36 @@ public sealed class TrayApp : ApplicationContext
     private void PlaySosMorse() => PlaySound("sos-morse.wav", _settings.SosSoundVolume);
 
     /// <summary>Joue un son intégré au programme, au volume choisi (le lecteur Windows n'a pas de volume : échantillons 16 bits multipliés).</summary>
+    /// <summary>Son intégré (WAV 16 bits) au volume demandé, 0 à 100.</summary>
+    private byte[]? ScaledWav(string name, int volume)
+    {
+        if (!_sounds.TryGetValue(name, out var wav))
+        {
+            using var stream = typeof(TrayApp).Assembly.GetManifestResourceStream(name);
+            if (stream == null) return null;
+            using var ms = new MemoryStream();
+            stream.CopyTo(ms);
+            _sounds[name] = wav = ms.ToArray();
+        }
+        var data = (byte[])wav.Clone();
+        var k = Math.Clamp(volume, 0, 100) / 100.0;
+        for (var i = WavDataOffset(data); i + 1 < data.Length; i += 2)
+        {
+            var v = (short)(data[i] | (data[i + 1] << 8));
+            var s2 = (short)Math.Clamp(v * k, short.MinValue, short.MaxValue);
+            data[i] = (byte)(s2 & 0xFF);
+            data[i + 1] = (byte)((s2 >> 8) & 0xFF);
+        }
+        return data;
+    }
+
     private void PlaySound(string name, int volume)
     {
         try
         {
-            var vol = Math.Clamp(volume, 0, 100);
-            if (vol == 0) return;
-            if (!_sounds.TryGetValue(name, out var wav))
-            {
-                using var stream = typeof(TrayApp).Assembly.GetManifestResourceStream(name);
-                if (stream == null) return;
-                using var ms = new MemoryStream();
-                stream.CopyTo(ms);
-                _sounds[name] = wav = ms.ToArray();
-            }
-            var data = (byte[])wav.Clone();
-            var k = vol / 100.0;
-            for (var i = WavDataOffset(data); i + 1 < data.Length; i += 2)
-            {
-                var v = (short)(data[i] | (data[i + 1] << 8));
-                var s2 = (short)Math.Clamp(v * k, short.MinValue, short.MaxValue);
-                data[i] = (byte)(s2 & 0xFF);
-                data[i + 1] = (byte)((s2 >> 8) & 0xFF);
-            }
+            if (Math.Clamp(volume, 0, 100) == 0) return;
+            var data = ScaledWav(name, volume);
+            if (data == null) return;
             _soundPlayer?.Stop();
             _soundPlayer?.Dispose();
             _soundPlayer = new System.Media.SoundPlayer(new MemoryStream(data));
@@ -2855,7 +2875,9 @@ public sealed class TrayApp : ApplicationContext
             try { System.Media.SystemSounds.Exclamation.Play(); } catch { /* pas de son */ }
         }
         var alert = _settings.TelemetryAlerts ? _alerts.Current : null;
-        _telPanel.HelmetWarning = _settings.TelemetryAlerts ? _alerts.NoHelmet : null;
+        // Blessure grave au torse (T3) : l'oxygène du sang baisse aussi, casque sur la tête. Pas d'alerte casque dans ce cas.
+        var torsoT3 = _log.Injuries.TryGetValue("torso", out var torso) && torso.Tier >= 3;
+        _telPanel.HelmetWarning = _settings.TelemetryAlerts && !torsoT3 ? _alerts.NoHelmet : null;
         // Carte « Corpo en direct » choisie pour l'affichage en jeu : membres relus toutes les 10 s
         // Relais injoignable : la carte Corpo en jeu se vide (plus de lecture sur le site)
         if (!_relay.Connected && _corpoMates.Count > 0) { _corpoMates = new(); TelemetryCards.CorpoValue = new CardValue("Relais injoignable", 0, "w"); }
