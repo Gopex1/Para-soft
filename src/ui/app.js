@@ -40,7 +40,7 @@
         $('.main').scrollTop = 0;
         if (page === 'raffinage' && state) { seenRefinery = state.refinery.length; renderBadge(); }
         if (page === 'stats') send('statsLoad');
-        if (page === 'corpo') send('corpoLoad');
+        send('corpoView', { on: page === 'corpo' });
         if (page === 'hud') window.ParallaxHud?.show();
     }
     $$('.side-link[data-page]').forEach((b) => b.addEventListener('click', () => go(b.dataset.page)));
@@ -1028,6 +1028,11 @@
     const CQT = { arret: 'Moteur coupé', pret: 'Prêt', chargement: 'Alignement', saut: 'En saut', refroidissement: 'Refroid.' };
     function renderCorpo() {
         if (!corpo) return;
+        const lead = $('[data-role="corpo-lead"]');
+        if (lead) lead.textContent = corpo.live
+            ? 'Les membres qui ont Parallax Signature lancé et qui partagent leur état. En direct : chaque changement arrive tout de suite.'
+            : 'Les membres qui ont Parallax Signature lancé et qui partagent leur état. Mis à jour toutes les 15 secondes (relais en direct injoignable).';
+        $('[data-role="corpo-live"]')?.toggleAttribute('hidden', !corpo.live);
         const now = Date.now();
         const rows = (corpo.rows || []).map((r) => ({ ...r, st: corpoStatus(r, now) }));
         const playing = rows.filter((r) => r.st[0] === 'En jeu');

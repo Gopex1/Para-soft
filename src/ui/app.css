@@ -960,3 +960,6 @@ select.input option { background: #0a0b0d; }
 /* Membre absent (déclaré sur le site) */
 .cmate.away { border-color: rgba(245,165,36,.45); }
 .cmate.away .cm-what, .cmate.away > span { color: #F5A524; }
+
+.corpo-live-pill { margin-left: 10px; vertical-align: middle; font-size: 11px; }
+.corpo-live-pill[hidden] { display: none; }

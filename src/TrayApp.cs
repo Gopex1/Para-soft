@@ -73,7 +73,16 @@ public sealed class TrayApp : ApplicationContext
     private DateTime _nextBackupSync = DateTime.MinValue;
     private bool _backupBusy;
     // Corpo en direct
-    private readonly System.Windows.Forms.Timer _presenceTimer = new() { Interval = 10 * 1000 };
+    private readonly System.Windows.Forms.Timer _presenceTimer = new() { Interval = 1000 };
+    // Relais « Corpo en direct » (serveur de la corpo) : états échangés en direct, sans relire la base du site
+    private readonly LiveRelay _relay = new();
+    private string? _relayLast;
+    private DateTime _relayAt;
+    private bool _relayUiQueued;
+    private System.Text.Json.Nodes.JsonArray? _corpoSnapshot;   // derniers états connus lus sur le site (membres hors ligne)
+    private DateTime _corpoSnapshotAt;
+    private bool _corpoView;   // page Corpo affichée dans la fenêtre
+    private int _presenceTicks;
     private string? _presenceLast;
     private DateTime _presenceAt;
     private bool _presenceBusy;
@@ -167,8 +176,24 @@ public sealed class TrayApp : ApplicationContext
             if (++_personalTick % 2 == 1) _ = PersonalRefineriesTickAsync();
         };
         _sessionTimer.Start();
-        _presenceTimer.Tick += (_, _) => { _ = PresenceTickAsync(false); if (!HoloStore.Ready) HoloStore.Init(LogWatcher.FindGameLog(_settings.GameLogPath)); };
+        _presenceTimer.Tick += (_, _) =>
+        {
+            _ = PresenceTickAsync(false);
+            if (++_presenceTicks % 10 == 0 && !HoloStore.Ready) HoloStore.Init(LogWatcher.FindGameLog(_settings.GameLogPath));
+        };
         _presenceTimer.Start();
+        _relay.Changed += () =>
+        {
+            // Plusieurs mises à jour d'affilée : un seul rafraîchissement de l'affichage (au plus 4 par seconde)
+            if (_relayUiQueued) return;
+            _relayUiQueued = true;
+            Task.Delay(250).ContinueWith(_ =>
+            {
+                try { _window.BeginInvoke(new Action(() => { _relayUiQueued = false; OnRelayChanged(); })); }
+                catch { _relayUiQueued = false; }
+            });
+        };
+        _relay.Start();
         _valueTimer.Tick += (_, _) => _ = AutoValueTickAsync();
         _valueTimer.Start();
 
@@ -393,6 +418,10 @@ public sealed class TrayApp : ApplicationContext
             case "corpoLoad":
                 _ = LoadCorpoAsync();
                 break;
+            case "corpoView":
+                _corpoView = m.TryGetProperty("on", out var cvOn) && cvOn.ValueKind == JsonValueKind.True;
+                if (_corpoView) _ = LoadCorpoAsync();
+                break;
             case "setShareBalance":
                 _settings.ShareBalance = m.TryGetProperty("on", out var sb) && sb.ValueKind == JsonValueKind.True;
                 _settings.Save();
@@ -403,7 +432,12 @@ public sealed class TrayApp : ApplicationContext
                 _settings.ShareLive = m.TryGetProperty("on", out var sl) && sl.ValueKind == JsonValueKind.True;
                 _settings.Save();
                 if (_settings.ShareLive) _ = PresenceTickAsync(true);
-                else if (AuthService.SignedIn) _ = SiteApi.RpcAsync("presence_update", new { p = new { stop = true } }).ContinueWith(t => { if (t.IsCompletedSuccessfully) t.Result.Dispose(); });
+                else if (AuthService.SignedIn)
+                {
+                    _ = SiteApi.RpcAsync("presence_update", new { p = new { stop = true } }).ContinueWith(t => { if (t.IsCompletedSuccessfully) t.Result.Dispose(); });
+                    _ = _relay.SendAsync(new { t = "p", p = new { stop = true } });
+                    _relayLast = null;
+                }
                 PushState();
                 _ = LoadCorpoAsync();
                 break;
@@ -1578,9 +1612,24 @@ public sealed class TrayApp : ApplicationContext
             };
             p["cards"] = cards;
         }
-        // Valeurs arrondies : on n'envoie que si quelque chose a vraiment changé, et au moins toutes les 60 s
+        // Valeurs arrondies : on n'envoie que si quelque chose a vraiment changé
         var key = JsonSerializer.Serialize(p.ToDictionary(kv => kv.Key, kv => kv.Value is float x ? (object)Math.Round(x, 2) : kv.Value));
-        if (!force && key == _presenceLast && DateTime.UtcNow - _presenceAt < TimeSpan.FromSeconds(60)) return;
+        var now = DateTime.UtcNow;
+        if (_relay.Connected)
+        {
+            // Relais : dès que ça change (au plus une fois par seconde), sinon un signe de vie toutes les 20 s
+            if (key != _relayLast ? now - _relayAt >= TimeSpan.FromSeconds(1) : now - _relayAt >= TimeSpan.FromSeconds(20))
+            {
+                _relayLast = key;
+                _relayAt = now;
+                _ = _relay.SendAsync(new { t = "p", p });
+            }
+            // Base du site : seulement le dernier état connu (« vu il y a… »), toutes les 100 s
+            if (now - _presenceAt < TimeSpan.FromSeconds(100)) return;
+        }
+        else if (force ? now - _presenceAt < TimeSpan.FromSeconds(2)
+                       : now - _presenceAt < TimeSpan.FromSeconds(key != _presenceLast ? 10 : 60))
+            return; // sans relais : base du site dès que ça change (au plus toutes les 10 s, 2 s sous le feu), sinon toutes les 60 s
         _presenceBusy = true;
         try
         {
@@ -1634,9 +1683,31 @@ public sealed class TrayApp : ApplicationContext
         try
         {
             using var doc = await SiteApi.GetAsync("member_presence?select=profile_id,online,in_game,updated_at,ship,location,system,locomotion,health,cards,profiles(pseudo)&online=eq.true&in_game=eq.true&limit=100");
+            SetCorpoMates(doc.RootElement);
+        }
+        catch (Exception ex) { Diagnostic.Log("Corpo en direct (affichage en jeu) : " + ex.Message); }
+    }
+
+    /// <summary>Relais : nouvel état reçu. Carte en jeu, badge et page Corpo mis à jour sans rien relire.</summary>
+    private void OnRelayChanged()
+    {
+        var rows = _relay.Snapshot();
+        if (_relay.Connected)
+        {
+            using var doc = JsonDocument.Parse(new System.Text.Json.Nodes.JsonArray(rows.Where(r => r["online"]?.GetValue<bool>() == true && r["in_game"]?.GetValue<bool>() == true)
+                .Select(r => (System.Text.Json.Nodes.JsonNode)r.DeepClone()).ToArray()).ToJsonString());
+            SetCorpoMates(doc.RootElement);
+        }
+        if (_window.Visible && _window.WindowState != FormWindowState.Minimized) PostCorpo();
+    }
+
+    private void SetCorpoMates(JsonElement array)
+    {
+        try
+        {
             var me = AuthService.Profile?.Id;
             var list = new List<CorpoMate>();
-            foreach (var r in doc.RootElement.EnumerateArray())
+            foreach (var r in array.EnumerateArray())
             {
                 string? Str(JsonElement e, string k) => e.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
                 if (Str(r, "profile_id") == me) continue;
@@ -1672,8 +1743,30 @@ public sealed class TrayApp : ApplicationContext
         if (!_window.Visible || _window.WindowState == FormWindowState.Minimized) return;
         try
         {
-            using var doc = await SiteApi.GetAsync("member_presence?select=*,profiles(pseudo,avatar_url,grade,absent_from,absent_to,absent_note)&order=updated_at.desc&limit=200");
-            var rows = System.Text.Json.Nodes.JsonNode.Parse(doc.RootElement.GetRawText()) as System.Text.Json.Nodes.JsonArray ?? new();
+            // Avec le relais, la base du site ne sert plus qu'aux membres hors ligne (et aux anciennes versions) : relue toutes les 30 s au plus
+            if (!_relay.Connected || _corpoSnapshot == null || DateTime.UtcNow - _corpoSnapshotAt > TimeSpan.FromSeconds(30))
+            {
+                using var doc = await SiteApi.GetAsync("member_presence?select=*,profiles(pseudo,avatar_url,grade,absent_from,absent_to,absent_note)&order=updated_at.desc&limit=200");
+                _corpoSnapshot = System.Text.Json.Nodes.JsonNode.Parse(doc.RootElement.GetRawText()) as System.Text.Json.Nodes.JsonArray ?? new();
+                _corpoSnapshotAt = DateTime.UtcNow;
+            }
+            PostCorpo();
+        }
+        catch (Exception ex) { Diagnostic.Log("Corpo en direct (lecture) : " + ex.Message); }
+    }
+
+    /// <summary>Page Corpo : derniers états lus sur le site, remplacés par ceux reçus en direct du relais.</summary>
+    private void PostCorpo()
+    {
+        try
+        {
+            var byId = new Dictionary<string, System.Text.Json.Nodes.JsonObject>();
+            foreach (var r in (_corpoSnapshot ?? new()).OfType<System.Text.Json.Nodes.JsonObject>())
+                if (r["profile_id"]?.GetValue<string>() is { } id) byId[id] = (System.Text.Json.Nodes.JsonObject)r.DeepClone();
+            foreach (var r in _relay.Snapshot())
+                if (r["profile_id"]?.GetValue<string>() is { } id) byId[id] = r;
+            if (_corpoSnapshot == null && byId.Count == 0) return;
+            var rows = new System.Text.Json.Nodes.JsonArray(byId.Values.OrderByDescending(r => r["updated_at"]?.ToString()).Select(r => (System.Text.Json.Nodes.JsonNode)r).ToArray());
             foreach (var r in rows.OfType<System.Text.Json.Nodes.JsonObject>())
             {
                 var id = HoloStore.IdFor(r["ship_class"]?.GetValue<string?>(), r["ship"]?.GetValue<string?>());
@@ -1692,9 +1785,9 @@ public sealed class TrayApp : ApplicationContext
             }
             var t = _telemetry.Latest;
             var mine = t is { GameState: 3 } ? new { location = t.Place, body = t.Body, system = t.StarSystem } : null;
-            _window.Post("corpo", new { rows, mine, me = AuthService.Profile?.Id, share = _settings.ShareLive, now = DateTime.UtcNow.ToString("o") });
+            _window.Post("corpo", new { rows, mine, me = AuthService.Profile?.Id, share = _settings.ShareLive, live = _relay.Connected, now = DateTime.UtcNow.ToString("o") });
         }
-        catch (Exception ex) { Diagnostic.Log("Corpo en direct (lecture) : " + ex.Message); }
+        catch (Exception ex) { Diagnostic.Log("Corpo en direct (affichage) : " + ex.Message); }
     }
 
     /* ===================================================== connexion Discord */
@@ -2253,7 +2346,7 @@ public sealed class TrayApp : ApplicationContext
         var alert = _settings.TelemetryAlerts ? _alerts.Current : null;
         _telPanel.HelmetWarning = _settings.TelemetryAlerts ? _alerts.NoHelmet : null;
         // Carte « Corpo en direct » choisie pour l'affichage en jeu : membres relus toutes les 10 s
-        if (SelectedCards().Contains("corpo") && AuthService.SignedIn && DateTime.UtcNow >= _corpoOverlayNext)
+        if (SelectedCards().Contains("corpo") && AuthService.SignedIn && !_relay.Connected && DateTime.UtcNow >= _corpoOverlayNext)
         {
             _corpoOverlayNext = DateTime.UtcNow.AddSeconds(20);
             _ = LoadCorpoOverlayAsync();
@@ -2510,6 +2603,11 @@ public sealed class TrayApp : ApplicationContext
         {
             try { Task.Run(() => SiteApi.RpcAsync("presence_update", new { p = new { online = false } })).Wait(TimeSpan.FromSeconds(3)); } catch { /* hors ligne au bout de 2 min de toute façon */ }
         }
+        if (_settings.ShareLive && _relay.Connected)
+        {
+            try { Task.Run(() => _relay.SendAsync(new { t = "p", p = new { online = false } })).Wait(TimeSpan.FromSeconds(2)); } catch { /* hors ligne au bout de 30 s de toute façon */ }
+        }
+        _relay.Dispose();
         _overlay.Dispose();
         _window.Dispose();
         base.ExitThreadCore();
