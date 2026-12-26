@@ -14,6 +14,12 @@ namespace ParallaxSignature;
 public sealed class LiveRelay : IDisposable
 {
     public const string Url = "wss://live.parallax-solutions.org/ws";
+    // Secours si l'hébergeur bloque les WebSockets : envoi par POST et réception par « long polling »
+    public const string HttpBase = "https://live.parallax-solutions.org/api/";
+    private static readonly HttpClient Http = new(new HttpClientHandler { AutomaticDecompression = System.Net.DecompressionMethods.All }) { Timeout = TimeSpan.FromSeconds(40) };
+    private bool _httpMode;
+    private int _wsFails;
+    private long _since = -1;
 
     private readonly CancellationTokenSource _cts = new();
     private readonly SemaphoreSlim _sendLock = new(1, 1);
@@ -38,6 +44,21 @@ public sealed class LiveRelay : IDisposable
     /// <summary>Envoie un message au relais (ignoré si la connexion n'est pas prête).</summary>
     public async Task<bool> SendAsync(object message)
     {
+        if (_httpMode)
+        {
+            var json = JsonSerializer.Serialize(message);
+            if (json.Contains("\"t\":\"auth\"")) return true; // en HTTP, le jeton part avec chaque requête
+            try
+            {
+                using var req = new HttpRequestMessage(HttpMethod.Post, HttpBase + "p") { Content = new StringContent(json, Encoding.UTF8, "application/json") };
+                req.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", await AuthService.EnsureTokenAsync());
+                using var cts = CancellationTokenSource.CreateLinkedTokenSource(_cts.Token);
+                cts.CancelAfter(8000);
+                using var res = await Http.SendAsync(req, cts.Token);
+                return res.IsSuccessStatusCode;
+            }
+            catch (Exception ex) { Diagnostic.Log("Relais corpo (envoi HTTP) : " + ex.Message); return false; }
+        }
         var ws = _ws;
         if (ws is not { State: WebSocketState.Open }) return false;
         var data = JsonSerializer.SerializeToUtf8Bytes(message);
@@ -59,6 +80,12 @@ public sealed class LiveRelay : IDisposable
         while (!_cts.IsCancellationRequested)
         {
             if (!AuthService.SignedIn) { await Delay(5000); continue; }
+            if (_httpMode)
+            {
+                if (await PollOnceAsync()) wait = 2;
+                else { await Delay(wait * 1000); wait = Math.Min(120, wait * 2); }
+                continue;
+            }
             var accepted = false;
             try
             {
@@ -95,9 +122,46 @@ public sealed class LiveRelay : IDisposable
                 _ws = null;
                 if (Connected) { Connected = false; lock (_gate) _rows.Clear(); Raise(); }
             }
+            // WebSocket refusé deux fois de suite : on passe par HTTP (même relais, même sécurité)
+            if (!accepted && ++_wsFails >= 2) { _httpMode = true; _since = -1; Diagnostic.Log("Relais corpo : WebSocket indisponible, passage en mode HTTP"); continue; }
+            if (accepted) _wsFails = 0;
             // Reconnexion de plus en plus espacée tant que le relais ne répond pas (2 s → 2 min)
             await Delay(wait * 1000);
             wait = accepted ? 2 : Math.Min(120, wait * 2);
+        }
+    }
+
+    /// <summary>Mode HTTP : attend les changements (jusqu'à 25 s). Renvoie faux en cas d'échec.</summary>
+    private async Task<bool> PollOnceAsync()
+    {
+        try
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Get, HttpBase + "poll" + (_since >= 0 ? "?since=" + _since : ""));
+            req.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", await AuthService.EnsureTokenAsync());
+            using var res = await Http.SendAsync(req, _cts.Token);
+            if (!res.IsSuccessStatusCode) throw new HttpRequestException("relais " + (int)res.StatusCode);
+            if (JsonNode.Parse(await res.Content.ReadAsStringAsync(_cts.Token)) is not JsonObject m) throw new InvalidDataException("réponse illisible");
+            lock (_gate)
+            {
+                if (m["t"]?.GetValue<string>() == "hello") _rows.Clear();
+                if (m["rows"] is JsonArray rows)
+                    foreach (var r in rows.OfType<JsonObject>())
+                        if (r["profile_id"]?.GetValue<string>() is { } id) _rows[id] = (JsonObject)r.DeepClone();
+                if (m["gone"] is JsonArray gone)
+                    foreach (var g in gone) if (g?.GetValue<string>() is { } id) _rows.Remove(id);
+            }
+            _since = m["seq"]?.GetValue<long>() ?? -1;
+            Connected = true;
+            Raise();
+            return true;
+        }
+        catch (OperationCanceledException) when (_cts.IsCancellationRequested) { return false; }
+        catch (Exception ex)
+        {
+            Diagnostic.Log("Relais corpo (HTTP) : " + ex.Message);
+            _since = -1;
+            if (Connected) { Connected = false; lock (_gate) _rows.Clear(); Raise(); }
+            return false;
         }
     }
 
