@@ -1959,7 +1959,7 @@ public sealed class TrayApp : ApplicationContext
     }
 
     private System.Media.SoundPlayer? _hornPlayer;
-    /// <summary>Son de l'appel (cor original créé pour Parallax), joué une fois à l'arrivée de la question.</summary>
+    /// <summary>Son de l'appel (extrait 1:12 à 1:20 de « Horn war », fourni comme libre de droits), joué une fois à l'arrivée de la question.</summary>
     private void PlayCallHorn()
     {
         try
