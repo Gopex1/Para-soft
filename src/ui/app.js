@@ -1282,6 +1282,8 @@
         const d = alertsData || {};
         const s = state?.settings || {};
         $$('[data-role="alerts-toggle"]').forEach((i) => { i.checked = s.alertsInGame !== false; });
+        const vol = $('[data-role="call-volume"]');
+        if (vol && document.activeElement !== vol) { vol.value = s.callVolume ?? 80; $('[data-role="call-volume-label"]').textContent = `${vol.value} %`; }
         ['sos', 'cible', 'soins', 'transport'].forEach((k) => { const el = $(`[data-role="al-key-${k}"]`); if (el) el.textContent = s[`${k}Label`] || ''; });
         $('[data-role="al-offline"]').hidden = !!d.live;
         $$('[data-alert]').forEach((b) => { b.disabled = !d.live; });
@@ -1309,6 +1311,9 @@
     }
     $$('[data-alert]').forEach((b) => b.addEventListener('click', () => send('sendAlert', { kind: b.dataset.alert })));
     $$('[data-role="alerts-toggle"]').forEach((i) => i.addEventListener('change', (e) => send('setAlertsInGame', { on: e.target.checked })));
+    $('[data-role="call-volume"]').addEventListener('input', (e) => { $('[data-role="call-volume-label"]').textContent = `${e.target.value} %`; });
+    $('[data-role="call-volume"]').addEventListener('change', (e) => send('setCallVolume', { value: Number(e.target.value) }));
+    $('[data-action="test-call-sound"]').addEventListener('click', () => send('setCallVolume', { value: Number($('[data-role="call-volume"]').value), test: true }));
     $('[data-role="al-presets"]').addEventListener('click', (e) => {
         const b = e.target.closest('[data-preset]');
         if (!b) return;

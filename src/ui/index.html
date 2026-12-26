@@ -433,6 +433,12 @@
                         <span><strong>Afficher les alertes en jeu</strong><small>Par-dessus Star Citizen, en haut à droite. Les touches se changent dans Réglages.</small></span>
                         <input type="checkbox" class="switch" data-role="alerts-toggle">
                     </label>
+                    <div class="al-vol">
+                        <span><strong>Volume du son de l’appel</strong><small>Joué quand le chef de raid fait l’appel. À 0 %, l’appel est silencieux.</small></span>
+                        <input type="range" min="0" max="100" step="5" data-role="call-volume">
+                        <b data-role="call-volume-label">80 %</b>
+                        <button class="btn btn-ghost btn-small" type="button" data-action="test-call-sound">Tester</button>
+                    </div>
                     <div class="al-feed">
                         <h3>Dernières alertes</h3>
                         <div data-role="al-feed"><p class="hint">Aucune alerte pour le moment.</p></div>

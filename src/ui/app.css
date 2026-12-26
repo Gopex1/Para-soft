@@ -1070,3 +1070,8 @@ select.input option { background: #0a0b0d; }
 .al-tag.appel { color: #B98CFF; border-color: rgba(185,140,255,.5); background: rgba(185,140,255,.08); }
 .al-tag.pret { color: #3DD68C; border-color: rgba(61,214,140,.5); background: rgba(61,214,140,.08); }
 .al-tag.pas_pret { color: #FF6B66; border-color: rgba(255,59,66,.5); background: rgba(255,59,66,.08); }
+
+.al-vol { display: grid; grid-template-columns: minmax(0, 1fr) 140px 46px auto; gap: 12px; align-items: center; }
+.al-vol span { display: grid; gap: 2px; } .al-vol small { color: var(--color-text-muted); font-size: 12px; }
+.al-vol input[type=range] { width: 100%; accent-color: var(--color-primary); }
+.al-vol b { text-align: right; font-variant-numeric: tabular-nums; }

@@ -63,6 +63,7 @@ public sealed class Settings
     public int TransportKey { get; set; } = (int)Keys.F12;
     public int TransportModifiers { get; set; } = HotkeyWindow.MOD_CONTROL | HotkeyWindow.MOD_SHIFT;
     public bool AlertsInGame { get; set; } = true;
+    public int CallVolume { get; set; } = 80;   // volume du son de l'appel, 0 à 100
     // Réponse à l'appel du chef de raid (actives seulement pendant un appel)
     public int ReadyYesKey { get; set; } = (int)Keys.O;
     public int ReadyYesModifiers { get; set; } = HotkeyWindow.MOD_CONTROL | HotkeyWindow.MOD_SHIFT;

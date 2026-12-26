@@ -386,6 +386,7 @@ public sealed class TrayApp : ApplicationContext
                 soinsKey = _settings.SoinsKey, soinsModifiers = _settings.SoinsModifiers, soinsLabel = Settings.KeyLabel(_settings.SoinsKey, _settings.SoinsModifiers),
                 transportKey = _settings.TransportKey, transportModifiers = _settings.TransportModifiers, transportLabel = Settings.KeyLabel(_settings.TransportKey, _settings.TransportModifiers),
                 alertsInGame = _settings.AlertsInGame,
+                callVolume = _settings.CallVolume,
                 readyYesKey = _settings.ReadyYesKey, readyYesModifiers = _settings.ReadyYesModifiers, readyYesLabel = Settings.KeyLabel(_settings.ReadyYesKey, _settings.ReadyYesModifiers),
                 readyNoKey = _settings.ReadyNoKey, readyNoModifiers = _settings.ReadyNoModifiers, readyNoLabel = Settings.KeyLabel(_settings.ReadyNoKey, _settings.ReadyNoModifiers),
                 joy = Actions.ToDictionary(a => a.Name, a => _settings.Joy.TryGetValue(a.Name, out var jb) ? jb.Label : null),
@@ -474,6 +475,11 @@ public sealed class TrayApp : ApplicationContext
                         al["to"] = to.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.String).Select(x => x.GetString()!).Take(200).ToArray();
                     _ = SendAlertAsync(al);
                 }
+                break;
+            case "setCallVolume":
+                _settings.CallVolume = m.TryGetProperty("value", out var cv) && cv.ValueKind == JsonValueKind.Number ? Math.Clamp(cv.GetInt32(), 0, 100) : _settings.CallVolume;
+                _settings.Save();
+                if (m.TryGetProperty("test", out var ct) && ct.ValueKind == JsonValueKind.True) PlayCallHorn();
                 break;
             case "setAlertsInGame":
                 _settings.AlertsInGame = m.TryGetProperty("on", out var aig) && aig.ValueKind == JsonValueKind.True;
@@ -1958,22 +1964,53 @@ public sealed class TrayApp : ApplicationContext
         }
     }
 
+    private byte[]? _hornWav;
     private System.Media.SoundPlayer? _hornPlayer;
     /// <summary>Son de l'appel (extrait 1:12 à 1:20 de « Horn war », fourni comme libre de droits), joué une fois à l'arrivée de la question.</summary>
     private void PlayCallHorn()
     {
         try
         {
-            if (_hornPlayer == null)
+            var vol = Math.Clamp(_settings.CallVolume, 0, 100);
+            if (vol == 0) return;
+            if (_hornWav == null)
             {
-                var stream = typeof(TrayApp).Assembly.GetManifestResourceStream("call-horn.wav");
+                using var stream = typeof(TrayApp).Assembly.GetManifestResourceStream("call-horn.wav");
                 if (stream == null) return;
-                _hornPlayer = new System.Media.SoundPlayer(stream);
-                _hornPlayer.Load();
+                using var ms = new MemoryStream();
+                stream.CopyTo(ms);
+                _hornWav = ms.ToArray();
             }
+            // Volume réglable : échantillons 16 bits multipliés avant lecture (le lecteur Windows n'a pas de volume)
+            var data = (byte[])_hornWav.Clone();
+            var start = WavDataOffset(data);
+            var k = vol / 100.0;
+            for (var i = start; i + 1 < data.Length; i += 2)
+            {
+                var v = (short)(data[i] | (data[i + 1] << 8));
+                var s2 = (short)Math.Clamp(v * k, short.MinValue, short.MaxValue);
+                data[i] = (byte)(s2 & 0xFF);
+                data[i + 1] = (byte)((s2 >> 8) & 0xFF);
+            }
+            _hornPlayer?.Stop();
+            _hornPlayer?.Dispose();
+            _hornPlayer = new System.Media.SoundPlayer(new MemoryStream(data));
             _hornPlayer.Play();
         }
         catch (Exception ex) { Diagnostic.Log("Son de l'appel : " + ex.Message); }
+    }
+
+    /// <summary>Début des échantillons dans un fichier WAV (après le bloc « data »).</summary>
+    private static int WavDataOffset(byte[] wav)
+    {
+        for (var i = 12; i + 8 <= wav.Length;)
+        {
+            var id = System.Text.Encoding.ASCII.GetString(wav, i, 4);
+            var size = BitConverter.ToInt32(wav, i + 4);
+            if (id == "data") return i + 8;
+            i += 8 + size + (size & 1);
+        }
+        return 44;
     }
 
     private void AnswerCall(string answer)
