@@ -76,6 +76,12 @@ public sealed class AlertOverlayForm : Form
         _tick.Start();
     }
 
+    public void Remove(string id)
+    {
+        if (_items.RemoveAll(x => x.Id == id) == 0) return;
+        Layout_();
+    }
+
     private void Prune()
     {
         var now = DateTime.UtcNow;
@@ -98,6 +104,7 @@ public sealed class AlertOverlayForm : Form
     private static (Color c, string glyph, bool text) Style(string kind) => kind switch
     {
         "sos" => (Color.FromArgb(229, 9, 20), "SOS", true),
+        "appel" => (Color.FromArgb(185, 140, 255), "?", true),
         "ordre" => (Color.FromArgb(50, 139, 255), "⚑", false),
         "message" => (Color.FromArgb(50, 139, 255), "✉", false),
         "cible" => (Color.FromArgb(245, 165, 36), "◎", false),

@@ -44,10 +44,10 @@ public sealed class LiveRelay : IDisposable
     public Dictionary<string, JsonObject> Ops() { lock (_gate) return _ops.ToDictionary(k => k.Key, v => (JsonObject)v.Value.DeepClone()); }
 
     /// <summary>Chef de la sortie ou officier : lancer, mettre en pause, reprendre, changer de phase, terminer.</summary>
-    public async Task<string?> SendOpAsync(string raidId, string action, string? phase)
+    public async Task<string?> SendOpAsync(string raidId, string action, string? phase, string? call = null, string? answer = null)
     {
         if (!Connected) return "relais_injoignable";
-        var body = new Dictionary<string, object?> { ["raid"] = raidId, ["action"] = action, ["phase"] = phase };
+        var body = new Dictionary<string, object?> { ["raid"] = raidId, ["action"] = action, ["phase"] = phase, ["call"] = call, ["answer"] = answer };
         if (!_httpMode) { body["t"] = "op"; return await SendAsync(body) ? null : "envoi_impossible"; }
         try
         {

@@ -23,7 +23,7 @@
     let settingsDirty = false;
     let oreSystem = '';
     let seenRefinery = 0;
-    const pending = { read: null, zone: null, refinery: null, value: null, valueZone: null, sos: null, cible: null, soins: null, transport: null };
+    const pending = { read: null, zone: null, refinery: null, value: null, valueZone: null, sos: null, cible: null, soins: null, transport: null, readyYes: null, readyNo: null };
     let joyPending = {};          // boutons de manette modifiés (non encore enregistrés)
     let joyWaiting = null;        // action qui attend un bouton
     let statsData = null;
@@ -619,7 +619,7 @@
         $('[data-key="value"]').value = s.valueLabel;
         $('[data-key="valueZone"]').value = s.valueZoneLabel;
         $('[data-role="value-auto"]').checked = s.valueAuto;
-        ['sos', 'cible', 'soins', 'transport'].forEach((k) => {
+        ['sos', 'cible', 'soins', 'transport', 'readyYes', 'readyNo'].forEach((k) => {
             pending[k] = { key: s[`${k}Key`], mods: s[`${k}Modifiers`], label: s[`${k}Label`] };
             $(`[data-key="${k}"]`).value = s[`${k}Label`] || '';
         });
@@ -721,7 +721,7 @@
 
     $('[data-role="settings"]').addEventListener('submit', (e) => {
         e.preventDefault();
-        const keys = [pending.read, pending.zone, pending.refinery, pending.value, pending.valueZone, pending.sos, pending.cible, pending.soins, pending.transport].map((k) => `${k.key}:${k.mods}`);
+        const keys = [pending.read, pending.zone, pending.refinery, pending.value, pending.valueZone, pending.sos, pending.cible, pending.soins, pending.transport, pending.readyYes, pending.readyNo].map((k) => `${k.key}:${k.mods}`);
         if (new Set(keys).size < keys.length) {
             toast('Chaque action doit avoir sa propre touche.', 'error');
             return;
@@ -737,6 +737,8 @@
             cibleKey: pending.cible.key, cibleModifiers: pending.cible.mods,
             soinsKey: pending.soins.key, soinsModifiers: pending.soins.mods,
             transportKey: pending.transport.key, transportModifiers: pending.transport.mods,
+            readyYesKey: pending.readyYes.key, readyYesModifiers: pending.readyYes.mods,
+            readyNoKey: pending.readyNo.key, readyNoModifiers: pending.readyNo.mods,
             joy: joyPending,
             overlayPosition: $('[data-role="position"] .is-on')?.dataset.value || 'top',
             overlaySeconds: Number($('[data-role="seconds"]').value),
@@ -1336,7 +1338,7 @@
     const raidLocal = {};     // raid -> entrées locales du journal
     const PHASES = ['Préparation', 'Trajet', 'Objectif', 'Combat', 'Repli', 'Retour'];
     const FRESH = 120000;
-    const LOG_LABEL = { debut: 'Début', pause: 'Pause', reprise: 'Reprise', phase: 'Phase', fin: 'Fin', sos: 'SOS', cible: 'Cible', soins: 'Soins', transport: 'Transport', ordre: 'Ordre', message: 'Message', arrivee: 'Arrivée', depart: 'Départ' };
+    const LOG_LABEL = { appel: 'Appel', pret: 'Prêt', pas_pret: 'Pas prêt', debut: 'Début', pause: 'Pause', reprise: 'Reprise', phase: 'Phase', fin: 'Fin', sos: 'SOS', cible: 'Cible', soins: 'Soins', transport: 'Transport', ordre: 'Ordre', message: 'Message', arrivee: 'Arrivée', depart: 'Départ' };
     function opClock(op) {
         if (!op?.started_at) return { text: '00:00:00', paused: false };
         const end = op.ended_at ? new Date(op.ended_at).getTime() : op.paused_at ? new Date(op.paused_at).getTime() : Date.now();
@@ -1423,12 +1425,20 @@
         }).join('');
         const log = [...(op?.log || []), ...(raidLocal[raid.id] || [])].sort((a, b) => b.at.localeCompare(a.at)).slice(0, 25);
         const can = raid.can_control;
+        const call = op?.call;
         $('[data-role="rp-orders"]').hidden = !can;
         const lead = !can ? '' : !op?.started_at || op.ended_at
-            ? `<div class="rp-lead"><button class="btn btn-primary" type="button" data-op="start">${op?.ended_at ? 'Relancer l’opération' : 'Lancer l’opération'}</button></div>`
-            : `<div class="rp-lead"><button class="btn btn-ghost" type="button" data-op="${op.paused_at ? 'resume' : 'pause'}">${op.paused_at ? 'Relancer le chrono' : 'Mettre le chrono en pause'}</button>
+            ? `<div class="rp-lead"><button class="btn btn-primary" type="button" data-op="start">${op?.ended_at ? 'Relancer l’opération' : 'Lancer l’opération'}</button><button class="btn btn-ghost" type="button" data-op="call">${call ? 'Refaire l’appel' : 'Appel'}</button></div>`
+            : `<div class="rp-lead"><button class="btn btn-ghost" type="button" data-op="call">${call ? 'Refaire l’appel' : 'Appel'}</button><button class="btn btn-ghost" type="button" data-op="${op.paused_at ? 'resume' : 'pause'}">${op.paused_at ? 'Relancer le chrono' : 'Mettre le chrono en pause'}</button>
                 <select class="input" data-role="op-phase">${PHASES.map((p) => `<option${p === op.phase ? ' selected' : ''}>${p}</option>`).join('')}</select>
                 <button class="btn btn-ghost danger" type="button" data-op="end">Terminer l’opération</button></div>`;
+        // Appel : qui est prêt
+        const callBlock = call ? (() => {
+            const ans = call.answers || {};
+            const n = (raid.members || []).length, yes = Object.values(ans).filter((a) => a.a === 'pret').length, no = Object.values(ans).filter((a) => a.a === 'pas_pret').length;
+            return `<div class="rp-call"><h3>Appel · ${yes} prêt${yes > 1 ? 's' : ''}, ${no} pas prêt${no > 1 ? 's' : ''}, ${n - yes - no} sans réponse<span>par ${esc(call.by || '')} · ${alertAgo(call.at)}</span></h3>
+              <div class="rp-call-list">${(raid.members || []).map((m) => { const a = ans[m.id]?.a; return `<span class="rp-ans ${a || 'wait'}">${a === 'pret' ? '✓ ' : a === 'pas_pret' ? '✕ ' : '… '}${esc(m.pseudo)}</span>`; }).join('')}</div></div>`;
+        })() : '';
         root.innerHTML = `
           ${raids.length > 1 ? `<div class="rp-tabs">${raids.map((r) => `<button type="button" data-raid-tab="${esc(r.id)}" class="${r.id === raid.id ? 'on' : ''}">${esc(r.title)}${r.op?.started_at && !r.op.ended_at ? ' ●' : ''}</button>`).join('')}</div>` : ''}
           <div class="rp-head">
@@ -1437,7 +1447,7 @@
             <div class="rp-kpis"><div class="rp-k"><b>${inGame}/${(raid.members || []).length}</b><span>en jeu</span></div><div class="rp-k ${fireN ? 'r' : ''}"><b>${fireN}</b><span>sous le feu</span></div><div class="rp-k ${hurt ? 'o' : ''}"><b>${hurt}</b><span>blessés</span></div><div class="rp-k ${dead ? 'd' : ''}"><b>${dead}</b><span>morts</span></div></div>
           </div>
           ${lastOrder ? `<div class="rp-order"><i>⚑</i><b>${esc(lastOrder.title || 'Ordre')}${lastOrder.text ? ' — ' + esc(lastOrder.text) : ''}</b><span>ordre de ${esc(lastOrder.pseudo)} · ${alertAgo(lastOrder.at)}</span></div>` : ''}
-          <div class="rp-body"><div><div class="rp-ships">${ships}</div>${lead}</div>
+          <div class="rp-body"><div><div class="rp-ships">${ships}</div>${lead}${callBlock}</div>
             <div class="rp-feed"><h3>Journal de l’opération</h3>${log.length ? log.map((e) => `<div class="rp-fi"><span class="al-tag ${esc(e.kind)}">${esc(LOG_LABEL[e.kind] || e.kind)}</span><span class="t">${e.by ? `<b>${esc(e.by)}</b> · ` : ''}${esc(e.text || '')}</span><span class="w">${alertAgo(e.at)}</span></div>`).join('') : '<p class="hint">Rien pour l’instant.</p>'}</div>
           </div>`;
     }
@@ -1452,6 +1462,10 @@
         }
         if (e.target.closest('[data-go-alerts]')) $('[data-role="rp-orders"]').scrollIntoView({ behavior: 'smooth', block: 'start' });
     });
+    $$('[data-call-answer]').forEach((b) => b.addEventListener('click', () => {
+        $('[data-role="call-modal"]').hidden = true;
+        send('raidOp', { action: 'answer', answer: b.dataset.callAnswer });
+    }));
     // Ordres et messages de la page Raid : toujours vers les participants de la sortie affichée
     $('[data-role="rp-presets"]').addEventListener('click', (e) => {
         const b = e.target.closest('[data-rp-preset]');
@@ -1506,6 +1520,13 @@
         else if (msg.type === 'update') renderUpdate(p);
         else if (msg.type === 'alerts') { alertsData = p; renderAlertsPage(); }
         else if (msg.type === 'raid') { raidData = p; renderRaid(); }
+        else if (msg.type === 'callPrompt') {
+            $('[data-role="call-title"]').textContent = 'Êtes-vous prêt ?';
+            $('[data-role="call-sub"]').textContent = `${p.by} fait l’appel pour « ${p.title} ».`;
+            $('[data-role="call-keys"]').textContent = `En jeu : ${p.yes} pour prêt, ${p.no} pour pas prêt.`;
+            $('[data-role="call-modal"]').hidden = false;
+        }
+        else if (msg.type === 'callDone') $('[data-role="call-modal"]').hidden = true;
         else if (msg.type === 'refineryCapture') openRefinery(p);
         else if (msg.type === 'refinerySaved') { if (p.ok) $('[data-role="refinery-modal"]').hidden = true; saving = false; }
         else if (msg.type === 'refineryChoose') openChoose(p);

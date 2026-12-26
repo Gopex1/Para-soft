@@ -774,6 +774,28 @@
                                 <button class="link-btn joy-clear" type="button" data-joy-clear="transport" hidden>Retirer</button>
                             </div>
                         </div>
+                        <div class="field key-field">
+                            <label class="field-label" for="key-readyYes">Appel : je suis prêt</label>
+                            <input class="input key-input" id="key-readyYes" type="text" readonly data-key="readyYes">
+                            <div class="joy-row">
+                                <button class="joy-btn" type="button" data-joy="readyYes" title="Associer un bouton de joystick, HOTAS ou manette">
+                                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9h12a4 4 0 0 1 4 4v1a3 3 0 0 1-5.2 2l-1.3-1.5h-7L7.2 16A3 3 0 0 1 2 14v-1a4 4 0 0 1 4-4zM7 11v3M5.5 12.5h3M15.5 12h.01M18 13.5h.01"/></svg>
+                                    <span data-joy-label="readyYes">Bouton manette…</span>
+                                </button>
+                                <button class="link-btn joy-clear" type="button" data-joy-clear="readyYes" hidden>Retirer</button>
+                            </div>
+                        </div>
+                        <div class="field key-field">
+                            <label class="field-label" for="key-readyNo">Appel : pas prêt</label>
+                            <input class="input key-input" id="key-readyNo" type="text" readonly data-key="readyNo">
+                            <div class="joy-row">
+                                <button class="joy-btn" type="button" data-joy="readyNo" title="Associer un bouton de joystick, HOTAS ou manette">
+                                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9h12a4 4 0 0 1 4 4v1a3 3 0 0 1-5.2 2l-1.3-1.5h-7L7.2 16A3 3 0 0 1 2 14v-1a4 4 0 0 1 4-4zM7 11v3M5.5 12.5h3M15.5 12h.01M18 13.5h.01"/></svg>
+                                    <span data-joy-label="readyNo">Bouton manette…</span>
+                                </button>
+                                <button class="link-btn joy-clear" type="button" data-joy-clear="readyNo" hidden>Retirer</button>
+                            </div>
+                        </div>
                     </div>
                 </article>
 
@@ -914,6 +936,20 @@
             </article>
         </section>
     </main>
+</div>
+
+<!-- Appel du chef de raid -->
+<div class="modal-back" data-role="call-modal" hidden>
+    <div class="modal call-modal">
+        <p class="eyebrow">Appel</p>
+        <h2 data-role="call-title">Êtes-vous prêt ?</h2>
+        <p class="hint" data-role="call-sub"></p>
+        <div class="call-btns">
+            <button class="btn call-yes" type="button" data-call-answer="pret">Prêt</button>
+            <button class="btn call-no" type="button" data-call-answer="pas_pret">Pas prêt</button>
+        </div>
+        <p class="hint" data-role="call-keys"></p>
+    </div>
 </div>
 
 <!-- Ordre de raffinage lu à l'écran -->

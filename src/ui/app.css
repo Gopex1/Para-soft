@@ -1051,3 +1051,22 @@ select.input option { background: #0a0b0d; }
 .rp-lead select.input { padding: 0 34px 0 12px; line-height: 36px; }
 
 .rp-orders { margin-top: 16px; max-width: 760px; }
+
+/* Appel du chef de raid */
+.call-modal { max-width: 440px; text-align: center; }
+.call-modal h2 { margin: 4px 0 6px; font: 600 24px var(--font-heading); }
+.call-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 18px 0 10px; }
+.call-btns .btn { height: 58px; font-size: 16px; }
+.call-yes { background: #1f8f55; color: #fff; } .call-yes:hover { background: #26a865; }
+.call-no { background: #3a1416; color: #FF8A8E; border: 1px solid rgba(229,9,20,.6); } .call-no:hover { background: #4d1a1d; }
+.rp-call { margin-top: 14px; background: var(--color-surface); border: 1px solid rgba(185,140,255,.45); border-radius: 12px; padding: 12px 14px; }
+.rp-call h3 { margin: 0 0 8px; font: 600 12px var(--font-body); letter-spacing: .12em; text-transform: uppercase; color: #B98CFF; display: flex; gap: 10px; }
+.rp-call h3 span { margin-left: auto; color: var(--color-text-muted); letter-spacing: 0; text-transform: none; font-weight: 500; }
+.rp-call-list { display: flex; flex-wrap: wrap; gap: 6px; }
+.rp-ans { font: 600 12.5px var(--font-body); padding: 4px 10px; border-radius: 999px; border: 1px solid; }
+.rp-ans.pret { color: #3DD68C; border-color: rgba(61,214,140,.5); background: rgba(61,214,140,.08); }
+.rp-ans.pas_pret { color: #FF6B66; border-color: rgba(255,59,66,.5); background: rgba(255,59,66,.08); }
+.rp-ans.wait { color: var(--color-text-muted); border-color: #45494F; }
+.al-tag.appel { color: #B98CFF; border-color: rgba(185,140,255,.5); background: rgba(185,140,255,.08); }
+.al-tag.pret { color: #3DD68C; border-color: rgba(61,214,140,.5); background: rgba(61,214,140,.08); }
+.al-tag.pas_pret { color: #FF6B66; border-color: rgba(255,59,66,.5); background: rgba(255,59,66,.08); }

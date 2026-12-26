@@ -15,6 +15,7 @@ public sealed class HotkeyWindow : NativeWindow, IDisposable
     private const int WM_HOTKEY = 0x0312;
     public const int ReadId = 1, ZoneId = 2, RefineryId = 3, ValueId = 4, ValueZoneId = 5;
     public const int SosId = 6, CibleId = 7, SoinsId = 8, TransportId = 9;   // alertes à la corpo
+    public const int ReadyYesId = 10, ReadyNoId = 11;   // réponse à l'appel du chef de raid
 
     [DllImport("user32.dll", SetLastError = true)]
     private static extern bool RegisterHotKey(IntPtr hWnd, int id, uint fsModifiers, uint vk);

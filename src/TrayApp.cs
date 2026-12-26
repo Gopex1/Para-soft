@@ -22,8 +22,12 @@ public sealed class TrayApp : ApplicationContext
     {
         ("read", HotkeyWindow.ReadId), ("zone", HotkeyWindow.ZoneId), ("refinery", HotkeyWindow.RefineryId),
         ("value", HotkeyWindow.ValueId), ("valueZone", HotkeyWindow.ValueZoneId),
-        ("sos", HotkeyWindow.SosId), ("cible", HotkeyWindow.CibleId), ("soins", HotkeyWindow.SoinsId), ("transport", HotkeyWindow.TransportId)
+        ("sos", HotkeyWindow.SosId), ("cible", HotkeyWindow.CibleId), ("soins", HotkeyWindow.SoinsId), ("transport", HotkeyWindow.TransportId),
+        ("readyYes", HotkeyWindow.ReadyYesId), ("readyNo", HotkeyWindow.ReadyNoId)
     };
+    // Appel du chef de raid en attente de réponse
+    private (string Raid, string Call, string Title, string By)? _pendingCall;
+    private readonly HashSet<string> _callsSeen = new();
     // Alertes à la corpo : affichage par-dessus le jeu et historique
     private readonly AlertOverlayForm _alertOverlay = new();
     private readonly List<System.Text.Json.Nodes.JsonObject> _alertFeed = new();
@@ -209,7 +213,7 @@ public sealed class TrayApp : ApplicationContext
         };
         _relay.AlertReceived += a => { try { _window.BeginInvoke(new Action(() => OnAlertReceived(a))); } catch { /* fenêtre fermée */ } };
         _relay.AlertRefused += why => { try { _window.BeginInvoke(new Action(() => AlertRefusedToast(why))); } catch { } };
-        _relay.OpsChanged += () => { try { _window.BeginInvoke(new Action(() => { if (_raidInfos.Count == 0) _ = LoadRaidInfosAsync(true); PostRaid(); })); } catch { } };
+        _relay.OpsChanged += () => { try { _window.BeginInvoke(new Action(() => { if (_raidInfos.Count == 0) _ = LoadRaidInfosAsync(true); PostRaid(); CheckCalls(); })); } catch { } };
         _relay.OpRefused += why => { try { _window.BeginInvoke(new Action(() => Toast(why == "chef_ou_officiers" ? "Réservé au chef de la sortie et aux officiers." : "Action impossible (" + why + ").", "error"))); } catch { } };
         _relay.Start();
         _valueTimer.Tick += (_, _) => _ = AutoValueTickAsync();
@@ -307,7 +311,8 @@ public sealed class TrayApp : ApplicationContext
         if (!_hotkeys.Register(HotkeyWindow.ValueZoneId, _settings.ValueZoneModifiers, _settings.ValueZoneKey))
             problems.Add(Settings.KeyLabel(_settings.ValueZoneKey, _settings.ValueZoneModifiers));
         foreach (var (id, key, mods) in new[] { (HotkeyWindow.SosId, _settings.SosKey, _settings.SosModifiers), (HotkeyWindow.CibleId, _settings.CibleKey, _settings.CibleModifiers),
-                     (HotkeyWindow.SoinsId, _settings.SoinsKey, _settings.SoinsModifiers), (HotkeyWindow.TransportId, _settings.TransportKey, _settings.TransportModifiers) })
+                     (HotkeyWindow.SoinsId, _settings.SoinsKey, _settings.SoinsModifiers), (HotkeyWindow.TransportId, _settings.TransportKey, _settings.TransportModifiers),
+                     (HotkeyWindow.ReadyYesId, _settings.ReadyYesKey, _settings.ReadyYesModifiers), (HotkeyWindow.ReadyNoId, _settings.ReadyNoKey, _settings.ReadyNoModifiers) })
             if (!_hotkeys.Register(id, mods, key)) problems.Add(Settings.KeyLabel(key, mods));
         if (problems.Count > 0)
             _tray.ShowBalloonTip(8000, "Touche déjà utilisée",
@@ -381,6 +386,8 @@ public sealed class TrayApp : ApplicationContext
                 soinsKey = _settings.SoinsKey, soinsModifiers = _settings.SoinsModifiers, soinsLabel = Settings.KeyLabel(_settings.SoinsKey, _settings.SoinsModifiers),
                 transportKey = _settings.TransportKey, transportModifiers = _settings.TransportModifiers, transportLabel = Settings.KeyLabel(_settings.TransportKey, _settings.TransportModifiers),
                 alertsInGame = _settings.AlertsInGame,
+                readyYesKey = _settings.ReadyYesKey, readyYesModifiers = _settings.ReadyYesModifiers, readyYesLabel = Settings.KeyLabel(_settings.ReadyYesKey, _settings.ReadyYesModifiers),
+                readyNoKey = _settings.ReadyNoKey, readyNoModifiers = _settings.ReadyNoModifiers, readyNoLabel = Settings.KeyLabel(_settings.ReadyNoKey, _settings.ReadyNoModifiers),
                 joy = Actions.ToDictionary(a => a.Name, a => _settings.Joy.TryGetValue(a.Name, out var jb) ? jb.Label : null),
                 refineMethod = _settings.RefineMethod,
                 shareStats = _settings.ShareStats,
@@ -482,6 +489,7 @@ public sealed class TrayApp : ApplicationContext
                     var rid = m.TryGetProperty("raid", out var rr) ? rr.GetString() : null;
                     var act = m.TryGetProperty("action", out var ra) ? ra.GetString() : null;
                     var ph = m.TryGetProperty("phase", out var rp) && rp.ValueKind == JsonValueKind.String ? rp.GetString() : null;
+                    if (act == "answer") { AnswerCall(m.TryGetProperty("answer", out var an) ? an.GetString() ?? "pas_pret" : "pas_pret"); break; }
                     if (rid != null && act != null) _ = Task.Run(async () =>
                     {
                         var err = await _relay.SendOpAsync(rid, act, ph);
@@ -767,6 +775,10 @@ public sealed class TrayApp : ApplicationContext
         _settings.SoinsModifiers = Int("soinsModifiers", _settings.SoinsModifiers);
         _settings.TransportKey = Int("transportKey", _settings.TransportKey);
         _settings.TransportModifiers = Int("transportModifiers", _settings.TransportModifiers);
+        _settings.ReadyYesKey = Int("readyYesKey", _settings.ReadyYesKey);
+        _settings.ReadyYesModifiers = Int("readyYesModifiers", _settings.ReadyYesModifiers);
+        _settings.ReadyNoKey = Int("readyNoKey", _settings.ReadyNoKey);
+        _settings.ReadyNoModifiers = Int("readyNoModifiers", _settings.ReadyNoModifiers);
         // Boutons de manette : { joy: { read: { id, label } | null, … } }
         if (m.TryGetProperty("joy", out var joyEl) && joyEl.ValueKind == JsonValueKind.Object)
             foreach (var (name, _) in Actions)
@@ -820,8 +832,11 @@ public sealed class TrayApp : ApplicationContext
         {
             HotkeyWindow.ReadId => "lecture", HotkeyWindow.ZoneId => "ciblage", HotkeyWindow.RefineryId => "raffinage",
             HotkeyWindow.ValueId => "valeur du caillou", HotkeyWindow.ValueZoneId => "ciblage du panneau RESULTS",
-            HotkeyWindow.SosId => "SOS", HotkeyWindow.CibleId => "cible repérée", HotkeyWindow.SoinsId => "besoin de soins", _ => "besoin de transport"
+            HotkeyWindow.SosId => "SOS", HotkeyWindow.CibleId => "cible repérée", HotkeyWindow.SoinsId => "besoin de soins", HotkeyWindow.TransportId => "besoin de transport",
+            HotkeyWindow.ReadyYesId => "appel : prêt", _ => "appel : pas prêt"
         });
+        if (id == HotkeyWindow.ReadyYesId) { AnswerCall("pret"); return; }
+        if (id == HotkeyWindow.ReadyNoId) { AnswerCall("pas_pret"); return; }
         if (id == HotkeyWindow.SosId) { _ = SendAlertAsync(new() { ["kind"] = "sos" }); return; }
         if (id == HotkeyWindow.CibleId) { _ = SendAlertAsync(new() { ["kind"] = "cible" }); return; }
         if (id == HotkeyWindow.SoinsId) { _ = SendAlertAsync(new() { ["kind"] = "soins" }); return; }
@@ -1808,6 +1823,7 @@ public sealed class TrayApp : ApplicationContext
             }
             _raidInfos = list;
             PostRaid();
+            CheckCalls();
         }
         catch (Exception ex) { Diagnostic.Log("Raid en cours : " + ex.Message); }
     }
@@ -1911,6 +1927,56 @@ public sealed class TrayApp : ApplicationContext
         _telPanel.Operation = new OperationView(S(raid, "title") ?? "Sortie", T(S(op, "started_at")), T(S(op, "paused_at")), D(op, "paused_ms") ?? 0,
             op?["ended_at"] != null, S(op, "phase"), order_, order);
         TelemetryCards.OperationValue = new CardValue(S(raid, "title") ?? "Sortie", 1, null);
+    }
+
+    /// <summary>Nouvel appel du chef de raid : question par-dessus le jeu (touches) et dans la fenêtre (boutons).</summary>
+    private void CheckCalls()
+    {
+        var me = AuthService.Profile?.Id;
+        var ops = _relay.Ops();
+        foreach (var raid in _raidInfos.Where(r => r["mine"]?.GetValue<bool>() == true))
+        {
+            var rid = raid["id"]?.GetValue<string>() ?? "";
+            if (!ops.TryGetValue(rid, out var op) || op["call"] is not System.Text.Json.Nodes.JsonObject call) continue;
+            var cid = call["id"]?.GetValue<string>();
+            if (cid == null || _callsSeen.Contains(cid)) continue;
+            _callsSeen.Add(cid);
+            if (me != null && call["answers"]?[me] != null) continue;   // déjà répondu (autre poste)
+            var at = DateTime.TryParse(call["at"]?.GetValue<string>(), null, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out var t) ? t : DateTime.UtcNow;
+            if (DateTime.UtcNow - at > TimeSpan.FromMinutes(2)) continue;
+            var title = raid["title"]?.GetValue<string>() ?? "Sortie";
+            var by = call["by"]?.GetValue<string>() ?? "Le chef";
+            _pendingCall = (rid, cid, title, by);
+            var yes = Settings.KeyLabel(_settings.ReadyYesKey, _settings.ReadyYesModifiers);
+            var no = Settings.KeyLabel(_settings.ReadyNoKey, _settings.ReadyNoModifiers);
+            if (Binds.GameRunning())
+                _alertOverlay.Add(new AlertView("call:" + cid, "appel", $"Appel — êtes-vous prêt ? ({title})", $"{by} demande qui est prêt.", $"Prêt : {yes}   ·   Pas prêt : {no}", false, DateTime.UtcNow, 90));
+            _window.Post("callPrompt", new { raid = rid, call = cid, title, by, yes, no });
+            if (!_window.Visible || _window.WindowState == FormWindowState.Minimized)
+                try { _tray.ShowBalloonTip(8000, $"Appel — {title}", $"{by} demande qui est prêt. {yes} : prêt · {no} : pas prêt.", ToolTipIcon.Info); } catch { }
+        }
+    }
+
+    private void AnswerCall(string answer)
+    {
+        if (_pendingCall is not { } pc) return;
+        _pendingCall = null;
+        _alertOverlay.Remove("call:" + pc.Call);
+        _window.Post("callDone", new { call = pc.Call });
+        _ = Task.Run(async () =>
+        {
+            var err = await _relay.SendOpAsync(pc.Raid, "answer", null, pc.Call, answer);
+            _window.BeginInvoke(new Action(() =>
+            {
+                if (err != null) Toast(err == "appel_termine" ? "Cet appel est terminé." : "Réponse non envoyée (" + err + ").", "error");
+                else
+                {
+                    Toast(answer == "pret" ? "Réponse envoyée : prêt." : "Réponse envoyée : pas prêt.", "success");
+                    if (Binds.GameRunning())
+                        _alertOverlay.Add(new AlertView(Guid.NewGuid().ToString(), "appel", answer == "pret" ? "Vous êtes prêt ✓" : "Vous n’êtes pas prêt", pc.Title, null, false, DateTime.UtcNow, 4));
+                }
+            }));
+        });
     }
 
     /* --------------------------------------------- alertes : SOS, marqueurs, ordres et messages */
