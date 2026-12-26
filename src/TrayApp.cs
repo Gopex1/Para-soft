@@ -1952,9 +1952,28 @@ public sealed class TrayApp : ApplicationContext
             if (Binds.GameRunning())
                 _alertOverlay.Add(new AlertView("call:" + cid, "appel", $"Appel — êtes-vous prêt ? ({title})", $"{by} demande qui est prêt.", $"Prêt : {yes}   ·   Pas prêt : {no}", false, DateTime.UtcNow, 90));
             _window.Post("callPrompt", new { raid = rid, call = cid, title, by, yes, no });
+            PlayCallHorn();
             if (!_window.Visible || _window.WindowState == FormWindowState.Minimized)
                 try { _tray.ShowBalloonTip(8000, $"Appel — {title}", $"{by} demande qui est prêt. {yes} : prêt · {no} : pas prêt.", ToolTipIcon.Info); } catch { }
         }
+    }
+
+    private System.Media.SoundPlayer? _hornPlayer;
+    /// <summary>Son de l'appel (cor original créé pour Parallax), joué une fois à l'arrivée de la question.</summary>
+    private void PlayCallHorn()
+    {
+        try
+        {
+            if (_hornPlayer == null)
+            {
+                var stream = typeof(TrayApp).Assembly.GetManifestResourceStream("call-horn.wav");
+                if (stream == null) return;
+                _hornPlayer = new System.Media.SoundPlayer(stream);
+                _hornPlayer.Load();
+            }
+            _hornPlayer.Play();
+        }
+        catch (Exception ex) { Diagnostic.Log("Son de l'appel : " + ex.Message); }
     }
 
     private void AnswerCall(string answer)
