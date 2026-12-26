@@ -1957,7 +1957,7 @@ public sealed class TrayApp : ApplicationContext
             _callsSeen.Add(cid);
             if (me != null && call["answers"]?[me] != null) continue;   // déjà répondu (autre poste)
             var at = DateTime.TryParse(call["at"]?.GetValue<string>(), null, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out var t) ? t : DateTime.UtcNow;
-            if (DateTime.UtcNow - at > TimeSpan.FromMinutes(2)) continue;
+            if (DateTime.UtcNow - at > TimeSpan.FromMinutes(10)) continue;   // appel ancien (marge pour une horloge de PC décalée)
             var title = raid["title"]?.GetValue<string>() ?? "Sortie";
             var by = call["by"]?.GetValue<string>() ?? "Le chef";
             _pendingCall = (rid, cid, title, by);
