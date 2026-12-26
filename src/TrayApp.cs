@@ -387,6 +387,7 @@ public sealed class TrayApp : ApplicationContext
                 transportKey = _settings.TransportKey, transportModifiers = _settings.TransportModifiers, transportLabel = Settings.KeyLabel(_settings.TransportKey, _settings.TransportModifiers),
                 alertsInGame = _settings.AlertsInGame,
                 callVolume = _settings.CallSoundVolume,
+                sosVolume = _settings.SosSoundVolume,
                 readyYesKey = _settings.ReadyYesKey, readyYesModifiers = _settings.ReadyYesModifiers, readyYesLabel = Settings.KeyLabel(_settings.ReadyYesKey, _settings.ReadyYesModifiers),
                 readyNoKey = _settings.ReadyNoKey, readyNoModifiers = _settings.ReadyNoModifiers, readyNoLabel = Settings.KeyLabel(_settings.ReadyNoKey, _settings.ReadyNoModifiers),
                 joy = Actions.ToDictionary(a => a.Name, a => _settings.Joy.TryGetValue(a.Name, out var jb) ? jb.Label : null),
@@ -475,6 +476,12 @@ public sealed class TrayApp : ApplicationContext
                         al["to"] = to.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.String).Select(x => x.GetString()!).Take(200).ToArray();
                     _ = SendAlertAsync(al);
                 }
+                break;
+            case "setSosVolume":
+                _settings.SosSoundVolume = m.TryGetProperty("value", out var sv) && sv.ValueKind == JsonValueKind.Number ? Math.Clamp(sv.GetInt32(), 0, 100) : _settings.SosSoundVolume;
+                _settings.Save();
+                if (m.TryGetProperty("test", out var stt) && stt.ValueKind == JsonValueKind.True) PlaySosMorse();
+                PushState();
                 break;
             case "setCallVolume":
                 _settings.CallSoundVolume = m.TryGetProperty("value", out var cv) && cv.ValueKind == JsonValueKind.Number ? Math.Clamp(cv.GetInt32(), 0, 100) : _settings.CallSoundVolume;
@@ -1965,40 +1972,43 @@ public sealed class TrayApp : ApplicationContext
         }
     }
 
-    private byte[]? _hornWav;
-    private System.Media.SoundPlayer? _hornPlayer;
+    private readonly Dictionary<string, byte[]> _sounds = new();
+    private System.Media.SoundPlayer? _soundPlayer;
     /// <summary>Son de l'appel (extrait 1:12 à 1:20 de « Horn war », fourni comme libre de droits), joué une fois à l'arrivée de la question.</summary>
-    private void PlayCallHorn()
+    private void PlayCallHorn() => PlaySound("call-horn.wav", _settings.CallSoundVolume);
+    /// <summary>SOS en morse (· · · — — — · · ·, son créé pour Parallax) : à l'envoi d'un SOS et à sa réception en jeu.</summary>
+    private void PlaySosMorse() => PlaySound("sos-morse.wav", _settings.SosSoundVolume);
+
+    /// <summary>Joue un son intégré au programme, au volume choisi (le lecteur Windows n'a pas de volume : échantillons 16 bits multipliés).</summary>
+    private void PlaySound(string name, int volume)
     {
         try
         {
-            var vol = Math.Clamp(_settings.CallSoundVolume, 0, 100);
+            var vol = Math.Clamp(volume, 0, 100);
             if (vol == 0) return;
-            if (_hornWav == null)
+            if (!_sounds.TryGetValue(name, out var wav))
             {
-                using var stream = typeof(TrayApp).Assembly.GetManifestResourceStream("call-horn.wav");
+                using var stream = typeof(TrayApp).Assembly.GetManifestResourceStream(name);
                 if (stream == null) return;
                 using var ms = new MemoryStream();
                 stream.CopyTo(ms);
-                _hornWav = ms.ToArray();
+                _sounds[name] = wav = ms.ToArray();
             }
-            // Volume réglable : échantillons 16 bits multipliés avant lecture (le lecteur Windows n'a pas de volume)
-            var data = (byte[])_hornWav.Clone();
-            var start = WavDataOffset(data);
+            var data = (byte[])wav.Clone();
             var k = vol / 100.0;
-            for (var i = start; i + 1 < data.Length; i += 2)
+            for (var i = WavDataOffset(data); i + 1 < data.Length; i += 2)
             {
                 var v = (short)(data[i] | (data[i + 1] << 8));
                 var s2 = (short)Math.Clamp(v * k, short.MinValue, short.MaxValue);
                 data[i] = (byte)(s2 & 0xFF);
                 data[i + 1] = (byte)((s2 >> 8) & 0xFF);
             }
-            _hornPlayer?.Stop();
-            _hornPlayer?.Dispose();
-            _hornPlayer = new System.Media.SoundPlayer(new MemoryStream(data));
-            _hornPlayer.Play();
+            _soundPlayer?.Stop();
+            _soundPlayer?.Dispose();
+            _soundPlayer = new System.Media.SoundPlayer(new MemoryStream(data));
+            _soundPlayer.Play();
         }
-        catch (Exception ex) { Diagnostic.Log("Son de l'appel : " + ex.Message); }
+        catch (Exception ex) { Diagnostic.Log("Son " + name + " : " + ex.Message); }
     }
 
     /// <summary>Début des échantillons dans un fichier WAV (après le bloc « data »).</summary>
@@ -2051,6 +2061,7 @@ public sealed class TrayApp : ApplicationContext
         await PresenceTickAsync(true);
         var err = await _relay.SendAlertAsync(alert);
         if (err != null) { AlertRefusedToast(err); return; }
+        if (kind == "sos") PlaySosMorse();
         var label = kind switch { "sos" => "SOS envoyé à la corpo", "cible" => "Cible signalée", "soins" => "Demande de soins envoyée", "transport" => "Demande de transport envoyée", "ordre" => "Ordre envoyé", _ => "Message envoyé" };
         Toast(label + ".", "success");
         if (_window.Visible && _window.WindowState != FormWindowState.Minimized) return;
@@ -2083,6 +2094,7 @@ public sealed class TrayApp : ApplicationContext
         if ((DateTime.UtcNow - at).TotalSeconds > ttl) return;   // trop ancienne (historique à la connexion)
         if (!Binds.GameRunning()) return;                          // seulement pendant une partie
         var kind = S("kind") ?? "message";
+        if (kind == "sos") PlaySosMorse();
         var pseudo = S("pseudo") ?? "Un membre";
         var place = string.Join(" · ", new[] { S("ship"), S("location"), S("system") }.Where(x => !string.IsNullOrWhiteSpace(x)).Distinct());
         string Pct(double? v) => v == null ? "—" : $"{Math.Round(v.Value * 100)} %";

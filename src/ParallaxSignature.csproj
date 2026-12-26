@@ -24,6 +24,7 @@
     <EmbeddedResource Include="signatures.json" LogicalName="signatures.json" />
     <EmbeddedResource Include="helmet-alert.wav" LogicalName="helmet-alert.wav" />
     <EmbeddedResource Include="call-horn.wav" LogicalName="call-horn.wav" />
+    <EmbeddedResource Include="sos-morse.wav" LogicalName="sos-morse.wav" />
     <!-- Interface (HTML/CSS/JS) intégrée au programme -->
     <EmbeddedResource Include="ui\*.*" LogicalName="ui/%(Filename)%(Extension)" />
   </ItemGroup>
