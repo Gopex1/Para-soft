@@ -49,6 +49,11 @@
                 Corpo en direct
                 <span class="side-badge" data-role="corpo-badge" hidden></span>
             </button>
+            <button class="side-link" type="button" data-page="raid" data-role="raid-link">
+                <svg viewBox="0 0 24 24"><path d="M12 3l7 4v5c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V7l7-4zM9 12l2 2 4-4"/></svg>
+                Raid en cours
+                <span class="side-badge" data-role="raid-badge" hidden></span>
+            </button>
             <button class="side-link" type="button" data-page="alertes">
                 <svg viewBox="0 0 24 24"><path d="M12 3 2.5 20h19L12 3zM12 10v4.5M12 17.5v.5"/></svg>
                 Alertes
@@ -385,6 +390,10 @@
 
         <!-- ---------- Réglages ---------- -->
         <!-- ---------- Corpo en direct ---------- -->
+        <section class="page" data-page="raid">
+            <div data-role="raid-root"><p class="hint">Chargement…</p></div>
+        </section>
+
         <section class="page" data-page="alertes">
             <header class="page-head">
                 <div>

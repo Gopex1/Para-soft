@@ -133,6 +133,7 @@ public static partial class TelemetryCards
 
     /// <summary>Valeur de la carte « Corpo en direct » (nombre de membres en jeu), tenue à jour par le programme.</summary>
     public static CardValue? CorpoValue;
+    public static CardValue? OperationValue;   // carte « Raid en cours »
 
     private static CardDef[] Build()
     {
@@ -161,6 +162,8 @@ public static partial class TelemetryCards
             f => new CardValue(N(f.CrimeStat), R(f.CrimeStat / 5f), f.CrimeStat > 0 ? "r" : null));
         // Vignettes des membres de la corpo en jeu (dessinées à part : pseudo, vaisseau ou à pied, zone, bonhomme, points de vie)
         C("corpo", "corpo", "Corpo en direct", "Corpo en direct", "team", "g", _ => CorpoValue);
+        // Raid en cours : chrono, ordre et équipages des participants (dessinée à part)
+        C("operation", "corpo", "Corpo en direct", "Raid en cours", "team", "b", _ => OperationValue);
         C("solde", "perso", "État", "Solde", "wallet", "g", f => f.Balance is long b ? new CardValue($"{N(b)} aUEC", 1) : null);
 
         C("lieu", "perso", "Lieu", "Lieu", "pin", "w", f => f.Place is string p ? new CardValue(p) : null);

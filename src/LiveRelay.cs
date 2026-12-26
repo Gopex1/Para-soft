@@ -37,6 +37,55 @@ public sealed class LiveRelay : IDisposable
     /// <summary>Envoi d'alerte refusé par le relais (trop rapproché, réservé aux officiers…).</summary>
     public event Action<string>? AlertRefused;
     private readonly HashSet<string> _alertSeen = new();
+    /// <summary>Opérations en cours (chrono, phase, journal), par sortie.</summary>
+    private readonly Dictionary<string, JsonObject> _ops = new();
+    public event Action? OpsChanged;
+    public event Action<string>? OpRefused;
+    public Dictionary<string, JsonObject> Ops() { lock (_gate) return _ops.ToDictionary(k => k.Key, v => (JsonObject)v.Value.DeepClone()); }
+
+    /// <summary>Chef de la sortie ou officier : lancer, mettre en pause, reprendre, changer de phase, terminer.</summary>
+    public async Task<string?> SendOpAsync(string raidId, string action, string? phase)
+    {
+        if (!Connected) return "relais_injoignable";
+        var body = new Dictionary<string, object?> { ["raid"] = raidId, ["action"] = action, ["phase"] = phase };
+        if (!_httpMode) { body["t"] = "op"; return await SendAsync(body) ? null : "envoi_impossible"; }
+        try
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Post, HttpBase + "op") { Content = new StringContent(JsonSerializer.Serialize(body), Encoding.UTF8, "application/json") };
+            req.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", await AuthService.EnsureTokenAsync());
+            using var res = await Http.SendAsync(req, _cts.Token);
+            if (res.IsSuccessStatusCode) return null;
+            try { return JsonNode.Parse(await res.Content.ReadAsStringAsync())?["error"]?.GetValue<string>() ?? "refus"; } catch { return "refus"; }
+        }
+        catch (Exception ex) { Diagnostic.Log("Relais corpo (opération) : " + ex.Message); return "envoi_impossible"; }
+    }
+
+    /// <summary>Partage « raid seulement » d'une sortie (participants qui ne partagent pas leur état à toute la corpo).</summary>
+    public async Task<List<JsonObject>> GetRaidCrewAsync(string raidId)
+    {
+        try
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Get, HttpBase + "raid?id=" + Uri.EscapeDataString(raidId));
+            req.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", await AuthService.EnsureTokenAsync());
+            using var res = await Http.SendAsync(req, _cts.Token);
+            if (!res.IsSuccessStatusCode) return new();
+            return (JsonNode.Parse(await res.Content.ReadAsStringAsync())?["rows"] as JsonArray ?? new()).OfType<JsonObject>().Select(x => (JsonObject)x.DeepClone()).ToList();
+        }
+        catch { return new(); }
+    }
+
+    private void OnOps(JsonNode? list, bool replace)
+    {
+        if (list is not JsonArray arr) return;
+        if (arr.Count == 0 && !replace) return;
+        lock (_gate)
+        {
+            if (replace) _ops.Clear();
+            foreach (var o in arr.OfType<JsonObject>())
+                if (o["raid_id"]?.GetValue<string>() is { } id) _ops[id] = (JsonObject)o.DeepClone();
+        }
+        try { OpsChanged?.Invoke(); } catch (Exception ex) { Diagnostic.Log("Relais corpo (opérations) : " + ex.Message); }
+    }
 
     public void Start() => _loop ??= Task.Run(RunAsync);
 
@@ -203,6 +252,7 @@ public sealed class LiveRelay : IDisposable
             Connected = true;
             Raise();
             OnAlerts(m["alerts"]);
+            OnOps(m["ops"], m["t"]?.GetValue<string>() == "hello");
             return true;
         }
         catch (OperationCanceledException) when (_cts.IsCancellationRequested) { return false; }
@@ -234,7 +284,14 @@ public sealed class LiveRelay : IDisposable
                 Connected = true;
                 Raise();
                 OnAlerts(m["alerts"]);
+                OnOps(m["ops"], true);
                 return true;
+            case "op":
+                if (m["o"] is JsonObject op) OnOps(new JsonArray(op.DeepClone()), false);
+                break;
+            case "op_error":
+                try { OpRefused?.Invoke(m["error"]?.GetValue<string>() ?? "refus"); } catch { /* affichage */ }
+                break;
             case "alert":
                 if (m["a"] is JsonObject al) OnAlert(al);
                 break;

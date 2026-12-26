@@ -557,6 +557,18 @@ ${part('rightLeg', 'M48 102 L33 102 L34 150 L37 190 C37 194 45 194 45 190 L47 15
 <b>${esc(r.ship)}</b><small>${name}</small><div class="hd-two"><div class="${fire?.hull ? 'rd-hullhit' : ''}">${gauge('Coque', r.hull, '#3DD68C', fire?.hull && fire.hullLoss ? `−${Math.round(fire.hullLoss * 100)} · ${pct(r.hull)}` : undefined)}</div>${gauge('Boucliers', r.shield, '#328BFF')}</div></div>`;
     }
 
+    /** Hologramme d'un vaisseau avec ses boucliers par face et, en rouge, les faces touchées (page Raid). */
+    function shipVis(r) {
+        const fire = underFire(r);
+        let ring = shieldRing(r.combat?.faces?.length ? r.combat.faces : null, r.shield);
+        if (fire) fire.faces.forEach((i) => {
+            const rr = 74, a0 = ((-135 + i * 90 + 4) * Math.PI) / 180, a1 = ((-45 + i * 90 - 4) * Math.PI) / 180;
+            ring += `<path class="rd-hit" d="M${80 + rr * Math.cos(a0)} ${80 + rr * Math.sin(a0)} A${rr} ${rr} 0 0 1 ${80 + rr * Math.cos(a1)} ${80 + rr * Math.sin(a1)}" fill="none" stroke="#FF3B42" stroke-width="5" stroke-linecap="round"/>`;
+        });
+        return { svg: `<svg viewBox="0 0 160 160">${ring}<foreignObject x="30" y="30" width="100" height="100"><div xmlns="http://www.w3.org/1999/xhtml" class="hd-shield-in">${shipHolo(r.holo, r.ship, 'top', 100)}</div></foreignObject></svg>`,
+            fire, where: fire ? (fire.faces.length ? fire.faces.map((i) => FACE_FR[i]).join(' + ') : 'coque') : '' };
+    }
+
     function fankitNote() {
         return '';
     }
@@ -566,6 +578,8 @@ ${part('rightLeg', 'M48 102 L33 102 L34 150 L37 190 C37 194 45 194 45 190 L47 15
         injuries(p) { injuries = p; if ($('.page[data-page="hud"]')?.classList.contains('is-active')) renderHud(); },
         show() { renderHud(); },
         radar,
+        shipVis,
+        underFire,
         fankitNote
     };
 })();

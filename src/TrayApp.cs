@@ -189,6 +189,10 @@ public sealed class TrayApp : ApplicationContext
         _presenceTimer.Tick += (_, _) =>
         {
             _ = PresenceTickAsync(false);
+            // Raid en cours : sorties relues toutes les 5 min, équipages « raid seulement » toutes les 5 s page ouverte
+            if (AuthService.SignedIn && _relay.Connected) _ = LoadRaidInfosAsync(false);
+            if (_raidView) _ = LoadRaidCrewAsync();
+            if (_raidView && _presenceTicks % 2 == 0 && _raidInfos.Count > 0) PostRaid();
             if (++_presenceTicks % 10 == 0 && !HoloStore.Ready) HoloStore.Init(LogWatcher.FindGameLog(_settings.GameLogPath));
         };
         _presenceTimer.Start();
@@ -205,6 +209,8 @@ public sealed class TrayApp : ApplicationContext
         };
         _relay.AlertReceived += a => { try { _window.BeginInvoke(new Action(() => OnAlertReceived(a))); } catch { /* fenêtre fermée */ } };
         _relay.AlertRefused += why => { try { _window.BeginInvoke(new Action(() => AlertRefusedToast(why))); } catch { } };
+        _relay.OpsChanged += () => { try { _window.BeginInvoke(new Action(() => { if (_raidInfos.Count == 0) _ = LoadRaidInfosAsync(true); PostRaid(); })); } catch { } };
+        _relay.OpRefused += why => { try { _window.BeginInvoke(new Action(() => Toast(why == "chef_ou_officiers" ? "Réservé au chef de la sortie et aux officiers." : "Action impossible (" + why + ").", "error"))); } catch { } };
         _relay.Start();
         _valueTimer.Tick += (_, _) => _ = AutoValueTickAsync();
         _valueTimer.Start();
@@ -454,7 +460,7 @@ public sealed class TrayApp : ApplicationContext
             case "sendAlert":
                 {
                     var al = new Dictionary<string, object?>();
-                    foreach (var name in new[] { "kind", "preset", "text", "raid" })
+                    foreach (var name in new[] { "kind", "preset", "text", "raid", "raid_id" })
                         if (m.TryGetProperty(name, out var av) && av.ValueKind == JsonValueKind.String) al[name] = av.GetString();
                     if (m.TryGetProperty("ttl", out var tt) && tt.ValueKind == JsonValueKind.Number) al["ttl"] = tt.GetInt32();
                     if (m.TryGetProperty("to", out var to) && to.ValueKind == JsonValueKind.Array)
@@ -466,6 +472,22 @@ public sealed class TrayApp : ApplicationContext
                 _settings.AlertsInGame = m.TryGetProperty("on", out var aig) && aig.ValueKind == JsonValueKind.True;
                 _settings.Save();
                 PushState();
+                break;
+            case "raidView":
+                _raidView = m.TryGetProperty("on", out var rvOn) && rvOn.ValueKind == JsonValueKind.True;
+                if (_raidView) { _ = LoadRaidInfosAsync(true); PostRaid(); }
+                break;
+            case "raidOp":
+                {
+                    var rid = m.TryGetProperty("raid", out var rr) ? rr.GetString() : null;
+                    var act = m.TryGetProperty("action", out var ra) ? ra.GetString() : null;
+                    var ph = m.TryGetProperty("phase", out var rp) && rp.ValueKind == JsonValueKind.String ? rp.GetString() : null;
+                    if (rid != null && act != null) _ = Task.Run(async () =>
+                    {
+                        var err = await _relay.SendOpAsync(rid, act, ph);
+                        if (err != null) _window.BeginInvoke(new Action(() => Toast(err == "chef_ou_officiers" ? "Réservé au chef de la sortie et aux officiers." : err == "relais_injoignable" ? "Relais de la corpo injoignable." : "Action impossible (" + err + ").", "error")));
+                    });
+                }
                 break;
             case "alertsLoad":
                 _ = LoadAlertRaidsAsync();
@@ -1735,6 +1757,162 @@ public sealed class TrayApp : ApplicationContext
         catch (Exception ex) { Diagnostic.Log("Corpo en direct (affichage en jeu) : " + ex.Message); }
     }
 
+    /* --------------------------------------------- raid en cours : sorties, opération, équipages en direct */
+    private List<System.Text.Json.Nodes.JsonObject> _raidInfos = new();
+    private DateTime _raidInfosAt;
+    private bool _raidView;   // page « Raid » affichée
+    private readonly Dictionary<string, List<System.Text.Json.Nodes.JsonObject>> _raidCrew = new();   // partage « raid seulement », lu sur le relais
+    private DateTime _raidCrewAt;
+
+    /// <summary>Sorties en cours (30 min avant à 1 h après la fin) où le membre est inscrit, qu'il dirige, ou toutes s'il est officier.</summary>
+    private async Task LoadRaidInfosAsync(bool force)
+    {
+        if (!AuthService.SignedIn || (!force && DateTime.UtcNow - _raidInfosAt < TimeSpan.FromMinutes(5))) return;
+        _raidInfosAt = DateTime.UtcNow;
+        var me = AuthService.Profile?.Id;
+        try
+        {
+            var from = DateTime.UtcNow.AddDays(-1).ToString("yyyy-MM-ddTHH:mm:ssZ");
+            var to = DateTime.UtcNow.AddMinutes(30).ToString("yyyy-MM-ddTHH:mm:ssZ");
+            using var doc = await SiteApi.GetAsync("raids?select=id,title,mission_type,starts_at,duration_minutes,star_system,meeting_point,leader_id,"
+                + "raid_signups(profile_id,status,role,seat_label,ship_name,profiles!raid_signups_profile_id_fkey(pseudo))"
+                + $"&status=eq.planned&ended_at=is.null&starts_at=gte.{Uri.EscapeDataString(from)}&starts_at=lte.{Uri.EscapeDataString(to)}&order=starts_at&limit=10");
+            var list = new List<System.Text.Json.Nodes.JsonObject>();
+            var ops = _relay.Ops();
+            foreach (var r in doc.RootElement.EnumerateArray())
+            {
+                if (System.Text.Json.Nodes.JsonNode.Parse(r.GetRawText()) is not System.Text.Json.Nodes.JsonObject o) continue;
+                var id = o["id"]?.GetValue<string>() ?? "";
+                var start = DateTime.TryParse(o["starts_at"]?.GetValue<string>(), null, DateTimeStyles.AdjustToUniversal, out var st) ? st : DateTime.UtcNow;
+                var mins = o["duration_minutes"]?.GetValue<int?>() ?? 120;
+                var running = ops.TryGetValue(id, out var op) && op["ended_at"] == null;
+                if (!running && (DateTime.UtcNow < start.AddMinutes(-30) || DateTime.UtcNow > start.AddMinutes(mins + 60))) continue;
+                var members = (o["raid_signups"] as System.Text.Json.Nodes.JsonArray ?? new()).OfType<System.Text.Json.Nodes.JsonObject>()
+                    .Where(x => x["status"]?.GetValue<string>() is "present" or "maybe").ToList();
+                var mine = members.Any(x => x["profile_id"]?.GetValue<string>() == me);
+                var leader = o["leader_id"]?.GetValue<string>() == me;
+                if (!mine && !leader && !IsOfficer()) continue;
+                o["members"] = new System.Text.Json.Nodes.JsonArray(members.Select(x => (System.Text.Json.Nodes.JsonNode)new System.Text.Json.Nodes.JsonObject
+                {
+                    ["id"] = x["profile_id"]?.GetValue<string>(),
+                    ["pseudo"] = x["profiles"]?["pseudo"]?.GetValue<string>() ?? "Membre",
+                    ["status"] = x["status"]?.GetValue<string>(),
+                    ["role"] = x["role"]?.GetValue<string>(),
+                    ["seat"] = x["seat_label"]?.GetValue<string>(),
+                    ["planned_ship"] = x["ship_name"]?.GetValue<string>()
+                }).ToArray());
+                o.Remove("raid_signups");
+                o["can_control"] = leader || IsOfficer();
+                o["mine"] = mine;
+                list.Add(o);
+            }
+            _raidInfos = list;
+            PostRaid();
+        }
+        catch (Exception ex) { Diagnostic.Log("Raid en cours : " + ex.Message); }
+    }
+
+    /// <summary>Partage « raid seulement » des participants qui ne partagent pas leur état à toute la corpo (toutes les 5 s, page ouverte).</summary>
+    private async Task LoadRaidCrewAsync()
+    {
+        if (!_relay.Connected || DateTime.UtcNow - _raidCrewAt < TimeSpan.FromSeconds(5)) return;
+        _raidCrewAt = DateTime.UtcNow;
+        foreach (var r in _raidInfos.ToList())
+        {
+            var id = r["id"]?.GetValue<string>();
+            if (id == null) continue;
+            _raidCrew[id] = await _relay.GetRaidCrewAsync(id);
+        }
+    }
+
+    /// <summary>Participants d'une sortie : état reçu du relais (partage corpo, sinon partage raid), avec hologramme du vaisseau.</summary>
+    private List<System.Text.Json.Nodes.JsonObject> RaidRows(System.Text.Json.Nodes.JsonObject raid, List<System.Text.Json.Nodes.JsonObject> live)
+    {
+        var ids = (raid["members"] as System.Text.Json.Nodes.JsonArray ?? new()).OfType<System.Text.Json.Nodes.JsonObject>()
+            .Select(x => x["id"]?.GetValue<string>()).Where(x => x != null).ToHashSet();
+        var byId = live.Where(r => ids.Contains(r["profile_id"]?.GetValue<string>())).ToDictionary(r => r["profile_id"]!.GetValue<string>(), r => (System.Text.Json.Nodes.JsonObject)r.DeepClone());
+        if (_raidCrew.TryGetValue(raid["id"]?.GetValue<string>() ?? "", out var crew))
+            foreach (var c in crew)
+                if (c["profile_id"]?.GetValue<string>() is { } pid && ids.Contains(pid) && !byId.ContainsKey(pid))
+                {
+                    var x = (System.Text.Json.Nodes.JsonObject)c.DeepClone();
+                    x["online"] = true;
+                    x["raid_only"] = true;
+                    byId[pid] = x;
+                }
+        foreach (var r in byId.Values)
+        {
+            var hid = HoloStore.IdFor(r["ship_class"]?.GetValue<string?>(), r["ship"]?.GetValue<string?>());
+            if (hid != null && HoloStore.Ready) r["holo"] = hid;
+        }
+        return byId.Values.ToList();
+    }
+
+    private void PostRaid()
+    {
+        var live = _relay.Snapshot();
+        var ops = _relay.Ops();
+        var raids = _raidInfos.Select(r =>
+        {
+            var o = (System.Text.Json.Nodes.JsonObject)r.DeepClone();
+            o["rows"] = new System.Text.Json.Nodes.JsonArray(RaidRows(r, live).Select(x => (System.Text.Json.Nodes.JsonNode)x).ToArray());
+            o["op"] = ops.TryGetValue(r["id"]?.GetValue<string>() ?? "", out var op) ? op : null;
+            return o;
+        }).ToList();
+        _window.Post("raid", new { raids, me = AuthService.Profile?.Id, live = _relay.Connected, now = DateTime.UtcNow.ToString("o"), officer = IsOfficer() });
+        BuildOperationOverlay(raids);
+    }
+
+    /// <summary>Carte « Raid en cours » par-dessus le jeu : l'opération lancée (sinon la première sortie), équipages groupés par vaisseau.</summary>
+    private void BuildOperationOverlay(List<System.Text.Json.Nodes.JsonObject> raids)
+    {
+        var raid = raids.FirstOrDefault(r => r["op"] is System.Text.Json.Nodes.JsonObject o && o["ended_at"] == null) ?? raids.FirstOrDefault(r => r["mine"]?.GetValue<bool>() == true);
+        if (raid == null) { _telPanel.Operation = null; TelemetryCards.OperationValue = null; return; }
+        string? S(System.Text.Json.Nodes.JsonNode? n, string k) => n?[k] is System.Text.Json.Nodes.JsonValue v && v.TryGetValue<string>(out var x) ? x : null;
+        double? D(System.Text.Json.Nodes.JsonNode? n, string k) => n?[k] is System.Text.Json.Nodes.JsonValue v && v.TryGetValue<double>(out var x) ? x : null;
+        DateTime? T(string? v) => DateTime.TryParse(v, null, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out var t) ? t : null;
+        var op = raid["op"] as System.Text.Json.Nodes.JsonObject;
+        var groups = new Dictionary<string, (string Title, string Status, char Tone, float? Hull, float? Shield, List<CorpoMate> M)>();
+        var members = (raid["members"] as System.Text.Json.Nodes.JsonArray ?? new()).OfType<System.Text.Json.Nodes.JsonObject>().ToList();
+        var rows = (raid["rows"] as System.Text.Json.Nodes.JsonArray ?? new()).OfType<System.Text.Json.Nodes.JsonObject>()
+            .ToDictionary(r => S(r, "profile_id") ?? "", r => r);
+        foreach (var m in members.OrderBy(x => S(x, "pseudo")))
+        {
+            var id = S(m, "id") ?? "";
+            rows.TryGetValue(id, out var r);
+            var fresh = r != null && T(S(r, "updated_at")) is { } at && DateTime.UtcNow - at < TimeSpan.FromMinutes(2) && r["in_game"]?.GetValue<bool>() == true;
+            string key, title, status; char tone; float? hull = null, shield = null;
+            if (!fresh) { key = "~off"; title = "Hors jeu"; status = ""; tone = 'm'; }
+            else if (S(r, "ship") is { } ship)
+            {
+                key = "s:" + ship + "|" + S(r, "location");
+                title = ship;
+                var hits = r!["combat"]?["hits"] as System.Text.Json.Nodes.JsonArray;
+                var fire = hits?.OfType<System.Text.Json.Nodes.JsonObject>().Any(h => D(h, "t") is { } ht && DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - ht < 12000) == true;
+                status = fire ? "sous le feu" : S(r, "qt_state") == "saut" ? "en saut" : "en vol";
+                tone = fire ? 'r' : S(r, "qt_state") == "saut" ? 'b' : 'g';
+                hull = (float?)D(r, "hull"); shield = (float?)D(r, "shield");
+            }
+            else { key = "p:" + S(r, "location"); title = "À pied · " + (S(r, "location") ?? "?"); status = ""; tone = 'g'; }
+            if (!groups.TryGetValue(key, out var g)) g = (title, status, tone, hull, shield, new List<CorpoMate>());
+            if (tone == 'r') g = (g.Title, status, tone, hull ?? g.Hull, shield ?? g.Shield, g.M);
+            Dictionary<string, int>? zones = null;
+            if (r?["cards"]?["blessures"]?["z"] is System.Text.Json.Nodes.JsonObject z)
+                zones = z.Where(kv => kv.Value is System.Text.Json.Nodes.JsonValue).ToDictionary(kv => kv.Key, kv => (int)(D(z, kv.Key) ?? 0));
+            g.M.Add(new CorpoMate(id, S(m, "pseudo") ?? "Membre", "", "", fresh ? (float?)D(r, "health") : null, zones));
+            groups[key] = g;
+        }
+        var order = groups.OrderBy(kv => kv.Key == "~off" ? 2 : kv.Value.Tone == 'r' ? 0 : 1).ThenBy(kv => kv.Value.Title)
+            .Select(kv => new OperationGroup(kv.Value.Title, kv.Value.Status, kv.Value.Tone, kv.Value.Hull, kv.Value.Shield, kv.Value.M)).ToList();
+        // Dernier ordre visant cette sortie, encore récent (10 min)
+        var lastOrder = _alertFeed.FirstOrDefault(a => S(a, "kind") == "ordre" && (S(a, "raid_id") == S(raid, "id") || S(a, "raid") == S(raid, "title"))
+            && T(S(a, "at")) is { } oat && DateTime.UtcNow - oat < TimeSpan.FromMinutes(10));
+        var order_ = lastOrder != null ? $"{S(lastOrder, "title")}{(S(lastOrder, "text") is { Length: > 0 } tx ? " — " + tx : "")}" : null;
+        _telPanel.Operation = new OperationView(S(raid, "title") ?? "Sortie", T(S(op, "started_at")), T(S(op, "paused_at")), D(op, "paused_ms") ?? 0,
+            op?["ended_at"] != null, S(op, "phase"), order_, order);
+        TelemetryCards.OperationValue = new CardValue(S(raid, "title") ?? "Sortie", 1, null);
+    }
+
     /* --------------------------------------------- alertes : SOS, marqueurs, ordres et messages */
     private static bool IsOfficer() => AuthService.Profile?.Grade is "officier" or "direction";
 
@@ -1860,6 +2038,7 @@ public sealed class TrayApp : ApplicationContext
         }
         if (_window.Visible && _window.WindowState != FormWindowState.Minimized) PostCorpo();
         if (_relayWasConnected != _relay.Connected) { _relayWasConnected = _relay.Connected; PostAlerts(); }
+        if (_raidInfos.Count > 0) PostRaid();
     }
     private bool _relayWasConnected;
 

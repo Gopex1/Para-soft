@@ -42,6 +42,7 @@
         if (page === 'stats') send('statsLoad');
         send('corpoView', { on: page === 'corpo' });
         if (page === 'alertes') { send('alertsLoad'); renderAlertsPage(); }
+        send('raidView', { on: page === 'raid' });
         if (page === 'hud') window.ParallaxHud?.show();
     }
     $$('.side-link[data-page]').forEach((b) => b.addEventListener('click', () => go(b.dataset.page)));
@@ -1314,7 +1315,7 @@
     const alTarget = () => {
         const id = $('[data-role="al-to"]').value;
         const r = (alertsData.raids || []).find((x) => x.id === id);
-        return r ? { raid: r.title, to: r.members } : {};
+        return r ? { raid: r.title, raid_id: r.id, to: r.members } : {};
     };
     $('[data-action="send-order"]').addEventListener('click', () => {
         const preset = $('[data-preset].on')?.dataset.preset || 'regroupement';
@@ -1327,6 +1328,139 @@
         $('[data-role="al-msg"]').value = '';
     });
     setInterval(() => { if (curPage === 'alertes') renderAlertsPage(); }, 5000);
+
+    /* ---------------- Raid en cours : opération, équipages par vaisseau, journal ---------------- */
+    let raidData = { raids: [] };
+    let raidSel = null;
+    const raidPrev = {};      // raid -> { membre: en jeu ? } pour noter arrivées et départs
+    const raidLocal = {};     // raid -> entrées locales du journal
+    const PHASES = ['Préparation', 'Trajet', 'Objectif', 'Combat', 'Repli', 'Retour'];
+    const FRESH = 120000;
+    const LOG_LABEL = { debut: 'Début', pause: 'Pause', reprise: 'Reprise', phase: 'Phase', fin: 'Fin', sos: 'SOS', cible: 'Cible', soins: 'Soins', transport: 'Transport', ordre: 'Ordre', message: 'Message', arrivee: 'Arrivée', depart: 'Départ' };
+    function opClock(op) {
+        if (!op?.started_at) return { text: '00:00:00', paused: false };
+        const end = op.ended_at ? new Date(op.ended_at).getTime() : op.paused_at ? new Date(op.paused_at).getTime() : Date.now();
+        const ms = Math.max(0, end - new Date(op.started_at).getTime() - (op.paused_ms || 0));
+        const t = Math.floor(ms / 1000);
+        return { text: `${String(Math.floor(t / 3600)).padStart(2, '0')}:${String(Math.floor(t / 60) % 60).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`, paused: !!op.paused_at };
+    }
+    function raidGroups(raid) {
+        const rows = new Map((raid.rows || []).map((r) => [r.profile_id, r]));
+        const groups = new Map();
+        for (const m of raid.members || []) {
+            const r = rows.get(m.id);
+            const fresh = r && r.in_game && Date.now() - new Date(r.updated_at).getTime() < FRESH;
+            let key, kind;
+            if (!fresh) { key = '~off'; kind = 'off'; }
+            else if (r.ship) { key = `s:${r.ship}|${r.location || ''}`; kind = 'ship'; }
+            else { key = `p:${r.location || ''}`; kind = 'foot'; }
+            if (!groups.has(key)) groups.set(key, { key, kind, lead: r, members: [] });
+            const g = groups.get(key);
+            // Le vaisseau affiché est celui du membre le plus touché (coque la plus basse)
+            if (kind === 'ship' && (r.hull ?? 1) < (g.lead?.hull ?? 1)) g.lead = r;
+            g.members.push({ m, r: fresh ? r : null });
+        }
+        const fireOf = (g) => g.kind === 'ship' && g.members.some((x) => x.r && window.ParallaxHud.underFire(x.r));
+        return [...groups.values()].sort((a, b) => (a.kind === 'off') - (b.kind === 'off') || fireOf(b) - fireOf(a) || a.key.localeCompare(b.key, 'fr'));
+    }
+    function trackArrivals(raid) {
+        const now = new Set((raid.rows || []).filter((r) => r.in_game && Date.now() - new Date(r.updated_at).getTime() < FRESH).map((r) => r.profile_id));
+        const prev = raidPrev[raid.id];
+        const log = (raidLocal[raid.id] ||= []);
+        if (prev) {
+            for (const m of raid.members || []) {
+                if (now.has(m.id) && !prev.has(m.id)) log.push({ at: new Date().toISOString(), kind: 'arrivee', text: `${m.pseudo} est en jeu`, by: null });
+                if (!now.has(m.id) && prev.has(m.id)) log.push({ at: new Date().toISOString(), kind: 'depart', text: `${m.pseudo} a quitté le jeu`, by: null });
+            }
+            if (log.length > 40) log.splice(0, log.length - 40);
+        }
+        raidPrev[raid.id] = now;
+    }
+    function renderRaid() {
+        const root = $('[data-role="raid-root"]');
+        if (document.activeElement?.matches?.('[data-role="op-phase"]')) return;   // liste de phases ouverte : on ne la referme pas
+        const raids = raidData.raids || [];
+        const badge = $('[data-role="raid-badge"]');
+        const running = raids.filter((r) => r.op && r.op.started_at && !r.op.ended_at);
+        badge.hidden = !running.length; badge.textContent = running.length ? '●' : '';
+        if (!raidData.live) { root.innerHTML = '<div class="page-head"><div><p class="eyebrow">Corpo en direct</p><h1>Raid en cours</h1></div></div><p class="al-warn">Relais de la corpo injoignable : le raid en direct reprendra dès qu’il répond.</p>'; return; }
+        if (!raids.length) { root.innerHTML = '<div class="page-head"><div><p class="eyebrow">Corpo en direct</p><h1>Raid en cours</h1><p class="lead">Aucune sortie en cours où vous êtes inscrit. La page s’active 30 minutes avant le début d’une sortie (présent ou peut-être).</p></div></div>'; return; }
+        raids.forEach(trackArrivals);
+        if (!raids.some((r) => r.id === raidSel)) raidSel = (running[0] || raids[0]).id;
+        const raid = raids.find((r) => r.id === raidSel);
+        const op = raid.op;
+        const clock = opClock(op);
+        const groups = raidGroups(raid);
+        const inGame = (raid.members || []).filter((m) => (raid.rows || []).some((r) => r.profile_id === m.id && r.in_game && Date.now() - new Date(r.updated_at).getTime() < FRESH)).length;
+        const rowsLive = (raid.rows || []).filter((r) => r.in_game);
+        const fireN = groups.filter((g) => g.kind === 'ship' && g.members.some((x) => x.r && window.ParallaxHud.underFire(x.r))).length;
+        const dead = rowsLive.filter((r) => r.health != null && r.health <= 0.001).length;
+        const hurt = rowsLive.filter((r) => Object.values(r.cards?.blessures?.z || {}).some((t) => t >= 1 && t <= 3) && !(r.health != null && r.health <= 0.001)).length;
+        const lastOrder = (alertsData.feed || []).find((a) => a.kind === 'ordre' && (a.raid_id === raid.id || a.raid === raid.title));
+        const leader = (raid.members || []).find((m) => m.id === raid.leader_id);
+        const sub = [raid.mission_type, raid.star_system, raid.meeting_point ? `Rendez-vous ${raid.meeting_point}` : '', leader ? `chef : ${leader.pseudo}` : ''].filter(Boolean).map(esc).join(' · ');
+        const pct = (v) => (v == null ? '—' : `${Math.round(v * 100)} %`);
+        const hpCol = (v) => (v == null ? '#858A91' : v <= 0.001 ? '#FF3B42' : v < 0.5 ? '#F5A524' : '#3DD68C');
+        const bar = (label, v, col) => `<div class="lb-bar"><span>${label}</span><i><b style="width:${Math.round(Math.max(0, Math.min(1, v ?? 0)) * 100)}%;background:${col}"></b></i><em>${pct(v)}</em></div>`;
+        const ships = groups.map((g) => {
+            const crew = g.members.map(({ m, r }) => {
+                const hp = r?.health;
+                const label = !r ? 'hors jeu' : hp != null && hp <= 0.001 ? 'MORT' : pct(hp);
+                return `<div class="rp-m"><span class="dot" style="background:${r ? hpCol(hp) : '#555'}"></span><b>${esc(m.pseudo)}${m.id === raid.leader_id ? ' ★' : ''}</b><span class="role">${esc(m.seat || m.role || '')}</span><span class="hp" style="color:${r ? hpCol(hp) : '#858A91'}">${label}</span></div>`;
+            }).join('');
+            if (g.kind === 'off') return `<article class="rp-ship off"><div><div class="rp-sh"><b>Hors jeu</b><span class="lb-chip">${g.members.length}</span></div><div class="rp-crew">${crew}</div></div></article>`;
+            const r = g.lead;
+            if (g.kind === 'foot') return `<article class="rp-ship foot"><div><div class="rp-sh"><b>À pied</b><span class="lb-chip green">${g.members.length}</span></div><div class="rp-loc">${esc([r.location, r.system].filter(Boolean).join(' · '))}</div><div class="rp-crew">${crew}</div></div></article>`;
+            const v = window.ParallaxHud.shipVis(r);
+            const chip = v.fire ? '<span class="lb-chip red blink">Sous le feu</span>' : r.qt_state === 'saut' ? '<span class="lb-chip blue">En saut</span>' : '<span class="lb-chip blue">En vol</span>';
+            const loc = r.qt_state === 'saut' && r.qt_destination ? `→ ${r.qt_destination}` : [r.location, r.system].filter(Boolean).join(' · ');
+            return `<article class="rp-ship ${v.fire ? 'fire' : ''}"><div class="rp-vis">${v.svg}</div><div>
+              <div class="rp-sh"><b>${esc(r.ship)}</b>${chip}</div><div class="rp-loc">${esc(loc)}</div>
+              ${v.fire ? `<div class="rp-fire">TIRS : ${esc(v.where.toUpperCase())}</div>` : ''}
+              ${bar('Coque', r.hull, hpCol(r.hull))}${bar('Boucliers', r.shield, '#328BFF')}
+              <div class="rp-crew">${crew}</div></div></article>`;
+        }).join('');
+        const log = [...(op?.log || []), ...(raidLocal[raid.id] || [])].sort((a, b) => b.at.localeCompare(a.at)).slice(0, 25);
+        const can = raid.can_control;
+        const lead = !can ? '' : !op?.started_at || op.ended_at
+            ? `<div class="rp-lead"><button class="btn btn-primary" type="button" data-op="start">${op?.ended_at ? 'Relancer l’opération' : 'Lancer l’opération'}</button><button class="btn btn-ghost" type="button" data-go-alerts>Envoyer un ordre</button></div>`
+            : `<div class="rp-lead"><button class="btn btn-ghost" type="button" data-go-alerts>Envoyer un ordre</button>
+                <button class="btn btn-ghost" type="button" data-op="${op.paused_at ? 'resume' : 'pause'}">${op.paused_at ? 'Relancer le chrono' : 'Mettre le chrono en pause'}</button>
+                <select class="input" data-role="op-phase">${PHASES.map((p) => `<option${p === op.phase ? ' selected' : ''}>${p}</option>`).join('')}</select>
+                <button class="btn btn-ghost danger" type="button" data-op="end">Terminer l’opération</button></div>`;
+        root.innerHTML = `
+          ${raids.length > 1 ? `<div class="rp-tabs">${raids.map((r) => `<button type="button" data-raid-tab="${esc(r.id)}" class="${r.id === raid.id ? 'on' : ''}">${esc(r.title)}${r.op?.started_at && !r.op.ended_at ? ' ●' : ''}</button>`).join('')}</div>` : ''}
+          <div class="rp-head">
+            <div><h1>${esc(raid.title)}</h1><div class="sub">${sub}</div></div>
+            <div class="rp-timer ${clock.paused ? 'paused' : ''}" data-role="op-clock"><small>${!op?.started_at ? 'Pas encore lancée' : op.ended_at ? 'Opération terminée' : clock.paused ? 'Chrono en pause' : `En cours · ${esc(op.phase || '')}`}</small>${clock.text}</div>
+            <div class="rp-kpis"><div class="rp-k"><b>${inGame}/${(raid.members || []).length}</b><span>en jeu</span></div><div class="rp-k ${fireN ? 'r' : ''}"><b>${fireN}</b><span>sous le feu</span></div><div class="rp-k ${hurt ? 'o' : ''}"><b>${hurt}</b><span>blessés</span></div><div class="rp-k ${dead ? 'd' : ''}"><b>${dead}</b><span>morts</span></div></div>
+          </div>
+          ${lastOrder ? `<div class="rp-order"><i>⚑</i><b>${esc(lastOrder.title || 'Ordre')}${lastOrder.text ? ' — ' + esc(lastOrder.text) : ''}</b><span>ordre de ${esc(lastOrder.pseudo)} · ${alertAgo(lastOrder.at)}</span></div>` : ''}
+          <div class="rp-body"><div><div class="rp-ships">${ships}</div>${lead}</div>
+            <div class="rp-feed"><h3>Journal de l’opération</h3>${log.length ? log.map((e) => `<div class="rp-fi"><span class="al-tag ${esc(e.kind)}">${esc(LOG_LABEL[e.kind] || e.kind)}</span><span class="t">${e.by ? `<b>${esc(e.by)}</b> · ` : ''}${esc(e.text || '')}</span><span class="w">${alertAgo(e.at)}</span></div>`).join('') : '<p class="hint">Rien pour l’instant.</p>'}</div>
+          </div>`;
+    }
+    $('[data-role="raid-root"]').addEventListener('click', (e) => {
+        const t = e.target.closest('[data-raid-tab]');
+        if (t) { raidSel = t.dataset.raidTab; renderRaid(); return; }
+        const b = e.target.closest('[data-op]');
+        if (b) {
+            if (b.dataset.op === 'end' && !confirm('Terminer l’opération pour tous les participants ?')) return;
+            send('raidOp', { raid: raidSel, action: b.dataset.op });
+            return;
+        }
+        if (e.target.closest('[data-go-alerts]')) { go('alertes'); const sel = $('[data-role="al-to"]'); if ([...sel.options].some((o) => o.value === raidSel)) sel.value = raidSel; }
+    });
+    $('[data-role="raid-root"]').addEventListener('change', (e) => {
+        if (e.target.matches('[data-role="op-phase"]')) send('raidOp', { raid: raidSel, action: 'phase', phase: e.target.value });
+    });
+    // Le chrono avance tout seul entre deux mises à jour
+    setInterval(() => {
+        if (curPage !== 'raid') return;
+        const raid = (raidData.raids || []).find((r) => r.id === raidSel);
+        const el = $('[data-role="op-clock"]');
+        if (raid?.op?.started_at && el) el.lastChild.textContent = opClock(raid.op).text;
+    }, 1000);
 
     /* ---------------- messages du programme ---------------- */
     function receive(msg) {
@@ -1348,6 +1482,7 @@
         else if (msg.type === 'telemetry') { lastTel = p; renderTelemetry(p); window.ParallaxHud?.telemetry(p); }
         else if (msg.type === 'update') renderUpdate(p);
         else if (msg.type === 'alerts') { alertsData = p; renderAlertsPage(); }
+        else if (msg.type === 'raid') { raidData = p; renderRaid(); }
         else if (msg.type === 'refineryCapture') openRefinery(p);
         else if (msg.type === 'refinerySaved') { if (p.ok) $('[data-role="refinery-modal"]').hidden = true; saving = false; }
         else if (msg.type === 'refineryChoose') openChoose(p);

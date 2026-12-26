@@ -8,6 +8,10 @@ namespace ParallaxSignature;
 /// Mode placement : il couvre l'écran du jeu (assombri) et chaque carte se déplace à la souris.
 /// </summary>
 /// <summary>Un membre de la corpo en jeu, pour la carte « Corpo en direct » (zones : niveau de blessure 1 grave … 3 légère ; null = inconnu).</summary>
+/// <summary>Carte « Raid en cours » par-dessus le jeu : chrono, ordre en cours, équipages par vaisseau.</summary>
+public sealed record OperationGroup(string Title, string Status, char Tone, float? Hull, float? Shield, List<CorpoMate> Members);
+public sealed record OperationView(string Title, DateTime? StartedAt, DateTime? PausedAt, double PausedMs, bool Ended, string? Phase, string? Order, List<OperationGroup> Groups);
+
 public sealed record CorpoMate(string Id, string Name, string What, string Where, float? Health, Dictionary<string, int>? Zones);
 
 public sealed class TelemetryPanelForm : Form
@@ -21,6 +25,22 @@ public sealed class TelemetryPanelForm : Form
 
     /// <summary>Mode Raid : tous les membres dans une seule liste de cadres (pseudo, vie, blessures).</summary>
     public bool CorpoRaid { get; set; }
+    /// <summary>Raid en cours (carte « operation ») ; null hors sortie.</summary>
+    public OperationView? Operation { get; set; }
+    private OperationView? OperationShown => Operation ?? (Editing ? new OperationView("Sortie (exemple)", DateTime.UtcNow.AddMinutes(-12), null, 0, false, "Trajet", "Regroupement — Seraphim Station",
+        new List<OperationGroup> { new("Anvil Carrack", "sous le feu", 'r', .62f, .18f, new() { new("ex1", "Joueur 1", "", "", 1f, null), new("ex2", "Joueur 2", "", "", .46f, new() { ["leftArm"] = 2 }) }),
+                                   new("Hors jeu", "", 'm', null, null, new() { new("ex3", "Joueur 3", "", "", null, null) }) }) : null);
+    private int OpW => (int)(300 * _scale);
+    private int OpMemberH => (int)(24 * _scale);
+    private Size OperationSize()
+    {
+        var op = OperationShown;
+        if (op == null) return Size.Empty;
+        var s = _scale;
+        var h = (int)(30 * s) + (op.Order != null ? (int)(20 * s) : 0);
+        foreach (var g in op.Groups) h += (int)(20 * s) + (g.Hull != null ? (int)(14 * s) : 0) + g.Members.Count * (OpMemberH + (int)(3 * s));
+        return new Size(OpW, h + (int)(8 * s));
+    }
     public int CorpoRaidColumns { get; set; } = 2;
     private const int RaidMax = 24;
     private readonly Dictionary<string, CorpoMate> _mates = new();
@@ -196,6 +216,7 @@ public sealed class TelemetryPanelForm : Form
 
     private Size SizeOf(string id)
     {
+        if (id == "corpo:op") return OperationSize();
         if (id == "corpo:raid")
         {
             var (cols, rows, _) = RaidGrid();
@@ -217,6 +238,15 @@ public sealed class TelemetryPanelForm : Form
     private List<(CardDef Def, CardValue Value)> Expand(List<(CardDef Def, CardValue Value)> cards)
     {
         _mates.Clear();
+        // Carte « Raid en cours » : dessinée à part, seulement pendant une sortie
+        var oi = cards.FindIndex(c => c.Def.Id == "operation");
+        if (oi >= 0)
+        {
+            cards = new List<(CardDef Def, CardValue Value)>(cards);
+            var oc = cards[oi];
+            cards.RemoveAt(oi);
+            if (OperationShown != null) cards.Insert(oi, (new CardDef("corpo:op", "corpo", "Corpo en direct", "Raid en cours", "team", "b", _ => null), oc.Value ?? new CardValue("", 1, null)));
+        }
         var i = cards.FindIndex(c => c.Def.Id == "corpo");
         if (i < 0) return cards;
         var list = new List<(CardDef Def, CardValue Value)>(cards);
@@ -343,11 +373,19 @@ public sealed class TelemetryPanelForm : Form
         }
         // Membres de la corpo pas encore placés : rangés en haut, du côté opposé aux autres cartes, 4 par ligne
         var mates = _cards.Where(c => c.Def.Id.StartsWith("corpo:", StringComparison.Ordinal) && !_positions.ContainsKey(c.Def.Id)).ToList();
-        if (mates.Count == 1 && mates[0].Def.Id == "corpo:raid")
+        var opY = _screen.Top + 120;
+        if (mates.Any(m => m.Def.Id == "corpo:raid"))
         {
             var rs = SizeOf("corpo:raid");
             _rects["corpo:raid"] = new Rectangle(new Point(right ? _screen.Left + margin : _screen.Right - margin - rs.Width, _screen.Top + 120), rs);
-            mates.Clear();
+            mates.RemoveAll(m => m.Def.Id == "corpo:raid");
+            opY += rs.Height + Gap * 3;
+        }
+        if (mates.Any(m => m.Def.Id == "corpo:op"))
+        {
+            var os = SizeOf("corpo:op");
+            _rects["corpo:op"] = new Rectangle(new Point(right ? _screen.Left + margin : _screen.Right - margin - os.Width, opY), os);
+            mates.RemoveAll(m => m.Def.Id == "corpo:op");
         }
         for (var k = 0; k < mates.Count; k++)
         {
@@ -494,6 +532,7 @@ public sealed class TelemetryPanelForm : Form
                 g.FillRectangle(bg, lr);
             }
             if (def.Id == "corpo:raid") DrawRaid(g, lr);
+            else if (def.Id == "corpo:op") DrawOperation(g, lr);
             else if (_mates.TryGetValue(def.Id, out var mate)) DrawMate(g, lr, mate);
             else DrawCard(g, lr, def, val);
             if (Editing)
@@ -720,6 +759,79 @@ public sealed class TelemetryPanelForm : Form
     {
         [1] = Color.FromArgb(255, 59, 66), [2] = Color.FromArgb(255, 138, 31), [3] = Color.FromArgb(255, 200, 107)
     };
+
+    /// <summary>Raid en cours : titre et chrono, ordre en cours, puis chaque vaisseau (état, coque/boucliers) et son équipage.</summary>
+    private void DrawOperation(Graphics g, Rectangle r)
+    {
+        var op = OperationShown;
+        if (op == null) return;
+        var s = _scale;
+        using (var bg = new SolidBrush(Color.FromArgb(230, 14, 15, 18)))
+        using (var path = Rounded(r, (int)(8 * s)))
+            g.FillPath(bg, path);
+        using var title = new Font("Segoe UI Semibold", 9.5f * s, FontStyle.Bold);
+        using var timerF = new Font("Segoe UI Semibold", 11.5f * s, FontStyle.Bold);
+        using var small = new Font("Segoe UI", 7.5f * s);
+        using var smallB = new Font("Segoe UI", 7.5f * s, FontStyle.Bold);
+        using var white = new SolidBrush(Color.White);
+        using var muted = new SolidBrush(Color.FromArgb(150, 155, 163));
+        using var blue = new SolidBrush(Color.FromArgb(111, 177, 255));
+        var nf = new StringFormat { Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap };
+        var far = new StringFormat { Alignment = StringAlignment.Far, FormatFlags = StringFormatFlags.NoWrap };
+        var pad = (int)(8 * s);
+        var x = r.X + pad;
+        var w = r.Width - pad * 2;
+        var y = r.Y + (int)(6 * s);
+        // Chrono : temps écoulé depuis le lancement, moins les pauses
+        string timer = "—";
+        if (op.StartedAt is DateTime st)
+        {
+            var end = op.PausedAt ?? DateTime.UtcNow;
+            var el = end - st - TimeSpan.FromMilliseconds(op.PausedMs);
+            if (el < TimeSpan.Zero) el = TimeSpan.Zero;
+            timer = $"{(int)el.TotalHours:00}:{el.Minutes:00}:{el.Seconds:00}" + (op.PausedAt != null ? " ⏸" : op.Ended ? " ✓" : "");
+        }
+        var tw = g.MeasureString(timer, timerF).Width;
+        g.DrawString(op.Title + (op.Phase != null ? " · " + op.Phase : ""), title, white, new RectangleF(x, y + 2 * s, w - tw - 6 * s, 18 * s), nf);
+        g.DrawString(timer, timerF, white, new RectangleF(x, y, w, 20 * s), far);
+        y += (int)(24 * s);
+        if (op.Order != null)
+        {
+            g.DrawString("⚑ " + op.Order, small, blue, new RectangleF(x, y, w, 16 * s), nf);
+            y += (int)(20 * s);
+        }
+        var blink = DateTime.Now.Millisecond < 500;
+        foreach (var grp in op.Groups)
+        {
+            var tone = grp.Tone switch { 'r' => Color.FromArgb(255, 80, 86), 'b' => Color.FromArgb(111, 177, 255), 'g' => Color.FromArgb(61, 214, 140), _ => Color.FromArgb(133, 138, 145) };
+            using (var gb = new SolidBrush(Color.FromArgb(170, 174, 182)))
+                g.DrawString(grp.Title.ToUpperInvariant(), smallB, gb, new RectangleF(x, y + 3 * s, w * 0.65f, 14 * s), nf);
+            if (grp.Status.Length > 0 && (grp.Tone != 'r' || blink))
+                using (var sb = new SolidBrush(tone)) g.DrawString(grp.Status.ToUpperInvariant(), smallB, sb, new RectangleF(x, y + 3 * s, w, 14 * s), far);
+            y += (int)(20 * s);
+            if (grp.Hull != null)
+            {
+                // Coque (couleur selon l'état) et boucliers (bleu) côte à côte
+                var half = (w - 6 * s) / 2;
+                DrawBar(g, new RectangleF(x, y, half, 6 * s), grp.Hull.Value, HpColor(grp.Hull));
+                DrawBar(g, new RectangleF(x + half + 6 * s, y, half, 6 * s), grp.Shield ?? 0, Color.FromArgb(50, 139, 255));
+                y += (int)(14 * s);
+            }
+            foreach (var m in grp.Members)
+            {
+                DrawFrame(g, new Rectangle(x, y, w, OpMemberH), m, blink);
+                y += OpMemberH + (int)(3 * s);
+            }
+        }
+    }
+
+    private static void DrawBar(Graphics g, RectangleF r, float v, Color c)
+    {
+        using var back = new SolidBrush(Color.FromArgb(42, 45, 51));
+        g.FillRectangle(back, r);
+        using var fill = new SolidBrush(c);
+        g.FillRectangle(fill, r.X, r.Y, r.Width * Math.Clamp(v, 0, 1), r.Height);
+    }
 
     private void DrawRaid(Graphics g, Rectangle r)
     {
