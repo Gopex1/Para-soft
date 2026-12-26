@@ -2870,14 +2870,14 @@ public sealed class TrayApp : ApplicationContext
         }
         var f = _telemetry.Latest;
         CheckRespawn(f);
+        // Blessure grave au torse (T3) : l'oxygène du sang varie aussi, casque sur la tête → règle de l'alerte casque plus stricte
+        _alerts.TorsoT3 = _log.Injuries.TryGetValue("torso", out var torso) && torso.Tier >= 3;
         if (f != null && _settings.TelemetryAlerts && _alerts.Evaluate(f))
         {
             try { System.Media.SystemSounds.Exclamation.Play(); } catch { /* pas de son */ }
         }
         var alert = _settings.TelemetryAlerts ? _alerts.Current : null;
-        // Blessure grave au torse (T3) : l'oxygène du sang baisse aussi, casque sur la tête. Pas d'alerte casque dans ce cas.
-        var torsoT3 = _log.Injuries.TryGetValue("torso", out var torso) && torso.Tier >= 3;
-        _telPanel.HelmetWarning = _settings.TelemetryAlerts && !torsoT3 ? _alerts.NoHelmet : null;
+        _telPanel.HelmetWarning = _settings.TelemetryAlerts ? _alerts.NoHelmet : null;
         // Carte « Corpo en direct » choisie pour l'affichage en jeu : membres relus toutes les 10 s
         // Relais injoignable : la carte Corpo en jeu se vide (plus de lecture sur le site)
         if (!_relay.Connected && _corpoMates.Count > 0) { _corpoMates = new(); TelemetryCards.CorpoValue = new CardValue("Relais injoignable", 0, "w"); }

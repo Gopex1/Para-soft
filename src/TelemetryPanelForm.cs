@@ -982,7 +982,7 @@ public sealed class TelemetryAlerts
     public (string Text, bool Major)? Current =>
         _current is { } c && DateTime.UtcNow < c.Until ? (c.Text, c.Major) : null;
 
-    public void Reset() { _fired.Clear(); _badSince.Clear(); _current = null; NoHelmet = null; _o2.Clear(); }
+    public void Reset() { _fired.Clear(); _badSince.Clear(); _current = null; NoHelmet = null; _o2.Clear(); _fallSince = null; _lastR = -1; }
 
     /// <summary>
     /// Alerte casque : air non respirable et oxygène du sang en baisse. La télémétrie ne dit pas si le casque
@@ -990,14 +990,32 @@ public sealed class TelemetryAlerts
     /// </summary>
     public float? NoHelmet { get; private set; }
     private readonly Queue<(DateTime At, float R)> _o2 = new();
+    /// <summary>Blessure T3 au torse : l'oxygène du sang varie aussi avec la blessure, casque porté. Règle plus stricte (baisse continue).</summary>
+    public bool TorsoT3 { get; set; }
+    private DateTime? _fallSince;   // début de la baisse continue de l'oxygène
+    private float _fallFrom, _lastR = -1;
 
     private void EvaluateHelmet(TelemetryFrame f, DateTime now)
     {
         if (f.GameState != 3 || f.Breathable || f.OxygenCur is not float o || f.OxygenMax is not float om || om <= 0)
         {
-            NoHelmet = null; _o2.Clear(); return;
+            NoHelmet = null; _o2.Clear(); _fallSince = null; _lastR = -1; return;
         }
         var r = Math.Clamp(o / om, 0, 1);
+        // Baisse continue : chaque relevé plus bas (ou égal) que le précédent, depuis _fallSince
+        if (_lastR < 0 || r > _lastR + 0.0005f) { _fallSince = null; }
+        else if (r < _lastR - 0.0001f && _fallSince == null) { _fallSince = now; _fallFrom = _lastR; }
+        _lastR = r;
+        if (TorsoT3)
+        {
+            // Blessure T3 au torse : alarme seulement si l'oxygène baisse sans interruption pendant 3 secondes
+            _o2.Clear();
+            var continuous = _fallSince is DateTime fs && now - fs >= TimeSpan.FromSeconds(3) && _fallFrom - r >= 0.004f;
+            if (continuous && r < 0.985f) NoHelmet = r;
+            else if (NoHelmet != null && (_fallSince == null || r >= 0.995f)) NoHelmet = null;
+            else if (NoHelmet != null) NoHelmet = r;
+            return;
+        }
         _o2.Enqueue((now, r));
         while (_o2.Count > 0 && now - _o2.Peek().At > TimeSpan.FromSeconds(4)) _o2.Dequeue();
         var oldest = _o2.Peek().R;
