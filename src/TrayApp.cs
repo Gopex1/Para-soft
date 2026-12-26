@@ -2936,7 +2936,10 @@ public sealed class TrayApp : ApplicationContext
 
     private Dictionary<string, PointF> Positions() =>
         _settings.TelemetryPositions.Where(p => p.Value is { Length: 2 })
-            .ToDictionary(p => p.Key, p => new PointF(Math.Clamp(p.Value[0], 0, 1), Math.Clamp(p.Value[1], 0, 1)));
+            .ToDictionary(p => p.Key, p => p.Key.StartsWith("w:", StringComparison.Ordinal)
+                // Largeur choisie pour une carte (1× à 3×) : à ne pas ramener entre 0 et 1 comme une position, sinon la carte reprenait sa taille d'origine
+                ? new PointF(Math.Clamp(p.Value[0], 1, 3), 0)
+                : new PointF(Math.Clamp(p.Value[0], 0, 1), Math.Clamp(p.Value[1], 0, 1)));
 
     private void StartPlacement()
     {
