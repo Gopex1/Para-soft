@@ -91,6 +91,7 @@
         renderTelemetrySettings();
         $$('[data-role="live-toggle"]').forEach((i) => { i.checked = !!state.settings?.shareLive; });
         $$('[data-role="auto-update-toggle"]').forEach((i) => { i.checked = state.settings?.autoUpdate !== false; });
+        $$('[data-role="raid-stats-toggle"]').forEach((i) => { i.checked = state.settings?.shareRaidStats === true; i.disabled = state.settings?.shareRaidStats == null; });
         renderAlertsPage();
         $$('[data-role="balance-toggle"]').forEach((i) => { i.checked = !!state.settings?.shareBalance; i.disabled = !state.settings?.shareLive; });
         renderTelemetry(lastTel);
@@ -1219,6 +1220,7 @@
     }
     $$('[data-role="live-toggle"]').forEach((i) => i.addEventListener('change', (e) => send('setShareLive', { on: e.target.checked })));
     $$('[data-role="auto-update-toggle"]').forEach((i) => i.addEventListener('change', (e) => send('setAutoUpdate', { on: e.target.checked })));
+    $$('[data-role="raid-stats-toggle"]').forEach((i) => i.addEventListener('change', (e) => send('setRaidStats', { on: e.target.checked })));
     $$('[data-role="balance-toggle"]').forEach((i) => i.addEventListener('change', (e) => send('setShareBalance', { on: e.target.checked })));
     // Liste de la corpo relue seulement quand la page Corpo est affichée
     setInterval(() => {

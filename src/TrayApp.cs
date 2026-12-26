@@ -162,7 +162,7 @@ public sealed class TrayApp : ApplicationContext
         RegisterHotkeys();
 
         _log.RefineryCompleted += (msg, count, station, at) => _ = OnRefineryCompletedAsync(msg, station);
-        _log.Stat += (day, metric, value) => _stats.Add(day, metric, value);
+        _log.Stat += (day, metric, value) => { _stats.Add(day, metric, value); OnRaidStat(metric, value); };
         _log.HandleFound += handle =>
         {
             if (_settings.Handle == handle) return;
@@ -395,6 +395,7 @@ public sealed class TrayApp : ApplicationContext
                 shareStats = _settings.ShareStats,
                 shareLive = _settings.ShareLive,
                 autoUpdate = _settings.AutoUpdate,
+                shareRaidStats = _shareRaidStats,
                 shareBalance = _settings.ShareBalance,
                 corpoCards = _settings.CorpoCards ?? new List<string> { "hydrogene", "carb_q", "leurres", "brouilleurs", "solde", "medpens", "medgun" },
                 handle = _settings.Handle
@@ -515,6 +516,12 @@ public sealed class TrayApp : ApplicationContext
                 _ = LoadAlertRaidsAsync();
                 PostAlerts();
                 break;
+            case "setRaidStats":
+            {
+                var on = m.TryGetProperty("on", out var rso) && rso.ValueKind == JsonValueKind.True;
+                _ = SetRaidStatsAsync(on);
+                break;
+            }
             case "setAutoUpdate":
                 _settings.AutoUpdate = m.TryGetProperty("on", out var au) && au.ValueKind == JsonValueKind.True;
                 _settings.Save();
@@ -2443,6 +2450,7 @@ public sealed class TrayApp : ApplicationContext
     private async Task RefreshDataAsync(bool verbose)
     {
         var ok = await SignatureData.RefreshAsync();
+        await LoadShareRaidStatsAsync();
         PushState();
         if (verbose)
             Toast(ok ? $"Signatures à jour : données du jeu {SignatureData.GameVersion ?? ""}, {SignatureData.Current.Count} minerais."
@@ -3032,6 +3040,8 @@ public sealed class TrayApp : ApplicationContext
             ["qt_destination"] = inGame && f!.QtState == 4 ? f.QtDestination : null,
             ["hull"] = inGame && f!.HasVehicle ? f.Hull : null
         };
+        _ = LoadShareRaidStatsAsync();
+        try { if (RaidStatsPayload() is { } rs) payload["stats"] = rs; } catch { /* relais pas prêt */ }
         var key = JsonSerializer.Serialize(payload);
         // Sans raid en cours, on ne revérifie qu'une fois par minute ; sinon envoi si changement, et au moins toutes les 45 s
         var idle = _raidActive.Count == 0 ? 60 : 45;
@@ -3077,6 +3087,80 @@ public sealed class TrayApp : ApplicationContext
     }
 
     private List<(string Id, string Title)> _raidIds = new();
+
+    /* ---------- Bilan de raid : compteurs du journal du jeu pendant l'opération en cours (si le membre partage ses statistiques) ---------- */
+    private bool? _shareRaidStats;                       // lu sur le profil du site (null = pas encore lu)
+    private DateTime _shareRaidReadAt = DateTime.MinValue;
+    private readonly object _raidStatGate = new();
+    private string? _raidStatKey;                         // opération comptée : raid + heure de lancement
+    private int _raidKills, _raidDeaths, _raidLost;
+
+    /// <summary>Opération lancée et pas terminée, sur une sortie où le membre est inscrit.</summary>
+    private (string Raid, string Key)? RunningOp()
+    {
+        var ops = _relay.Ops();
+        foreach (var (id, _) in _raidIds)
+            if (ops.TryGetValue(id, out var op) && op["started_at"] is System.Text.Json.Nodes.JsonNode st && op["ended_at"] == null)
+                return (id, id + "|" + st.ToString());
+        return null;
+    }
+    private void OnRaidStat(string metric, double value)
+    {
+        if (_shareRaidStats != true) return;
+        var kind = metric switch
+        {
+            "ship_kills_npc" or "ship_kills_player" or "fps_kills_npc" or "fps_kills_player" => 'k',
+            "deaths" => 'd', "ships_lost" => 'l', _ => ' '
+        };
+        if (kind == ' ') return;
+        (string Raid, string Key)? op;
+        try { op = RunningOp(); } catch { return; }
+        if (op == null) return;
+        lock (_raidStatGate)
+        {
+            if (_raidStatKey != op.Value.Key) { _raidStatKey = op.Value.Key; _raidKills = _raidDeaths = _raidLost = 0; }
+            var n = (int)Math.Max(0, Math.Round(value));
+            if (kind == 'k') _raidKills += n; else if (kind == 'd') _raidDeaths += n; else _raidLost += n;
+        }
+    }
+    /// <summary>Compteurs envoyés au relais avec l'état du raid (seulement si le membre partage ses statistiques).</summary>
+    private Dictionary<string, object?>? RaidStatsPayload()
+    {
+        if (_shareRaidStats != true) return null;
+        var op = RunningOp();
+        if (op == null) return null;
+        lock (_raidStatGate)
+        {
+            if (_raidStatKey != op.Value.Key) { _raidStatKey = op.Value.Key; _raidKills = _raidDeaths = _raidLost = 0; }
+            return new() { ["raid"] = op.Value.Raid, ["kills"] = _raidKills, ["deaths"] = _raidDeaths, ["ships_lost"] = _raidLost };
+        }
+    }
+    private async Task SetRaidStatsAsync(bool on)
+    {
+        try
+        {
+            using var _ = await SiteApi.RpcAsync("set_raid_stats_sharing", new { p_on = on });
+            _shareRaidStats = on;
+            _shareRaidReadAt = DateTime.UtcNow;
+            Toast(on ? "Vos statistiques apparaîtront dans les bilans de raid." : "Vos statistiques ne sont plus affichées dans les bilans de raid.", "success");
+        }
+        catch (Exception ex) { Toast("Réglage non enregistré : " + ex.Message, "error"); }
+        PushState();
+    }
+    private async Task LoadShareRaidStatsAsync(bool force = false)
+    {
+        if (!AuthService.SignedIn || AuthService.Profile == null) return;
+        if (!force && DateTime.UtcNow - _shareRaidReadAt < TimeSpan.FromMinutes(10)) return;
+        _shareRaidReadAt = DateTime.UtcNow;
+        try
+        {
+            using var doc = await SiteApi.GetAsync($"profiles?select=share_raid_stats&id=eq.{AuthService.Profile.Id}");
+            var row = doc.RootElement.EnumerateArray().FirstOrDefault();
+            var v = row.ValueKind == JsonValueKind.Object && row.TryGetProperty("share_raid_stats", out var x) && x.ValueKind == JsonValueKind.True;
+            if (_shareRaidStats != v) { _shareRaidStats = v; PushState(); }
+        }
+        catch { /* site injoignable : on réessaiera */ }
+    }
     private DateTime _raidListAt;
 
     /// <summary>Sorties prévues où le membre est inscrit (présent ou peut-être), de 30 min avant à 1 h après la fin.</summary>
