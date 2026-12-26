@@ -21,8 +21,14 @@ public sealed class TrayApp : ApplicationContext
     private static readonly (string Name, int Id)[] Actions =
     {
         ("read", HotkeyWindow.ReadId), ("zone", HotkeyWindow.ZoneId), ("refinery", HotkeyWindow.RefineryId),
-        ("value", HotkeyWindow.ValueId), ("valueZone", HotkeyWindow.ValueZoneId)
+        ("value", HotkeyWindow.ValueId), ("valueZone", HotkeyWindow.ValueZoneId),
+        ("sos", HotkeyWindow.SosId), ("cible", HotkeyWindow.CibleId), ("soins", HotkeyWindow.SoinsId), ("transport", HotkeyWindow.TransportId)
     };
+    // Alertes à la corpo : affichage par-dessus le jeu et historique
+    private readonly AlertOverlayForm _alertOverlay = new();
+    private readonly List<System.Text.Json.Nodes.JsonObject> _alertFeed = new();
+    private List<object> _alertRaids = new();
+    private DateTime _alertRaidsAt;
     private readonly OverlayForm _overlay = new();
     private readonly ValuePanelForm _valuePanel = new();
     // Télémétrie officielle du jeu
@@ -197,6 +203,8 @@ public sealed class TrayApp : ApplicationContext
                 catch { _relayUiQueued = false; }
             });
         };
+        _relay.AlertReceived += a => { try { _window.BeginInvoke(new Action(() => OnAlertReceived(a))); } catch { /* fenêtre fermée */ } };
+        _relay.AlertRefused += why => { try { _window.BeginInvoke(new Action(() => AlertRefusedToast(why))); } catch { } };
         _relay.Start();
         _valueTimer.Tick += (_, _) => _ = AutoValueTickAsync();
         _valueTimer.Start();
@@ -292,6 +300,9 @@ public sealed class TrayApp : ApplicationContext
             problems.Add(Settings.KeyLabel(_settings.ValueKey, _settings.ValueModifiers));
         if (!_hotkeys.Register(HotkeyWindow.ValueZoneId, _settings.ValueZoneModifiers, _settings.ValueZoneKey))
             problems.Add(Settings.KeyLabel(_settings.ValueZoneKey, _settings.ValueZoneModifiers));
+        foreach (var (id, key, mods) in new[] { (HotkeyWindow.SosId, _settings.SosKey, _settings.SosModifiers), (HotkeyWindow.CibleId, _settings.CibleKey, _settings.CibleModifiers),
+                     (HotkeyWindow.SoinsId, _settings.SoinsKey, _settings.SoinsModifiers), (HotkeyWindow.TransportId, _settings.TransportKey, _settings.TransportModifiers) })
+            if (!_hotkeys.Register(id, mods, key)) problems.Add(Settings.KeyLabel(key, mods));
         if (problems.Count > 0)
             _tray.ShowBalloonTip(8000, "Touche déjà utilisée",
                 $"{string.Join(", ", problems)} est déjà pris par un autre programme. Choisissez une autre touche dans les réglages.", ToolTipIcon.Warning);
@@ -359,6 +370,11 @@ public sealed class TrayApp : ApplicationContext
                 valueZoneKey = _settings.ValueZoneKey, valueZoneModifiers = _settings.ValueZoneModifiers,
                 valueZoneLabel = Settings.KeyLabel(_settings.ValueZoneKey, _settings.ValueZoneModifiers),
                 valueAuto = _settings.ValueAuto,
+                sosKey = _settings.SosKey, sosModifiers = _settings.SosModifiers, sosLabel = Settings.KeyLabel(_settings.SosKey, _settings.SosModifiers),
+                cibleKey = _settings.CibleKey, cibleModifiers = _settings.CibleModifiers, cibleLabel = Settings.KeyLabel(_settings.CibleKey, _settings.CibleModifiers),
+                soinsKey = _settings.SoinsKey, soinsModifiers = _settings.SoinsModifiers, soinsLabel = Settings.KeyLabel(_settings.SoinsKey, _settings.SoinsModifiers),
+                transportKey = _settings.TransportKey, transportModifiers = _settings.TransportModifiers, transportLabel = Settings.KeyLabel(_settings.TransportKey, _settings.TransportModifiers),
+                alertsInGame = _settings.AlertsInGame,
                 joy = Actions.ToDictionary(a => a.Name, a => _settings.Joy.TryGetValue(a.Name, out var jb) ? jb.Label : null),
                 refineMethod = _settings.RefineMethod,
                 shareStats = _settings.ShareStats,
@@ -434,6 +450,26 @@ public sealed class TrayApp : ApplicationContext
                 _settings.Save();
                 if (_settings.ShareLive) _ = PresenceTickAsync(true);
                 PushState();
+                break;
+            case "sendAlert":
+                {
+                    var al = new Dictionary<string, object?>();
+                    foreach (var name in new[] { "kind", "preset", "text", "raid" })
+                        if (m.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String) al[name] = v.GetString();
+                    if (m.TryGetProperty("ttl", out var tt) && tt.ValueKind == JsonValueKind.Number) al["ttl"] = tt.GetInt32();
+                    if (m.TryGetProperty("to", out var to) && to.ValueKind == JsonValueKind.Array)
+                        al["to"] = to.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.String).Select(x => x.GetString()!).Take(200).ToArray();
+                    _ = SendAlertAsync(al);
+                }
+                break;
+            case "setAlertsInGame":
+                _settings.AlertsInGame = m.TryGetProperty("on", out var aig) && aig.ValueKind == JsonValueKind.True;
+                _settings.Save();
+                PushState();
+                break;
+            case "alertsLoad":
+                _ = LoadAlertRaidsAsync();
+                PostAlerts();
                 break;
             case "setAutoUpdate":
                 _settings.AutoUpdate = m.TryGetProperty("on", out var au) && au.ValueKind == JsonValueKind.True;
@@ -702,6 +738,14 @@ public sealed class TrayApp : ApplicationContext
         _settings.ValueZoneKey = Int("valueZoneKey", _settings.ValueZoneKey);
         _settings.ValueZoneModifiers = Int("valueZoneModifiers", _settings.ValueZoneModifiers);
         _settings.ValueAuto = Bool("valueAuto", _settings.ValueAuto);
+        _settings.SosKey = Int("sosKey", _settings.SosKey);
+        _settings.SosModifiers = Int("sosModifiers", _settings.SosModifiers);
+        _settings.CibleKey = Int("cibleKey", _settings.CibleKey);
+        _settings.CibleModifiers = Int("cibleModifiers", _settings.CibleModifiers);
+        _settings.SoinsKey = Int("soinsKey", _settings.SoinsKey);
+        _settings.SoinsModifiers = Int("soinsModifiers", _settings.SoinsModifiers);
+        _settings.TransportKey = Int("transportKey", _settings.TransportKey);
+        _settings.TransportModifiers = Int("transportModifiers", _settings.TransportModifiers);
         // Boutons de manette : { joy: { read: { id, label } | null, … } }
         if (m.TryGetProperty("joy", out var joyEl) && joyEl.ValueKind == JsonValueKind.Object)
             foreach (var (name, _) in Actions)
@@ -754,8 +798,13 @@ public sealed class TrayApp : ApplicationContext
         Diagnostic.Log($"{source} reçu : " + id switch
         {
             HotkeyWindow.ReadId => "lecture", HotkeyWindow.ZoneId => "ciblage", HotkeyWindow.RefineryId => "raffinage",
-            HotkeyWindow.ValueId => "valeur du caillou", _ => "ciblage du panneau RESULTS"
+            HotkeyWindow.ValueId => "valeur du caillou", HotkeyWindow.ValueZoneId => "ciblage du panneau RESULTS",
+            HotkeyWindow.SosId => "SOS", HotkeyWindow.CibleId => "cible repérée", HotkeyWindow.SoinsId => "besoin de soins", _ => "besoin de transport"
         });
+        if (id == HotkeyWindow.SosId) { _ = SendAlertAsync(new() { ["kind"] = "sos" }); return; }
+        if (id == HotkeyWindow.CibleId) { _ = SendAlertAsync(new() { ["kind"] = "cible" }); return; }
+        if (id == HotkeyWindow.SoinsId) { _ = SendAlertAsync(new() { ["kind"] = "soins" }); return; }
+        if (id == HotkeyWindow.TransportId) { _ = SendAlertAsync(new() { ["kind"] = "transport" }); return; }
         if (id == HotkeyWindow.ReadId) _ = ReadAsync(0);
         else if (id == HotkeyWindow.ZoneId) _ = TargetZoneAsync(0);
         else if (id == HotkeyWindow.RefineryId) _ = ReadRefineryScreenAsync();
@@ -1702,6 +1751,119 @@ public sealed class TrayApp : ApplicationContext
         catch (Exception ex) { Diagnostic.Log("Corpo en direct (affichage en jeu) : " + ex.Message); }
     }
 
+    /* --------------------------------------------- alertes : SOS, marqueurs, ordres et messages */
+    private static bool IsOfficer() => AuthService.Profile?.Grade is "officier" or "direction";
+
+    private async Task SendAlertAsync(Dictionary<string, object?> alert)
+    {
+        if (!AuthService.SignedIn) { Toast("Connectez-vous avec Discord pour envoyer une alerte.", "error"); return; }
+        var kind = alert.TryGetValue("kind", out var k) ? k as string : null;
+        if (kind is "ordre" or "message" && !IsOfficer()) { Toast("Les ordres et messages sont réservés aux officiers.", "error"); return; }
+        if (!_relay.Connected) { AlertRefusedToast("relais_injoignable"); return; }
+        // État tout frais pour le relais (vaisseau, lieu, coque) juste avant l'alerte
+        _relayLast = null;
+        await PresenceTickAsync(true);
+        var err = await _relay.SendAlertAsync(alert);
+        if (err != null) { AlertRefusedToast(err); return; }
+        var label = kind switch { "sos" => "SOS envoyé à la corpo", "cible" => "Cible signalée", "soins" => "Demande de soins envoyée", "transport" => "Demande de transport envoyée", "ordre" => "Ordre envoyé", _ => "Message envoyé" };
+        Toast(label + ".", "success");
+        if (_window.Visible && _window.WindowState != FormWindowState.Minimized) return;
+        // Confirmation discrète en jeu
+        _alertOverlay.Add(new AlertView(Guid.NewGuid().ToString(), kind ?? "message", label, "Reçu par les membres en jeu.", null, false, DateTime.UtcNow, 4));
+    }
+
+    private void AlertRefusedToast(string why) => Toast(why switch
+    {
+        "patience" => "Patientez quelques secondes avant de renvoyer la même alerte.",
+        "officiers_seulement" => "Les ordres et messages sont réservés aux officiers.",
+        "message_vide" => "Écrivez un message.",
+        "relais_injoignable" => "Relais de la corpo injoignable : alerte non envoyée.",
+        _ => "Alerte non envoyée (" + why + ")."
+    }, "error");
+
+    private void OnAlertReceived(System.Text.Json.Nodes.JsonObject a)
+    {
+        string? S(string n) => a[n] is System.Text.Json.Nodes.JsonValue v && v.TryGetValue<string>(out var x) ? x : null;
+        double? D(string n) => a[n] is System.Text.Json.Nodes.JsonValue v && v.TryGetValue<double>(out var x) ? x : null;
+        var me = AuthService.Profile?.Id;
+        // Alerte destinée aux participants d'une sortie : ignorée par les autres
+        if (a["to"] is System.Text.Json.Nodes.JsonArray to && to.Count > 0 && S("from") != me && !to.Any(x => x?.GetValue<string>() == me)) return;
+        _alertFeed.Insert(0, a);
+        if (_alertFeed.Count > 30) _alertFeed.RemoveRange(30, _alertFeed.Count - 30);
+        PostAlerts();
+        if (S("from") == me || !_settings.AlertsInGame) return;
+        var at = DateTime.TryParse(S("at"), null, System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal, out var t) ? t : DateTime.UtcNow;
+        var ttl = (int)(D("ttl") ?? 20);
+        if ((DateTime.UtcNow - at).TotalSeconds > ttl) return;   // trop ancienne (historique à la connexion)
+        if (!Binds.GameRunning()) return;                          // seulement pendant une partie
+        var kind = S("kind") ?? "message";
+        var pseudo = S("pseudo") ?? "Un membre";
+        var place = string.Join(" · ", new[] { S("ship"), S("location"), S("system") }.Where(x => !string.IsNullOrWhiteSpace(x)).Distinct());
+        string Pct(double? v) => v == null ? "—" : $"{Math.Round(v.Value * 100)} %";
+        var fire = a["fire"]?.GetValue<bool>() == true;
+        AlertView view = kind switch
+        {
+            "sos" => new(S("id")!, kind, $"SOS — {pseudo} a besoin d’aide", place.Length > 0 ? place : "Lieu inconnu",
+                S("ship") != null ? $"Coque {Pct(D("hull"))} · Boucliers {Pct(D("shield"))}{(fire ? " · Sous le feu" : "")}" : $"Santé {Pct(D("health"))}{(fire ? " · Sous le feu" : "")}",
+                fire || (D("hull") ?? 1) < 0.5 || (D("health") ?? 1) < 0.5, at, ttl),
+            "cible" => new(S("id")!, kind, $"Cible repérée — {pseudo}", place, S("text"), false, at, ttl),
+            "soins" => new(S("id")!, kind, $"Besoin de soins — {pseudo}", place, $"Santé {Pct(D("health"))}", (D("health") ?? 1) < 0.5, at, ttl),
+            "transport" => new(S("id")!, kind, $"Besoin de transport — {pseudo}", place, S("text"), false, at, ttl),
+            "ordre" => new(S("id")!, kind, $"{S("title") ?? "Ordre"}{(string.IsNullOrWhiteSpace(S("text")) ? "" : " — " + S("text"))}",
+                $"Ordre de {pseudo}{(S("raid") is { } r ? " · " + r : "")}", null, false, at, ttl),
+            _ => MessageView(S("id")!, pseudo, S("text") ?? "", S("raid"), at, ttl)
+        };
+        _alertOverlay.Add(view);
+    }
+
+    /// <summary>Message libre sur deux lignes (coupé entre deux mots).</summary>
+    private static AlertView MessageView(string id, string pseudo, string text, string? raid, DateTime at, int ttl)
+    {
+        string l1 = text, l2 = "";
+        if (text.Length > 58)
+        {
+            var cut = text.LastIndexOf(' ', 58);
+            if (cut < 30) cut = 58;
+            l1 = text[..cut].Trim();
+            l2 = text[cut..].Trim();
+        }
+        return new AlertView(id, "message", $"Message de {pseudo}{(raid != null ? " · " + raid : "")}", l1, l2, false, at, ttl);
+    }
+
+    private void PostAlerts() => _window.Post("alerts", new
+    {
+        feed = _alertFeed,
+        live = _relay.Connected,
+        officer = IsOfficer(),
+        me = AuthService.Profile?.Id,
+        raids = _alertRaids
+    });
+
+    /// <summary>Officiers : sorties en cours ou proches, avec leurs participants (destinataires d'un ordre).</summary>
+    private async Task LoadAlertRaidsAsync()
+    {
+        if (!IsOfficer() || DateTime.UtcNow - _alertRaidsAt < TimeSpan.FromMinutes(2)) return;
+        _alertRaidsAt = DateTime.UtcNow;
+        try
+        {
+            var from = DateTime.UtcNow.AddHours(-8).ToString("yyyy-MM-ddTHH:mm:ssZ");
+            var to = DateTime.UtcNow.AddHours(4).ToString("yyyy-MM-ddTHH:mm:ssZ");
+            using var doc = await SiteApi.GetAsync($"raids?select=id,title,starts_at,raid_signups(profile_id,status)&status=eq.planned&starts_at=gte.{Uri.EscapeDataString(from)}&starts_at=lte.{Uri.EscapeDataString(to)}&order=starts_at&limit=10");
+            var list = new List<object>();
+            foreach (var r in doc.RootElement.EnumerateArray())
+            {
+                var members = r.TryGetProperty("raid_signups", out var su) && su.ValueKind == JsonValueKind.Array
+                    ? su.EnumerateArray().Where(x => x.TryGetProperty("status", out var st) && st.GetString() is "present" or "maybe")
+                        .Select(x => x.GetProperty("profile_id").GetString()!).ToArray()
+                    : Array.Empty<string>();
+                list.Add(new { id = r.GetProperty("id").ToString(), title = r.GetProperty("title").GetString() ?? "Sortie", count = members.Length, members });
+            }
+            _alertRaids = list;
+            PostAlerts();
+        }
+        catch (Exception ex) { Diagnostic.Log("Alertes (sorties) : " + ex.Message); }
+    }
+
     /// <summary>Relais : nouvel état reçu. Carte en jeu, badge et page Corpo mis à jour sans rien relire.</summary>
     private void OnRelayChanged()
     {
@@ -1713,7 +1875,9 @@ public sealed class TrayApp : ApplicationContext
             SetCorpoMates(doc.RootElement);
         }
         if (_window.Visible && _window.WindowState != FormWindowState.Minimized) PostCorpo();
+        if (_relayWasConnected != _relay.Connected) { _relayWasConnected = _relay.Connected; PostAlerts(); }
     }
+    private bool _relayWasConnected;
 
     private void SetCorpoMates(JsonElement array)
     {
@@ -2623,6 +2787,7 @@ public sealed class TrayApp : ApplicationContext
         _refresh.Dispose();
         _updateTimer.Dispose();
         _autoUpdateTimer.Dispose();
+        _alertOverlay.Dispose();
         _authTimer.Dispose();
         _statsTimer.Dispose();
         _sessionTimer.Dispose();

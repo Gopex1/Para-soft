@@ -49,6 +49,11 @@
                 Corpo en direct
                 <span class="side-badge" data-role="corpo-badge" hidden></span>
             </button>
+            <button class="side-link" type="button" data-page="alertes">
+                <svg viewBox="0 0 24 24"><path d="M12 3 2.5 20h19L12 3zM12 10v4.5M12 17.5v.5"/></svg>
+                Alertes
+                <span class="side-badge" data-role="alert-badge" hidden></span>
+            </button>
             <button class="side-link" type="button" data-page="telemetrie">
                 <svg viewBox="0 0 24 24"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg>
                 Télémétrie
@@ -380,6 +385,55 @@
 
         <!-- ---------- Réglages ---------- -->
         <!-- ---------- Corpo en direct ---------- -->
+        <section class="page" data-page="alertes">
+            <header class="page-head">
+                <div>
+                    <p class="eyebrow">Corpo en direct</p>
+                    <h1>Alertes</h1>
+                    <p class="lead">Un appel envoyé à tous les membres en jeu, avec ton vaisseau, ton lieu et ton état. Il s’affiche par-dessus le jeu, en haut à droite, sans bloquer les clics.</p>
+                </div>
+            </header>
+            <p class="al-warn" data-role="al-offline" hidden>Relais de la corpo injoignable : les alertes ne peuvent pas être envoyées ni reçues pour le moment.</p>
+            <div class="al-grid">
+                <article class="panel al-card">
+                    <h2 class="panel-title">Appels</h2>
+                    <button class="al-sos" type="button" data-alert="sos">SOS <span data-role="al-key-sos"></span></button>
+                    <div class="al-marks">
+                        <button type="button" class="t" data-alert="cible">◎ Cible repérée<i data-role="al-key-cible"></i></button>
+                        <button type="button" class="s" data-alert="soins">✚ Besoin de soins<i data-role="al-key-soins"></i></button>
+                        <button type="button" class="tr" data-alert="transport">➜ Besoin de transport<i data-role="al-key-transport"></i></button>
+                    </div>
+                    <label class="switch-row">
+                        <span><strong>Afficher les alertes en jeu</strong><small>Par-dessus Star Citizen, en haut à droite. Les touches se changent dans Réglages.</small></span>
+                        <input type="checkbox" class="switch" data-role="alerts-toggle">
+                    </label>
+                    <div class="al-feed">
+                        <h3>Dernières alertes</h3>
+                        <div data-role="al-feed"><p class="hint">Aucune alerte pour le moment.</p></div>
+                    </div>
+                </article>
+                <article class="panel al-card" data-role="al-officer" hidden>
+                    <h2 class="panel-title">Ordres et messages <span class="al-only">officiers</span></h2>
+                    <p class="hint">Les destinataires les reçoivent par-dessus le jeu.</p>
+                    <div class="al-presets" data-role="al-presets">
+                        <button type="button" class="on" data-preset="regroupement"><i>⚑</i>Regroupement</button>
+                        <button type="button" data-preset="objectif"><i>◎</i>Objectif</button>
+                        <button type="button" data-preset="repli"><i>↩</i>Repli</button>
+                        <button type="button" data-preset="rendezvous"><i>⌖</i>Rendez-vous</button>
+                    </div>
+                    <label class="al-field"><span>Lieu ou précision</span><input class="input" maxlength="100" data-role="al-order-text" placeholder="Ex. Seraphim Station"></label>
+                    <div class="al-two">
+                        <label class="al-field"><span>Envoyer à</span><select class="input" data-role="al-to"><option value="">Tous les membres en jeu</option></select></label>
+                        <label class="al-field"><span>Durée d’affichage</span><select class="input" data-role="al-ttl"><option value="10">10 secondes</option><option value="20" selected>20 secondes</option><option value="30">30 secondes</option><option value="60">1 minute</option></select></label>
+                    </div>
+                    <button class="btn al-send" type="button" data-action="send-order">Envoyer l’ordre</button>
+                    <label class="al-field"><span>Message libre</span><textarea class="input" rows="2" maxlength="140" data-role="al-msg" placeholder="Ex. Tout le monde au hangar 3 dans 5 minutes"></textarea></label>
+                    <button class="btn al-send" type="button" data-action="send-message">Envoyer le message</button>
+                    <p class="hint al-count" data-role="al-sent-hint"></p>
+                </article>
+            </div>
+        </section>
+
         <section class="page" data-page="corpo">
             <header class="page-head tel-head">
                 <div>
@@ -648,6 +702,50 @@
                                     <span data-joy-label="valueZone">Bouton manette…</span>
                                 </button>
                                 <button class="link-btn joy-clear" type="button" data-joy-clear="valueZone" hidden>Retirer</button>
+                            </div>
+                        </div>
+                        <div class="field key-field">
+                            <label class="field-label" for="key-sos">Alerte SOS</label>
+                            <input class="input key-input" id="key-sos" type="text" readonly data-key="sos">
+                            <div class="joy-row">
+                                <button class="joy-btn" type="button" data-joy="sos" title="Associer un bouton de joystick, HOTAS ou manette">
+                                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9h12a4 4 0 0 1 4 4v1a3 3 0 0 1-5.2 2l-1.3-1.5h-7L7.2 16A3 3 0 0 1 2 14v-1a4 4 0 0 1 4-4zM7 11v3M5.5 12.5h3M15.5 12h.01M18 13.5h.01"/></svg>
+                                    <span data-joy-label="sos">Bouton manette…</span>
+                                </button>
+                                <button class="link-btn joy-clear" type="button" data-joy-clear="sos" hidden>Retirer</button>
+                            </div>
+                        </div>
+                        <div class="field key-field">
+                            <label class="field-label" for="key-cible">Cible repérée</label>
+                            <input class="input key-input" id="key-cible" type="text" readonly data-key="cible">
+                            <div class="joy-row">
+                                <button class="joy-btn" type="button" data-joy="cible" title="Associer un bouton de joystick, HOTAS ou manette">
+                                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9h12a4 4 0 0 1 4 4v1a3 3 0 0 1-5.2 2l-1.3-1.5h-7L7.2 16A3 3 0 0 1 2 14v-1a4 4 0 0 1 4-4zM7 11v3M5.5 12.5h3M15.5 12h.01M18 13.5h.01"/></svg>
+                                    <span data-joy-label="cible">Bouton manette…</span>
+                                </button>
+                                <button class="link-btn joy-clear" type="button" data-joy-clear="cible" hidden>Retirer</button>
+                            </div>
+                        </div>
+                        <div class="field key-field">
+                            <label class="field-label" for="key-soins">Besoin de soins</label>
+                            <input class="input key-input" id="key-soins" type="text" readonly data-key="soins">
+                            <div class="joy-row">
+                                <button class="joy-btn" type="button" data-joy="soins" title="Associer un bouton de joystick, HOTAS ou manette">
+                                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9h12a4 4 0 0 1 4 4v1a3 3 0 0 1-5.2 2l-1.3-1.5h-7L7.2 16A3 3 0 0 1 2 14v-1a4 4 0 0 1 4-4zM7 11v3M5.5 12.5h3M15.5 12h.01M18 13.5h.01"/></svg>
+                                    <span data-joy-label="soins">Bouton manette…</span>
+                                </button>
+                                <button class="link-btn joy-clear" type="button" data-joy-clear="soins" hidden>Retirer</button>
+                            </div>
+                        </div>
+                        <div class="field key-field">
+                            <label class="field-label" for="key-transport">Besoin de transport</label>
+                            <input class="input key-input" id="key-transport" type="text" readonly data-key="transport">
+                            <div class="joy-row">
+                                <button class="joy-btn" type="button" data-joy="transport" title="Associer un bouton de joystick, HOTAS ou manette">
+                                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9h12a4 4 0 0 1 4 4v1a3 3 0 0 1-5.2 2l-1.3-1.5h-7L7.2 16A3 3 0 0 1 2 14v-1a4 4 0 0 1 4-4zM7 11v3M5.5 12.5h3M15.5 12h.01M18 13.5h.01"/></svg>
+                                    <span data-joy-label="transport">Bouton manette…</span>
+                                </button>
+                                <button class="link-btn joy-clear" type="button" data-joy-clear="transport" hidden>Retirer</button>
                             </div>
                         </div>
                     </div>

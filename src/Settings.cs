@@ -53,6 +53,16 @@ public sealed class Settings
     public int ValueZoneKey { get; set; } = (int)Keys.F11;
     public int ValueZoneModifiers { get; set; } = HotkeyWindow.MOD_CONTROL | HotkeyWindow.MOD_SHIFT;
     public bool ValueAuto { get; set; } = true;
+    // Alertes à la corpo (SOS et marqueurs)
+    public int SosKey { get; set; } = (int)Keys.F12;
+    public int SosModifiers { get; set; } = HotkeyWindow.MOD_CONTROL;
+    public int CibleKey { get; set; } = (int)Keys.F9;
+    public int CibleModifiers { get; set; } = HotkeyWindow.MOD_CONTROL | HotkeyWindow.MOD_SHIFT;
+    public int SoinsKey { get; set; } = (int)Keys.F10;
+    public int SoinsModifiers { get; set; } = HotkeyWindow.MOD_CONTROL | HotkeyWindow.MOD_SHIFT;
+    public int TransportKey { get; set; } = (int)Keys.F12;
+    public int TransportModifiers { get; set; } = HotkeyWindow.MOD_CONTROL | HotkeyWindow.MOD_SHIFT;
+    public bool AlertsInGame { get; set; } = true;
     /// <summary>Boutons de joystick par action : read, zone, refinery, value, valueZone.</summary>
     public Dictionary<string, JoyBinding> Joy { get; set; } = new();                        // lecture auto du panneau RESULTS
     public string RefineMethod { get; set; } = "Dinyx Solventation";

@@ -32,6 +32,11 @@ public sealed class LiveRelay : IDisposable
     public bool Connected { get; private set; }
     /// <summary>Appelé (hors du fil de l'interface) quand l'état d'un membre change ou que la connexion change.</summary>
     public event Action? Changed;
+    /// <summary>Alerte reçue (SOS, marqueur, ordre, message). Hors du fil de l'interface.</summary>
+    public event Action<JsonObject>? AlertReceived;
+    /// <summary>Envoi d'alerte refusé par le relais (trop rapproché, réservé aux officiers…).</summary>
+    public event Action<string>? AlertRefused;
+    private readonly HashSet<string> _alertSeen = new();
 
     public void Start() => _loop ??= Task.Run(RunAsync);
 
@@ -72,6 +77,35 @@ public sealed class LiveRelay : IDisposable
         }
         catch (Exception ex) { Diagnostic.Log("Relais corpo (envoi) : " + ex.Message); return false; }
         finally { _sendLock.Release(); }
+    }
+
+    /// <summary>Envoie une alerte (SOS, marqueur, ordre ou message). Renvoie le motif de refus, ou null.</summary>
+    public async Task<string?> SendAlertAsync(object alert)
+    {
+        if (!Connected) return "relais_injoignable";
+        if (!_httpMode) return await SendAsync(new { t = "a", a = alert }) ? null : "envoi_impossible";
+        try
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Post, HttpBase + "a") { Content = new StringContent(JsonSerializer.Serialize(new { a = alert }), Encoding.UTF8, "application/json") };
+            req.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", await AuthService.EnsureTokenAsync());
+            using var res = await Http.SendAsync(req, _cts.Token);
+            if (res.IsSuccessStatusCode) return null;
+            try { return JsonNode.Parse(await res.Content.ReadAsStringAsync())?["error"]?.GetValue<string>() ?? "refus"; } catch { return "refus"; }
+        }
+        catch (Exception ex) { Diagnostic.Log("Relais corpo (alerte) : " + ex.Message); return "envoi_impossible"; }
+    }
+
+    private void OnAlerts(JsonNode? list)
+    {
+        if (list is not JsonArray arr) return;
+        foreach (var a in arr.OfType<JsonObject>()) OnAlert(a);
+    }
+    private void OnAlert(JsonObject a)
+    {
+        var id = a["id"]?.GetValue<string>();
+        if (id == null) return;
+        lock (_gate) { if (!_alertSeen.Add(id)) return; if (_alertSeen.Count > 500) _alertSeen.Clear(); }
+        try { AlertReceived?.Invoke((JsonObject)a.DeepClone()); } catch (Exception ex) { Diagnostic.Log("Relais corpo (alerte reçue) : " + ex.Message); }
     }
 
     private async Task RunAsync()
@@ -153,6 +187,7 @@ public sealed class LiveRelay : IDisposable
             _since = m["seq"]?.GetValue<long>() ?? -1;
             Connected = true;
             Raise();
+            OnAlerts(m["alerts"]);
             return true;
         }
         catch (OperationCanceledException) when (_cts.IsCancellationRequested) { return false; }
@@ -183,7 +218,14 @@ public sealed class LiveRelay : IDisposable
                 }
                 Connected = true;
                 Raise();
+                OnAlerts(m["alerts"]);
                 return true;
+            case "alert":
+                if (m["a"] is JsonObject al) OnAlert(al);
+                break;
+            case "alert_error":
+                try { AlertRefused?.Invoke(m["error"]?.GetValue<string>() ?? "refus"); } catch { /* affichage */ }
+                break;
             case "u":
                 if (m["r"] is JsonObject row && row["profile_id"]?.GetValue<string>() is { } uid)
                 {

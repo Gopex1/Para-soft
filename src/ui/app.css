@@ -963,3 +963,38 @@ select.input option { background: #0a0b0d; }
 
 .corpo-live-pill { margin-left: 10px; vertical-align: middle; font-size: 11px; }
 .corpo-live-pill[hidden] { display: none; }
+
+/* ---------------- Alertes (SOS, marqueurs, ordres d'officiers) ---------------- */
+.al-warn { margin: 0 0 16px; padding: 10px 14px; border-radius: 8px; border: 1px solid rgba(245,165,36,.45); background: rgba(245,165,36,.08); color: var(--color-warn); font-size: 13.5px; }
+.al-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 20px; align-items: start; }
+.al-card { display: grid; gap: 14px; }
+.al-sos { height: 84px; border-radius: 12px; border: 2px solid var(--color-primary); background: radial-gradient(circle at 50% 30%, rgba(229,9,20,.35), rgba(229,9,20,.12)); color: #fff; font: 800 26px var(--font-heading); letter-spacing: .08em; display: flex; align-items: center; justify-content: center; gap: 14px; cursor: pointer; }
+.al-sos:hover { background: radial-gradient(circle at 50% 30%, rgba(229,9,20,.5), rgba(229,9,20,.18)); }
+.al-sos span { font: 500 13px var(--font-body); letter-spacing: 0; color: #FFB3B6; background: rgba(0,0,0,.35); padding: 3px 9px; border-radius: 6px; }
+.al-sos span:empty { display: none; }
+.al-marks { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.al-marks button { min-height: 62px; border-radius: 10px; border: 1px solid var(--color-border-subtle); background: var(--color-surface-elevated); color: var(--color-text-primary); font: 600 13.5px var(--font-body); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; cursor: pointer; }
+.al-marks button i { font-style: normal; font-size: 11px; color: var(--color-text-muted); font-weight: 500; }
+.al-marks .t { border-color: rgba(245,165,36,.5); } .al-marks .s { border-color: rgba(74,222,128,.5); } .al-marks .tr { border-color: rgba(111,177,255,.5); }
+.al-marks button:hover { background: #24282d; }
+.al-sos:disabled, .al-marks button:disabled, .al-send:disabled { opacity: .45; cursor: not-allowed; }
+.al-feed h3 { margin: 4px 0 8px; font: 600 12px var(--font-body); letter-spacing: .12em; text-transform: uppercase; color: var(--color-text-muted); }
+.al-item { display: flex; gap: 10px; align-items: center; padding: 8px 0; font-size: 13.5px; border-bottom: 1px solid rgba(255,255,255,.05); }
+.al-item .w { margin-left: auto; color: var(--color-text-muted); font-size: 12px; white-space: nowrap; }
+.al-item .d { color: var(--color-text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.al-tag { font: 700 11px var(--font-body); padding: 2px 8px; border-radius: 999px; border: 1px solid; white-space: nowrap; }
+.al-tag.sos { color: #FF3B42; border-color: rgba(255,59,66,.5); background: rgba(255,59,66,.1); }
+.al-tag.ordre, .al-tag.message { color: #6FB1FF; border-color: rgba(111,177,255,.5); background: rgba(111,177,255,.08); }
+.al-tag.cible { color: #F5A524; border-color: rgba(245,165,36,.5); background: rgba(245,165,36,.08); }
+.al-tag.soins { color: #3DD68C; border-color: rgba(61,214,140,.5); background: rgba(61,214,140,.08); }
+.al-tag.transport { color: #8EC2FF; border-color: rgba(142,194,255,.5); background: rgba(142,194,255,.08); }
+.al-only { font: 600 11px var(--font-body); color: #6FB1FF; border: 1px solid rgba(111,177,255,.45); border-radius: 999px; padding: 2px 8px; margin-left: 8px; vertical-align: middle; }
+.al-presets { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+.al-presets button { min-height: 66px; border-radius: 10px; border: 1px solid var(--color-border-subtle); background: var(--color-surface-elevated); color: var(--color-text-primary); font: 700 13.5px var(--font-body); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; cursor: pointer; }
+.al-presets button i { font-style: normal; font-size: 18px; }
+.al-presets button.on { border-color: var(--color-secondary); background: rgba(50,139,255,.12); }
+.al-field { display: grid; gap: 6px; } .al-field > span { font-size: 12.5px; color: var(--color-text-secondary); }
+.al-field textarea { resize: vertical; min-height: 54px; padding-top: 8px; font: 14px var(--font-body); }
+.al-two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.al-send { background: var(--color-secondary); color: #fff; }
+.al-send:hover { background: #4a9bff; }

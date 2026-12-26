@@ -23,7 +23,7 @@
     let settingsDirty = false;
     let oreSystem = '';
     let seenRefinery = 0;
-    const pending = { read: null, zone: null, refinery: null, value: null, valueZone: null };
+    const pending = { read: null, zone: null, refinery: null, value: null, valueZone: null, sos: null, cible: null, soins: null, transport: null };
     let joyPending = {};          // boutons de manette modifiés (non encore enregistrés)
     let joyWaiting = null;        // action qui attend un bouton
     let statsData = null;
@@ -41,6 +41,7 @@
         if (page === 'raffinage' && state) { seenRefinery = state.refinery.length; renderBadge(); }
         if (page === 'stats') send('statsLoad');
         send('corpoView', { on: page === 'corpo' });
+        if (page === 'alertes') { send('alertsLoad'); renderAlertsPage(); }
         if (page === 'hud') window.ParallaxHud?.show();
     }
     $$('.side-link[data-page]').forEach((b) => b.addEventListener('click', () => go(b.dataset.page)));
@@ -89,6 +90,7 @@
         renderTelemetrySettings();
         $$('[data-role="live-toggle"]').forEach((i) => { i.checked = !!state.settings?.shareLive; });
         $$('[data-role="auto-update-toggle"]').forEach((i) => { i.checked = state.settings?.autoUpdate !== false; });
+        renderAlertsPage();
         $$('[data-role="balance-toggle"]').forEach((i) => { i.checked = !!state.settings?.shareBalance; i.disabled = !state.settings?.shareLive; });
         renderTelemetry(lastTel);
         $('[data-role="app-version"]').textContent = state.appVersion;
@@ -616,6 +618,10 @@
         $('[data-key="value"]').value = s.valueLabel;
         $('[data-key="valueZone"]').value = s.valueZoneLabel;
         $('[data-role="value-auto"]').checked = s.valueAuto;
+        ['sos', 'cible', 'soins', 'transport'].forEach((k) => {
+            pending[k] = { key: s[`${k}Key`], mods: s[`${k}Modifiers`], label: s[`${k}Label`] };
+            $(`[data-key="${k}"]`).value = s[`${k}Label`] || '';
+        });
         joyPending = {};
         renderJoy();
         $('[data-role="refine-method"]').innerHTML = (state.refineMethods || []).map((m) =>
@@ -714,7 +720,7 @@
 
     $('[data-role="settings"]').addEventListener('submit', (e) => {
         e.preventDefault();
-        const keys = [pending.read, pending.zone, pending.refinery, pending.value, pending.valueZone].map((k) => `${k.key}:${k.mods}`);
+        const keys = [pending.read, pending.zone, pending.refinery, pending.value, pending.valueZone, pending.sos, pending.cible, pending.soins, pending.transport].map((k) => `${k.key}:${k.mods}`);
         if (new Set(keys).size < keys.length) {
             toast('Chaque action doit avoir sa propre touche.', 'error');
             return;
@@ -726,6 +732,10 @@
             refineryKey: pending.refinery.key, refineryModifiers: pending.refinery.mods,
             valueKey: pending.value.key, valueModifiers: pending.value.mods,
             valueZoneKey: pending.valueZone.key, valueZoneModifiers: pending.valueZone.mods,
+            sosKey: pending.sos.key, sosModifiers: pending.sos.mods,
+            cibleKey: pending.cible.key, cibleModifiers: pending.cible.mods,
+            soinsKey: pending.soins.key, soinsModifiers: pending.soins.mods,
+            transportKey: pending.transport.key, transportModifiers: pending.transport.mods,
             joy: joyPending,
             overlayPosition: $('[data-role="position"] .is-on')?.dataset.value || 'top',
             overlaySeconds: Number($('[data-role="seconds"]').value),
@@ -1252,6 +1262,72 @@
         toastTimer = setTimeout(() => { t.hidden = true; }, 3800);
     }
 
+    /* ---------------- Alertes : SOS, marqueurs, ordres et messages d'officiers ---------------- */
+    let alertsData = { feed: [], live: false, officer: false, raids: [], me: null };
+    let alertSeen = 0;
+    const AL_LABEL = { sos: 'SOS', cible: 'Cible', soins: 'Soins', transport: 'Transport', ordre: 'Ordre', message: 'Message' };
+    function alertAgo(iso) {
+        const s = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 1000));
+        return s < 60 ? `il y a ${s} s` : s < 3600 ? `il y a ${Math.round(s / 60)} min` : `il y a ${Math.round(s / 3600)} h`;
+    }
+    function alertDetail(a) {
+        if (a.kind === 'ordre') return [a.title, a.text].filter(Boolean).join(' · ') + (a.raid ? ` (${a.raid})` : '');
+        if (a.kind === 'message') return a.text || '';
+        return [a.ship, a.location || a.system].filter(Boolean).join(' · ') || 'lieu inconnu';
+    }
+    function renderAlertsPage() {
+        const d = alertsData || {};
+        const s = state?.settings || {};
+        $$('[data-role="alerts-toggle"]').forEach((i) => { i.checked = s.alertsInGame !== false; });
+        ['sos', 'cible', 'soins', 'transport'].forEach((k) => { const el = $(`[data-role="al-key-${k}"]`); if (el) el.textContent = s[`${k}Label`] || ''; });
+        $('[data-role="al-offline"]').hidden = !!d.live;
+        $$('[data-alert]').forEach((b) => { b.disabled = !d.live; });
+        $$('.al-send').forEach((b) => { b.disabled = !d.live; });
+        const feed = d.feed || [];
+        $('[data-role="al-feed"]').innerHTML = feed.length
+            ? feed.slice(0, 12).map((a) => `<div class="al-item"><span class="al-tag ${esc(a.kind)}">${esc(AL_LABEL[a.kind] || a.kind)}</span><b>${esc(a.pseudo || '')}</b><span class="d">${esc(alertDetail(a))}</span><span class="w">${alertAgo(a.at)}</span></div>`).join('')
+            : '<p class="hint">Aucune alerte pour le moment.</p>';
+        const off = $('[data-role="al-officer"]');
+        off.hidden = !d.officer;
+        if (d.officer) {
+            const sel = $('[data-role="al-to"]');
+            const keep = sel.value;
+            sel.innerHTML = '<option value="">Tous les membres en jeu</option>' + (d.raids || []).map((r) => `<option value="${esc(r.id)}">Participants de « ${esc(r.title)} » (${r.count})</option>`).join('');
+            if ([...sel.options].some((o) => o.value === keep)) sel.value = keep;
+            const mine = feed.filter((a) => a.from === d.me && (a.kind === 'ordre' || a.kind === 'message'));
+            $('[data-role="al-sent-hint"]').textContent = mine.length ? `Dernier envoi : ${AL_LABEL[mine[0].kind].toLowerCase()} ${alertAgo(mine[0].at)}.` : '';
+        }
+        // Pastille : nouvelles alertes depuis la dernière visite de la page
+        const fresh = feed.filter((a) => a.from !== d.me).length - alertSeen;
+        const badge = $('[data-role="alert-badge"]');
+        if (curPage === 'alertes') alertSeen = feed.filter((a) => a.from !== d.me).length;
+        badge.hidden = curPage === 'alertes' || fresh <= 0;
+        badge.textContent = fresh > 0 ? fresh : '';
+    }
+    $$('[data-alert]').forEach((b) => b.addEventListener('click', () => send('sendAlert', { kind: b.dataset.alert })));
+    $$('[data-role="alerts-toggle"]').forEach((i) => i.addEventListener('change', (e) => send('setAlertsInGame', { on: e.target.checked })));
+    $('[data-role="al-presets"]').addEventListener('click', (e) => {
+        const b = e.target.closest('[data-preset]');
+        if (!b) return;
+        $$('[data-preset]').forEach((x) => x.classList.toggle('on', x === b));
+    });
+    const alTarget = () => {
+        const id = $('[data-role="al-to"]').value;
+        const r = (alertsData.raids || []).find((x) => x.id === id);
+        return r ? { raid: r.title, to: r.members } : {};
+    };
+    $('[data-action="send-order"]').addEventListener('click', () => {
+        const preset = $('[data-preset].on')?.dataset.preset || 'regroupement';
+        send('sendAlert', { kind: 'ordre', preset, text: $('[data-role="al-order-text"]').value.trim(), ttl: Number($('[data-role="al-ttl"]').value), ...alTarget() });
+    });
+    $('[data-action="send-message"]').addEventListener('click', () => {
+        const text = $('[data-role="al-msg"]').value.trim();
+        if (!text) { toast('Écrivez un message.', 'error'); return; }
+        send('sendAlert', { kind: 'message', text, ttl: Number($('[data-role="al-ttl"]').value), ...alTarget() });
+        $('[data-role="al-msg"]').value = '';
+    });
+    setInterval(() => { if (curPage === 'alertes') renderAlertsPage(); }, 5000);
+
     /* ---------------- messages du programme ---------------- */
     function receive(msg) {
         if (!msg || !msg.type) return;
@@ -1271,6 +1347,7 @@
 
         else if (msg.type === 'telemetry') { lastTel = p; renderTelemetry(p); window.ParallaxHud?.telemetry(p); }
         else if (msg.type === 'update') renderUpdate(p);
+        else if (msg.type === 'alerts') { alertsData = p; renderAlertsPage(); }
         else if (msg.type === 'refineryCapture') openRefinery(p);
         else if (msg.type === 'refinerySaved') { if (p.ok) $('[data-role="refinery-modal"]').hidden = true; saving = false; }
         else if (msg.type === 'refineryChoose') openChoose(p);
