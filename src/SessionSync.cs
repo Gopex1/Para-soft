@@ -293,15 +293,29 @@ public sealed class SessionSync
             _path = path; _key = key; _pos = 0; _lastJson = null;
         }
         if (fs.Length <= _pos) return;
+        // Lecture par morceaux de 1 Mo (un journal de plusieurs centaines de Mo ne passe plus en mémoire d'un coup)
         fs.Seek(_pos, SeekOrigin.Begin);
-        var len = (int)Math.Min(fs.Length - _pos, 64 * 1024 * 1024);
-        var bytes = new byte[len];
-        var read = fs.Read(bytes, 0, len);
-        var cut = Array.LastIndexOf(bytes, (byte)'\n', Math.Max(0, read - 1));
-        if (cut < 0) return;
-        var text = Encoding.UTF8.GetString(bytes, 0, cut + 1);
-        foreach (var line in text.Split('\n')) if (line.Length > 0) _parser.Line(line.TrimEnd('\r'));
-        _pos += cut + 1;
+        var bytes = System.Buffers.ArrayPool<byte>.Shared.Rent(1024 * 1024);
+        try
+        {
+            var end = fs.Length;
+            while (_pos < end)
+            {
+                var read = fs.Read(bytes, 0, (int)Math.Min(bytes.Length, end - _pos));
+                if (read <= 0) break;
+                var cut = Array.LastIndexOf(bytes, (byte)'\n', read - 1);
+                if (cut < 0)
+                {
+                    if (read < bytes.Length) break;          // ligne pas encore finie : on attend la suite
+                    cut = read - 1;                          // ligne géante : coupée (jamais vue dans le journal du jeu)
+                }
+                var text = Encoding.UTF8.GetString(bytes, 0, cut + 1);
+                foreach (var line in text.Split('\n')) if (line.Length > 0) _parser.Line(line.TrimEnd('\r'));
+                _pos += cut + 1;
+                fs.Seek(_pos, SeekOrigin.Begin);
+            }
+        }
+        finally { System.Buffers.ArrayPool<byte>.Shared.Return(bytes); }
     }
 
     /// <summary>Anciennes sessions (dossier logbackups de chaque version du jeu) pas encore envoyées.</summary>

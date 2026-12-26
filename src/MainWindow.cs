@@ -159,18 +159,63 @@ public sealed class MainWindow : Form
             using var doc = JsonDocument.Parse(json);
             var root = doc.RootElement;
             var type = root.TryGetProperty("type", out var t) ? t.GetString() ?? "" : "";
-            if (type == "ready") _ready = true;
+            if (type == "ready") { _ready = true; _held.Clear(); OnShownStateChanged(); }
             Message?.Invoke(type, root.Clone());
         }
         catch { /* message illisible : ignoré */ }
     }
 
+    // Fenêtre réduite : les mises à jour fréquentes ne sont pas envoyées à l'affichage (seule la dernière de chaque sorte
+    // est gardée, puis envoyée quand la fenêtre revient). Moins de travail pour le moteur Edge pendant que l'on joue.
+    private static readonly HashSet<string> Coalesced = new() { "state", "raid", "corpo", "alerts", "telemetry", "injuries", "binds", "update", "gear" };
+    private readonly Dictionary<string, object> _held = new();
+    private bool Hidden => !Visible || WindowState == FormWindowState.Minimized;
+
     /// <summary>Envoie des données à l'interface.</summary>
     public void Post(string type, object payload)
     {
         if (!_ready || _web.CoreWebView2 == null) return;
+        if (Hidden && Coalesced.Contains(type)) { _held[type] = payload; return; }   // mis en forme seulement à l'envoi
         var json = JsonSerializer.Serialize(new { type, payload }, Json);
         try { _web.CoreWebView2.PostWebMessageAsJson(json); } catch { /* fenêtre en cours de fermeture */ }
+    }
+
+    private void FlushHeld()
+    {
+        if (_held.Count == 0 || Hidden) return;
+        var held = _held.OrderBy(kv => kv.Key == "state" ? 0 : 1).ToList();
+        _held.Clear();
+        foreach (var (type, payload) in held) Post(type, payload);
+    }
+
+    /// <summary>Réduite : Edge libère le plus de mémoire possible. Affichée : mémoire normale et mises à jour en attente envoyées.</summary>
+    private void OnShownStateChanged()
+    {
+        var core = _web.CoreWebView2;
+        if (core == null) return;
+        try { core.MemoryUsageTargetLevel = Hidden ? CoreWebView2MemoryUsageTargetLevel.Low : CoreWebView2MemoryUsageTargetLevel.Normal; }
+        catch { /* ancien moteur WebView2 */ }
+        if (!Hidden) FlushHeld();
+        else
+        {
+            // Le programme passe en arrière-plan : on compacte une fois la mémoire du programme
+            System.Runtime.GCSettings.LargeObjectHeapCompactionMode = System.Runtime.GCLargeObjectHeapCompactionMode.CompactOnce;
+            GC.Collect(2, GCCollectionMode.Optimized, false, true);
+        }
+    }
+    private FormWindowState _lastState = FormWindowState.Normal;
+    protected override void OnResize(EventArgs e)
+    {
+        base.OnResize(e);
+        if (WindowState == _lastState) return;
+        var wasMin = _lastState == FormWindowState.Minimized;
+        _lastState = WindowState;
+        if (wasMin || WindowState == FormWindowState.Minimized) OnShownStateChanged();
+    }
+    protected override void OnVisibleChanged(EventArgs e)
+    {
+        base.OnVisibleChanged(e);
+        OnShownStateChanged();
     }
 
     public void ShowAndFocus(string? page = null)

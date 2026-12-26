@@ -1,6 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
+    <!-- Mémoire : ramasse-miettes sans thread d'arrière-plan et qui compacte davantage (programme léger qui tourne pendant le jeu) -->
+    <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
+    <TieredPGO>true</TieredPGO>
     <OutputType>WinExe</OutputType>
     <!-- Windows 10 (2004) ou plus récent : nécessaire pour le lecteur de texte intégré à Windows -->
     <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
@@ -38,4 +41,7 @@
     <PackageReference Include="ZstdSharp.Port" Version="0.9.1" />
   </ItemGroup>
 
+  <ItemGroup>
+    <RuntimeHostConfigurationOption Include="System.GC.ConserveMemory" Value="7" />
+  </ItemGroup>
 </Project>

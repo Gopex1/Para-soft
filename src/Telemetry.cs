@@ -778,6 +778,7 @@ public sealed partial class TelemetryClient : IDisposable
         await using var stream = await res.Content.ReadAsStreamAsync(ct);
         var head = new byte[5];
         var buf = new byte[64 * 1024];
+        using var inflated = new MemoryStream(64 * 1024);
         while (!ct.IsCancellationRequested)
         {
             if (!await FillAsync(stream, head, 5, ct))   // flux terminé (jeu fermé, ou refus en fin de flux)
@@ -794,10 +795,9 @@ public sealed partial class TelemetryClient : IDisposable
             byte[] data = buf; var size = len;
             if (compressed)
             {
-                using var gz = new GZipStream(new MemoryStream(buf, 0, len), CompressionMode.Decompress);
-                using var ms = new MemoryStream();
-                await gz.CopyToAsync(ms, ct);
-                data = ms.ToArray(); size = data.Length;
+                inflated.SetLength(0);
+                using (var gz = new GZipStream(new MemoryStream(buf, 0, len), CompressionMode.Decompress)) await gz.CopyToAsync(inflated, ct);
+                data = inflated.GetBuffer(); size = (int)inflated.Length;   // tampon réutilisé d'une image à l'autre
             }
             var frame = TelemetryDecoder.Decode(data, size);
             _latest = frame;

@@ -242,10 +242,16 @@ public sealed partial class LogWatcher : IDisposable
             if (fs.Length == _position) return;
 
             fs.Seek(_position, SeekOrigin.Begin);
-            var buffer = new byte[Math.Min(fs.Length - _position, 8 * 1024 * 1024)];
-            var read = fs.Read(buffer, 0, buffer.Length);
-            _position += read;
-            var text = _partial + Encoding.UTF8.GetString(buffer, 0, read);
+            var want = (int)Math.Min(fs.Length - _position, 8 * 1024 * 1024);
+            var buffer = System.Buffers.ArrayPool<byte>.Shared.Rent(want);   // tampon réutilisé (pas une nouvelle zone mémoire toutes les 2 s)
+            string text;
+            try
+            {
+                var read = fs.Read(buffer, 0, want);
+                _position += read;
+                text = _partial + Encoding.UTF8.GetString(buffer, 0, read);
+            }
+            finally { System.Buffers.ArrayPool<byte>.Shared.Return(buffer); }
             var lines = text.Split('\n');
             _partial = lines[^1];
             foreach (var line in lines.Take(lines.Length - 1)) ProcessLine(line.TrimEnd('\r'));

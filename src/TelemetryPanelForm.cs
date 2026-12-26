@@ -63,6 +63,48 @@ public sealed class TelemetryPanelForm : Form
     [DllImport("gdi32.dll")] private static extern bool DeleteDC(IntPtr hdc);
     [DllImport("gdi32.dll")] private static extern IntPtr SelectObject(IntPtr hDC, IntPtr hObject);
     [DllImport("gdi32.dll")] private static extern bool DeleteObject(IntPtr hObject);
+    [DllImport("gdi32.dll")] private static extern IntPtr CreateDIBSection(IntPtr hdc, ref BITMAPINFOHEADER bmi, uint usage, out IntPtr bits, IntPtr section, uint offset);
+    [StructLayout(LayoutKind.Sequential)]
+    private struct BITMAPINFOHEADER
+    {
+        public int Size, Width, Height; public short Planes, BitCount; public int Compression, SizeImage, XPels, YPels, ClrUsed, ClrImportant;
+    }
+
+    // Image de la fenêtre gardée d'une fois sur l'autre (même taille) : pas de grosse image recréée 4 fois par seconde
+    private IntPtr _dibDc, _dib, _dibOld;
+    private Bitmap? _dibBmp;
+    private int _dibW, _dibH;
+    private bool EnsureDib(int w, int h)
+    {
+        if (_dibBmp != null && w == _dibW && h == _dibH) return true;
+        FreeDib();
+        var screenDc = GetDC(IntPtr.Zero);
+        try
+        {
+            _dibDc = CreateCompatibleDC(screenDc);
+            var bi = new BITMAPINFOHEADER { Size = 40, Width = w, Height = -h, Planes = 1, BitCount = 32 };
+            _dib = CreateDIBSection(_dibDc, ref bi, 0, out var bits, IntPtr.Zero, 0);
+            if (_dib == IntPtr.Zero || bits == IntPtr.Zero) { FreeDib(); return false; }
+            _dibOld = SelectObject(_dibDc, _dib);
+            // Pixels « prémultipliés » : le format attendu par UpdateLayeredWindow
+            _dibBmp = new Bitmap(w, h, w * 4, System.Drawing.Imaging.PixelFormat.Format32bppPArgb, bits);
+            _dibW = w; _dibH = h;
+            return true;
+        }
+        finally { ReleaseDC(IntPtr.Zero, screenDc); }
+    }
+    private void FreeDib()
+    {
+        _dibBmp?.Dispose(); _dibBmp = null;
+        if (_dibDc != IntPtr.Zero) { if (_dibOld != IntPtr.Zero) SelectObject(_dibDc, _dibOld); DeleteDC(_dibDc); }
+        if (_dib != IntPtr.Zero) DeleteObject(_dib);
+        _dibDc = _dib = _dibOld = IntPtr.Zero; _dibW = _dibH = 0;
+    }
+    protected override void OnVisibleChanged(EventArgs e)
+    {
+        base.OnVisibleChanged(e);
+        if (!Visible) FreeDib();   // fenêtre cachée (hors jeu) : la mémoire est rendue
+    }
     private int _bgPct = 100;      // opacité du fond des cartes (100 = fond plein, comme avant)
     private bool _ulw;              // vrai quand la fenêtre est dessinée pixel par pixel
 
@@ -165,12 +207,10 @@ public sealed class TelemetryPanelForm : Form
     private void Present(double op)
     {
         if (Width <= 0 || Height <= 0) return;
-        using var bmp = new Bitmap(Width, Height, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
-        using (var g = Graphics.FromImage(bmp)) PaintAll(g, true);
+        if (!EnsureDib(Width, Height)) { _bgPct = 100; ExitUlw(op); Invalidate(); return; }
+        using (var g = Graphics.FromImage(_dibBmp!)) PaintAll(g, true);
         var screenDc = GetDC(IntPtr.Zero);
-        var memDc = CreateCompatibleDC(screenDc);
-        var hBmp = bmp.GetHbitmap(Color.FromArgb(0));
-        var old = SelectObject(memDc, hBmp);
+        var memDc = _dibDc;
         try
         {
             var size = new SZ { W = Width, H = Height };
@@ -185,13 +225,7 @@ public sealed class TelemetryPanelForm : Form
                 Invalidate();
             }
         }
-        finally
-        {
-            SelectObject(memDc, old);
-            DeleteObject(hBmp);
-            DeleteDC(memDc);
-            ReleaseDC(IntPtr.Zero, screenDc);
-        }
+        finally { ReleaseDC(IntPtr.Zero, screenDc); }
     }
     private int CellW => (int)((Gauges ? 92 : 152) * _scale);
     private int CellH => (int)((Gauges ? 104 : 46) * _scale);
@@ -967,6 +1001,7 @@ public sealed class TelemetryPanelForm : Form
     protected override void Dispose(bool disposing)
     {
         if (disposing) { _label.Dispose(); _value.Dispose(); _alert.Dispose(); _banner.Dispose(); _bannerSmall.Dispose(); }
+        FreeDib();
         base.Dispose(disposing);
     }
 }

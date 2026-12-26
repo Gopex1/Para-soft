@@ -1897,9 +1897,9 @@ public sealed class TrayApp : ApplicationContext
         return byId.Values.ToList();
     }
 
-    private void PostRaid()
+    private void PostRaid(List<System.Text.Json.Nodes.JsonObject>? snapshot = null)
     {
-        var live = _relay.Snapshot();
+        var live = snapshot ?? _relay.Snapshot();
         var ops = _relay.Ops();
         var raids = _raidInfos.Select(r =>
         {
@@ -2198,13 +2198,15 @@ public sealed class TrayApp : ApplicationContext
         var rows = _relay.Snapshot();
         if (_relay.Connected)
         {
-            using var doc = JsonDocument.Parse(new System.Text.Json.Nodes.JsonArray(rows.Where(r => r["online"]?.GetValue<bool>() == true && r["in_game"]?.GetValue<bool>() == true)
-                .Select(r => (System.Text.Json.Nodes.JsonNode)r.DeepClone()).ToArray()).ToJsonString());
+            // Lignes déjà copiées par Snapshot() : pas de deuxième copie ni de passage par du texte
+            var inGame = new System.Text.Json.Nodes.JsonArray(rows.Where(r => r["online"]?.GetValue<bool>() == true && r["in_game"]?.GetValue<bool>() == true)
+                .Select(r => (System.Text.Json.Nodes.JsonNode)r.DeepClone()).ToArray());
+            using var doc = JsonSerializer.SerializeToDocument(inGame);
             SetCorpoMates(doc.RootElement);
         }
         if (_window.Visible && _window.WindowState != FormWindowState.Minimized) PostCorpo();
         if (_relayWasConnected != _relay.Connected) { _relayWasConnected = _relay.Connected; PostAlerts(); }
-        if (_raidInfos.Count > 0) PostRaid();
+        if (_raidInfos.Count > 0) PostRaid(rows);
     }
     private bool _relayWasConnected;
 
