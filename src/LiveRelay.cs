@@ -159,17 +159,20 @@ public sealed class LiveRelay : IDisposable
         catch (Exception ex) { Diagnostic.Log("Relais corpo (raid) : " + ex.Message); return false; }
     }
 
-    private void OnAlerts(JsonNode? list)
+    /// <summary>history : alertes déjà passées, reçues à la connexion (pas des alertes qui arrivent en direct).</summary>
+    private void OnAlerts(JsonNode? list, bool history = false)
     {
         if (list is not JsonArray arr) return;
-        foreach (var a in arr.OfType<JsonObject>()) OnAlert(a);
+        foreach (var a in arr.OfType<JsonObject>()) OnAlert(a, history);
     }
-    private void OnAlert(JsonObject a)
+    private void OnAlert(JsonObject a, bool history = false)
     {
         var id = a["id"]?.GetValue<string>();
         if (id == null) return;
         lock (_gate) { if (!_alertSeen.Add(id)) return; if (_alertSeen.Count > 500) _alertSeen.Clear(); }
-        try { AlertReceived?.Invoke((JsonObject)a.DeepClone()); } catch (Exception ex) { Diagnostic.Log("Relais corpo (alerte reçue) : " + ex.Message); }
+        var copy = (JsonObject)a.DeepClone();
+        copy["_history"] = history;
+        try { AlertReceived?.Invoke(copy); } catch (Exception ex) { Diagnostic.Log("Relais corpo (alerte reçue) : " + ex.Message); }
     }
 
     private async Task RunAsync()
@@ -251,7 +254,7 @@ public sealed class LiveRelay : IDisposable
             _since = m["seq"]?.GetValue<long>() ?? -1;
             Connected = true;
             Raise();
-            OnAlerts(m["alerts"]);
+            OnAlerts(m["alerts"], m["t"]?.GetValue<string>() == "hello");
             OnOps(m["ops"], m["t"]?.GetValue<string>() == "hello");
             return true;
         }
@@ -283,7 +286,7 @@ public sealed class LiveRelay : IDisposable
                 }
                 Connected = true;
                 Raise();
-                OnAlerts(m["alerts"]);
+                OnAlerts(m["alerts"], true);
                 OnOps(m["ops"], true);
                 return true;
             case "op":

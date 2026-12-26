@@ -85,7 +85,7 @@ public sealed class AlertOverlayForm : Form
     private void Prune()
     {
         var now = DateTime.UtcNow;
-        var n = _items.RemoveAll(x => (now - x.At).TotalSeconds > x.Seconds);
+        var n = _items.RemoveAll(x => (now - x.At).TotalSeconds > x.Seconds || (now - x.At).TotalSeconds < -5 || (now - x.At).TotalSeconds > 120);
         if (_items.Count == 0) { _tick.Stop(); Hide(); return; }
         if (n > 0) Layout_(); else Invalidate();
     }

@@ -2089,9 +2089,13 @@ public sealed class TrayApp : ApplicationContext
         if (_alertFeed.Count > 30) _alertFeed.RemoveRange(30, _alertFeed.Count - 30);
         PostAlerts();
         if (S("from") == me || !_settings.AlertsInGame) return;
-        var at = DateTime.TryParse(S("at"), null, System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal, out var t) ? t : DateTime.UtcNow;
+        var sent = DateTime.TryParse(S("at"), null, System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal, out var t) ? t : DateTime.UtcNow;
         var ttl = (int)(D("ttl") ?? 20);
-        if ((DateTime.UtcNow - at).TotalSeconds > ttl) return;   // trop ancienne (historique à la connexion)
+        var history = a["_history"]?.GetValue<bool>() == true;
+        // Alerte en direct : affichée à partir de sa réception (l'horloge du PC peut avoir de l'avance ou du retard
+        // sur celle du relais : un PC en retard gardait l'alerte affichée trop longtemps). Historique à la connexion : seulement si encore récente.
+        if (history && (DateTime.UtcNow - sent).TotalSeconds > ttl) return;
+        var at = history ? (sent > DateTime.UtcNow ? DateTime.UtcNow : sent) : DateTime.UtcNow;
         if (!Binds.GameRunning()) return;                          // seulement pendant une partie
         var kind = S("kind") ?? "message";
         if (kind == "sos") PlaySosMorse();
