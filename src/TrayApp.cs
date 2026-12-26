@@ -455,7 +455,7 @@ public sealed class TrayApp : ApplicationContext
                 {
                     var al = new Dictionary<string, object?>();
                     foreach (var name in new[] { "kind", "preset", "text", "raid" })
-                        if (m.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String) al[name] = v.GetString();
+                        if (m.TryGetProperty(name, out var av) && av.ValueKind == JsonValueKind.String) al[name] = av.GetString();
                     if (m.TryGetProperty("ttl", out var tt) && tt.ValueKind == JsonValueKind.Number) al["ttl"] = tt.GetInt32();
                     if (m.TryGetProperty("to", out var to) && to.ValueKind == JsonValueKind.Array)
                         al["to"] = to.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.String).Select(x => x.GetString()!).Take(200).ToArray();
