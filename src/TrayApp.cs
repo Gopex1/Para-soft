@@ -386,7 +386,7 @@ public sealed class TrayApp : ApplicationContext
                 soinsKey = _settings.SoinsKey, soinsModifiers = _settings.SoinsModifiers, soinsLabel = Settings.KeyLabel(_settings.SoinsKey, _settings.SoinsModifiers),
                 transportKey = _settings.TransportKey, transportModifiers = _settings.TransportModifiers, transportLabel = Settings.KeyLabel(_settings.TransportKey, _settings.TransportModifiers),
                 alertsInGame = _settings.AlertsInGame,
-                callVolume = _settings.CallVolume,
+                callVolume = _settings.CallSoundVolume,
                 readyYesKey = _settings.ReadyYesKey, readyYesModifiers = _settings.ReadyYesModifiers, readyYesLabel = Settings.KeyLabel(_settings.ReadyYesKey, _settings.ReadyYesModifiers),
                 readyNoKey = _settings.ReadyNoKey, readyNoModifiers = _settings.ReadyNoModifiers, readyNoLabel = Settings.KeyLabel(_settings.ReadyNoKey, _settings.ReadyNoModifiers),
                 joy = Actions.ToDictionary(a => a.Name, a => _settings.Joy.TryGetValue(a.Name, out var jb) ? jb.Label : null),
@@ -477,9 +477,10 @@ public sealed class TrayApp : ApplicationContext
                 }
                 break;
             case "setCallVolume":
-                _settings.CallVolume = m.TryGetProperty("value", out var cv) && cv.ValueKind == JsonValueKind.Number ? Math.Clamp(cv.GetInt32(), 0, 100) : _settings.CallVolume;
+                _settings.CallSoundVolume = m.TryGetProperty("value", out var cv) && cv.ValueKind == JsonValueKind.Number ? Math.Clamp(cv.GetInt32(), 0, 100) : _settings.CallSoundVolume;
                 _settings.Save();
                 if (m.TryGetProperty("test", out var ct) && ct.ValueKind == JsonValueKind.True) PlayCallHorn();
+                PushState();
                 break;
             case "setAlertsInGame":
                 _settings.AlertsInGame = m.TryGetProperty("on", out var aig) && aig.ValueKind == JsonValueKind.True;
@@ -1971,7 +1972,7 @@ public sealed class TrayApp : ApplicationContext
     {
         try
         {
-            var vol = Math.Clamp(_settings.CallVolume, 0, 100);
+            var vol = Math.Clamp(_settings.CallSoundVolume, 0, 100);
             if (vol == 0) return;
             if (_hornWav == null)
             {
