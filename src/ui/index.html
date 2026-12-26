@@ -779,7 +779,14 @@
                 <div class="row-actions">
                     <button class="btn btn-primary btn-small" type="button" data-action="install-update" data-role="update-install" hidden>Installer la mise à jour</button>
                 </div>
-                <p class="hint source">Le programme vérifie tout seul au lancement puis toutes les 6 heures. La mise à jour se télécharge, est vérifiée, puis le programme redémarre dans sa nouvelle version (quelques secondes).</p>
+                <label class="switch-row">
+                    <span>
+                        <strong>Installer automatiquement les mises à jour</strong>
+                        <small>Le programme installe seul chaque nouvelle version, jamais pendant que Star Citizen est ouvert : si le jeu tourne, l’installation attend sa fermeture.</small>
+                    </span>
+                    <input type="checkbox" class="switch" data-role="auto-update-toggle">
+                </label>
+                <p class="hint source">Le programme vérifie tout seul au lancement puis toutes les heures. La mise à jour se télécharge, est vérifiée, puis le programme redémarre dans sa nouvelle version (quelques secondes).</p>
             </article>
         </section>
     </main>

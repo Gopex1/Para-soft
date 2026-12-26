@@ -88,6 +88,7 @@
         if (!settingsDirty) renderSettings();
         renderTelemetrySettings();
         $$('[data-role="live-toggle"]').forEach((i) => { i.checked = !!state.settings?.shareLive; });
+        $$('[data-role="auto-update-toggle"]').forEach((i) => { i.checked = state.settings?.autoUpdate !== false; });
         $$('[data-role="balance-toggle"]').forEach((i) => { i.checked = !!state.settings?.shareBalance; i.disabled = !state.settings?.shareLive; });
         renderTelemetry(lastTel);
         $('[data-role="app-version"]').textContent = state.appVersion;
@@ -1204,6 +1205,7 @@
         }).join('');
     }
     $$('[data-role="live-toggle"]').forEach((i) => i.addEventListener('change', (e) => send('setShareLive', { on: e.target.checked })));
+    $$('[data-role="auto-update-toggle"]').forEach((i) => i.addEventListener('change', (e) => send('setAutoUpdate', { on: e.target.checked })));
     $$('[data-role="balance-toggle"]').forEach((i) => i.addEventListener('change', (e) => send('setShareBalance', { on: e.target.checked })));
     // Liste de la corpo relue seulement quand la page Corpo est affichée
     setInterval(() => {
@@ -1220,7 +1222,7 @@
         $('[data-role="update-title"]').textContent = u.state === 'error'
             ? 'Mise à jour'
             : u.state === 'downloading' ? `Téléchargement de la version ${u.version}…` : `Nouvelle version ${u.version} disponible`;
-        $('[data-role="update-sub"]').textContent = u.state === 'error' ? u.error : u.state === 'downloading' ? `${pct} %` : `Vous avez la version ${u.current}.`;
+        $('[data-role="update-sub"]').textContent = u.state === 'error' ? u.error : u.state === 'downloading' ? `${pct} %` : (u.autoNote || `Vous avez la version ${u.current}.`);
         $$('[data-action="install-update"]').forEach((b) => { b.hidden = u.state !== 'available'; });
         [$('[data-role="update-progress"]'), $('[data-role="update-progress-2"]')].forEach((bar) => {
             bar.hidden = u.state !== 'downloading';
@@ -1230,7 +1232,7 @@
             idle: `Version installée : ${u.current}.`,
             checking: 'Recherche en cours…',
             none: `Vous avez la dernière version (${u.current}).`,
-            available: `La version ${u.version} est disponible (vous avez la ${u.current}).`,
+            available: `La version ${u.version} est disponible (vous avez la ${u.current}).${u.autoNote ? ' ' + u.autoNote : ''}`,
             downloading: `Téléchargement de la version ${u.version} : ${pct} %`,
             error: u.error || 'Erreur.'
         }[u.state] || '';

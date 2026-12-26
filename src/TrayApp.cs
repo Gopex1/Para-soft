@@ -95,8 +95,12 @@ public sealed class TrayApp : ApplicationContext
     private string _updateState = "idle";   // idle | checking | none | available | downloading | error
     private double _updateProgress;
     private string? _updateError;
+    private string? _updateAutoNote;   // « installation à la fermeture du jeu »
     private bool _updateErrorVisible;   // une vérification automatique ratée ne s'affiche pas en bandeau
-    private readonly System.Windows.Forms.Timer _updateTimer = new() { Interval = 6 * 60 * 60 * 1000 };
+    private readonly System.Windows.Forms.Timer _updateTimer = new() { Interval = 60 * 60 * 1000 };
+    // Mise à jour automatique en attente : installée dès que le jeu est fermé (vérifié toutes les 2 minutes)
+    private readonly System.Windows.Forms.Timer _autoUpdateTimer = new() { Interval = 2 * 60 * 1000 };
+    private bool _autoPending;
 
     public TrayApp(EventWaitHandle showEvent, bool afterUpdate, bool startup = false)
     {
@@ -234,6 +238,8 @@ public sealed class TrayApp : ApplicationContext
 
         _updateTimer.Tick += (_, _) => _ = CheckUpdateAsync(false);
         _updateTimer.Start();
+        _autoUpdateTimer.Tick += (_, _) => { if (_autoPending) TryAutoInstall(); };
+        _autoUpdateTimer.Start();
         _ = Task.Delay(8000).ContinueWith(_ => _overlay.BeginInvoke(new Action(() => _ = CheckUpdateAsync(false))));
     }
 
@@ -357,6 +363,7 @@ public sealed class TrayApp : ApplicationContext
                 refineMethod = _settings.RefineMethod,
                 shareStats = _settings.ShareStats,
                 shareLive = _settings.ShareLive,
+                autoUpdate = _settings.AutoUpdate,
                 shareBalance = _settings.ShareBalance,
                 corpoCards = _settings.CorpoCards ?? new List<string> { "hydrogene", "carb_q", "leurres", "brouilleurs", "solde", "medpens", "medgun" },
                 handle = _settings.Handle
@@ -427,6 +434,13 @@ public sealed class TrayApp : ApplicationContext
                 _settings.Save();
                 if (_settings.ShareLive) _ = PresenceTickAsync(true);
                 PushState();
+                break;
+            case "setAutoUpdate":
+                _settings.AutoUpdate = m.TryGetProperty("on", out var au) && au.ValueKind == JsonValueKind.True;
+                _settings.Save();
+                if (_settings.AutoUpdate) TryAutoInstall(); else { _autoPending = false; _updateAutoNote = null; }
+                PushState();
+                PushUpdate();
                 break;
             case "setShareLive":
                 _settings.ShareLive = m.TryGetProperty("on", out var sl) && sl.ValueKind == JsonValueKind.True;
@@ -1875,6 +1889,8 @@ public sealed class TrayApp : ApplicationContext
         notes = _update?.Notes,
         progress = _updateProgress,
         error = _updateError,
+        auto = _settings.AutoUpdate,
+        autoNote = _updateAutoNote,
         banner = _updateState != "error" || _updateErrorVisible,
         page = Updater.ReleasesPage
     });
@@ -1890,6 +1906,12 @@ public sealed class TrayApp : ApplicationContext
         {
             _update = await Updater.CheckAsync();
             _updateState = _update != null ? "available" : "none";
+            if (_update != null && _settings.AutoUpdate)
+            {
+                PushUpdate();
+                TryAutoInstall();
+                return;
+            }
             if (_update != null && (!_window.Visible || _window.WindowState == FormWindowState.Minimized))
                 _tray.ShowBalloonTip(6000, "Mise à jour disponible", $"Parallax Signature {_update.Version} est disponible. Ouvrez la fenêtre pour l’installer.", ToolTipIcon.Info);
             else if (verbose && _update == null) Toast($"Vous avez la dernière version ({Updater.Current}).", "success");
@@ -1904,6 +1926,25 @@ public sealed class TrayApp : ApplicationContext
                     : "Recherche impossible : " + ex.Message;
         }
         PushUpdate();
+    }
+
+    /// <summary>Mise à jour automatique : tout de suite si le jeu est fermé, sinon dès sa fermeture.</summary>
+    private void TryAutoInstall()
+    {
+        if (_update == null || !_settings.AutoUpdate || _updateState is "downloading") { _autoPending = false; return; }
+        if (Binds.GameRunning())
+        {
+            if (!_autoPending) Diagnostic.Log($"Mise à jour {_update.Version} : installation automatique à la fermeture du jeu");
+            _autoPending = true;
+            _updateAutoNote = "Installation automatique dès que Star Citizen sera fermé.";
+            PushUpdate();
+            return;
+        }
+        _autoPending = false;
+        _updateAutoNote = null;
+        Diagnostic.Log($"Mise à jour {_update.Version} : installation automatique");
+        try { _tray.ShowBalloonTip(5000, "Mise à jour de Parallax Signature", $"Installation de la version {_update.Version}… Le programme redémarre tout seul dans quelques secondes.", ToolTipIcon.Info); } catch { /* bulle indisponible */ }
+        _ = InstallUpdateAsync();
     }
 
     private async Task InstallUpdateAsync()
@@ -2581,6 +2622,7 @@ public sealed class TrayApp : ApplicationContext
         _log.Dispose();
         _refresh.Dispose();
         _updateTimer.Dispose();
+        _autoUpdateTimer.Dispose();
         _authTimer.Dispose();
         _statsTimer.Dispose();
         _sessionTimer.Dispose();
