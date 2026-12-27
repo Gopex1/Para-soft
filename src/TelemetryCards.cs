@@ -199,7 +199,9 @@ public static partial class TelemetryCards
         C("vtol", "vaisseau", "Vol", "VTOL", "gear", "w", f => Ship(f, () => f.Vtol is int g ? new CardValue(Deploy(g)) : null));
         C("transformation", "vaisseau", "Vol", "Transformation", "gear", "w", f => Ship(f, () => f.Transformation is int g ? new CardValue(Deploy(g)) : null));
         C("vitesse", "vaisseau", "Vol", "Vitesse", "speed", "b", f => Ship(f, () => new CardValue($"{N(f.Speed)} m/s", R(f.Speed / 1200))));
-        C("vvert", "vaisseau", "Vol", "Vitesse verticale", "alt", "b", f => Ship(f, () => new CardValue($"{(f.VerticalSpeed > 0 ? "+" : "")}{N(f.VerticalSpeed, 1)} m/s")));
+        // Loin d'une planète (pas d'altitude), le jeu ne donne pas de vitesse verticale : un trait plutôt que « 0,0 m/s »
+        C("vvert", "vaisseau", "Vol", "Vitesse verticale", "alt", "b", f => Ship(f, () => f.Altitude == null && f.VerticalSpeed == 0
+            ? new CardValue("—") : new CardValue($"{(f.VerticalSpeed > 0 ? "+" : "")}{N(f.VerticalSpeed, 1)} m/s")));
         C("altradar", "vaisseau", "Vol", "Altitude radar", "alt", "b", f => Ship(f, () => f.RadarAltitude > 0 ? new CardValue($"{N(f.RadarAltitude)} m") : null));
         C("altitude", "vaisseau", "Vol", "Altitude", "alt", "b", f => Ship(f, () => f.Altitude is float a ? new CardValue($"{N(a)} m") : null));
         C("cap", "vaisseau", "Vol", "Cap", "head", "w", f => Ship(f, () => new CardValue($"{N(f.Heading)}°")));

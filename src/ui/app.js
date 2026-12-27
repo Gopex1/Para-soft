@@ -1298,7 +1298,8 @@
         ['sos', 'cible', 'soins', 'transport'].forEach((k) => { const el = $(`[data-role="al-key-${k}"]`); if (el) el.textContent = s[`${k}Label`] || ''; });
         $('[data-role="al-offline"]').hidden = !!d.live;
         $$('[data-alert]').forEach((b) => { b.disabled = !d.live; });
-        $$('.al-send').forEach((b) => { b.disabled = !d.live; });
+        // Boutons de la page Alertes seulement : ceux de la page Raid suivent l'état du raid (renderRaid)
+        $$('.al-send:not([data-action^="rp-"])').forEach((b) => { b.disabled = !d.live; });
         const feed = d.feed || [];
         $('[data-role="al-feed"]').innerHTML = feed.length
             ? feed.slice(0, 12).map((a) => `<div class="al-item"><span class="al-tag ${esc(a.kind)}">${esc(AL_LABEL[a.kind] || a.kind)}</span><b>${esc(a.pseudo || '')}</b><span class="d">${esc(alertDetail(a))}</span><span class="w">${alertAgo(a.at)}</span></div>`).join('')
@@ -1464,6 +1465,7 @@
         const can = raid.can_control;
         const call = op?.call;
         $('[data-role="rp-orders"]').hidden = !can;
+        $$('[data-action^="rp-send"]').forEach((b) => { b.disabled = false; });
         const lead = !can ? '' : !op?.started_at || op.ended_at
             ? `<div class="rp-lead"><button class="btn btn-primary" type="button" data-op="start">${op?.ended_at ? 'Relancer l’opération' : 'Lancer l’opération'}</button><button class="btn btn-ghost" type="button" data-op="call">${call ? 'Refaire l’appel' : 'Appel'}</button></div>`
             : `<div class="rp-lead"><button class="btn btn-ghost" type="button" data-op="call">${call ? 'Refaire l’appel' : 'Appel'}</button><button class="btn btn-ghost" type="button" data-op="${op.paused_at ? 'resume' : 'pause'}">${op.paused_at ? 'Relancer le chrono' : 'Mettre le chrono en pause'}</button>
@@ -1514,13 +1516,13 @@
     };
     $('[data-action="rp-send-order"]').addEventListener('click', () => {
         const t = rpTarget();
-        if (!t) return;
+        if (!t) { toast('Aucune sortie sélectionnée.', 'error'); return; }
         send('sendAlert', { kind: 'ordre', preset: $('[data-rp-preset].on')?.dataset.rpPreset || 'regroupement', text: $('[data-role="rp-order-text"]').value.trim(), ttl: Number($('[data-role="rp-ttl"]').value), ...t });
     });
     $('[data-action="rp-send-message"]').addEventListener('click', () => {
         const t = rpTarget();
         const text = $('[data-role="rp-msg"]').value.trim();
-        if (!t) return;
+        if (!t) { toast('Aucune sortie sélectionnée.', 'error'); return; }
         if (!text) { toast('Écrivez un message.', 'error'); return; }
         send('sendAlert', { kind: 'message', text, ttl: Number($('[data-role="rp-ttl"]').value), ...t });
         $('[data-role="rp-msg"]').value = '';
