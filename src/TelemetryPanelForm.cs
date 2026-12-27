@@ -26,6 +26,8 @@ public sealed record CorpoMate(string Id, string Name, string What, string Where
 public static class MateHolos
 {
     private static readonly Dictionary<string, Bitmap?> Ready = new();
+    /// <summary>Augmente à chaque image prête : les cartes sont alors redessinées.</summary>
+    public static int Version;
     private static readonly HashSet<string> Pending = new();
     private static readonly object Gate = new();
     /// <summary>Image prête (largeur w), ou null : elle est alors demandée en arrière-plan.</summary>
@@ -61,6 +63,7 @@ public static class MateHolos
                 // Peu de vaisseaux différents à la fois : au-delà de 40 images, on repart de zéro
                 if (Ready.Count > 40) { foreach (var x in Ready.Values) x?.Dispose(); Ready.Clear(); }
                 Ready[key] = small; Pending.Remove(key);
+                Version++;
             }
         });
         return null;
@@ -384,6 +387,27 @@ public sealed class TelemetryPanelForm : Form
     /// <summary>Validation ou annulation demandée depuis la fenêtre du programme.</summary>
     public void FinishPlacement(bool save) => EndPlacement(save);
 
+    private string? _lastKey;
+    /// <summary>
+    /// Empreinte de ce qui est à l'écran. null = contenu qui bouge tout seul (alerte casque qui clignote, opération en cours
+    /// avec son chronomètre) : on redessine à chaque fois.
+    /// </summary>
+    private string? ContentKey(Rectangle bounds, double op)
+    {
+        if (HelmetWarning != null || OperationShown != null) return null;
+        var sb = new System.Text.StringBuilder(512);
+        sb.Append(bounds).Append('|').Append(op).Append('|').Append(_style).Append('|').Append(_scale).Append('|').Append(_bgPct)
+          .Append('|').Append(_alertText).Append(_alertMajor).Append('|').Append(CorpoScale).Append(CorpoRaid).Append('|').Append(MateHolos.Version);
+        foreach (var (def, v) in _cards) sb.Append('¦').Append(def.Id).Append('=').Append(v.Text).Append(':').Append(v.Ratio).Append(v.Color);
+        foreach (var (id, r) in _rects) sb.Append('¦').Append(id).Append(r);
+        foreach (var m in CorpoMates)
+        {
+            sb.Append('¦').Append(m.Id).Append(m.Name).Append(m.What).Append(m.Where).Append(m.Health).Append(m.State).Append(m.Hull).Append(m.Shield).Append(m.Holo);
+            if (m.Zones != null) foreach (var (z, t) in m.Zones) sb.Append(z).Append(t);
+        }
+        return sb.ToString();
+    }
+
     /// <summary>Affiche les cartes choisies (et l'alerte en cours).</summary>
     public void ShowCards(List<(CardDef Def, CardValue Value)> cards, string style, string corner, int scalePct, int opacityPct,
         Dictionary<string, PointF> positions, string? alert, bool major, Rectangle screen, int cardBgPct = 100)
@@ -401,6 +425,7 @@ public sealed class TelemetryPanelForm : Form
 
         if (Editing)
         {
+            _lastKey = null;   // après le placement, la prochaine image est redessinée
             if (Bounds != screen) Bounds = screen;
             Invalidate();
             if (!Visible) Show();
@@ -419,6 +444,10 @@ public sealed class TelemetryPanelForm : Form
         var bounds = all.Aggregate(Rectangle.Union);
         if (Bounds != bounds) Bounds = bounds;
         var op = Math.Clamp(opacityPct, 30, 100) / 100.0;
+        // Rien n'a changé depuis l'image précédente : on ne redessine pas (la plupart du temps à pied ou en vol stable)
+        var key = ContentKey(bounds, op);
+        if (key != null && key == _lastKey && Visible) return;
+        _lastKey = key;
         if (Filled && _bgPct < 100)
         {
             // Fond des cartes plus ou moins transparent : dessin pixel par pixel
