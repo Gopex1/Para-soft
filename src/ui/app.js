@@ -1107,8 +1107,8 @@
         const body = groups.map(([st, l]) => `<section class="lb-group"><h3>${esc(st ? MS_FR[st][0] : 'Statut non choisi')} <span>${l.length}</span></h3><div class="lb-grid ${compact ? 'mini' : ''}">${l
             .sort((a, b) => (a.profiles?.pseudo || '').localeCompare(b.profiles?.pseudo || '', 'fr')).map((r) => statusCard(r, compact, now)).join('')}</div></section>`).join('');
         const others = corpoFilter === 'tous' ? rows.filter((r) => r.st[0] !== 'En ligne').sort((a, b) => (a.profiles?.pseudo || '').localeCompare(b.profiles?.pseudo || '', 'fr')) : [];
-        list.innerHTML = head + (body || '<p class="hint">Personne n’est en ligne en ce moment.</p>')
-            + (others.length ? `<section class="lb-group lb-off"><h3>Hors ligne <span>${others.length}</span></h3><div class="lb-offlist">${others.map((r) => offRow(r, now)).join('')}</div></section>` : '');
+        list.innerHTML = `<div class="lb-wrap">${head}${body || '<p class="hint">Personne n’est en ligne en ce moment.</p>'}`
+            + (others.length ? `<section class="lb-group lb-off"><h3>Hors ligne <span>${others.length}</span></h3><div class="lb-offlist">${others.map((r) => offRow(r, now)).join('')}</div></section>` : '') + '</div>';
     }
     document.addEventListener('click', (e) => {
         const v = e.target.closest('[data-cv]');
@@ -1383,7 +1383,7 @@
             if (g.kind === 'foot') return `<article class="rp-ship foot ${help ? 'fire' : ''}"><div><div class="rp-sh"><b>À pied ou vaisseau non déclaré</b><span class="lb-chip green">${g.members.length}</span></div><div class="rp-crew">${crew}</div></div></article>`;
             const r = g.lead;
             const holo = r.holo ? `<img class="hd-holo-img" src="holo/${esc(r.holo)}_top.webp" alt="" style="width:100px" onerror="this.remove()">` : '';
-            return `<article class="rp-ship ${help ? 'fire' : ''}">${holo ? `<div class="rp-vis">${holo}</div>` : ''}<div>
+            return `<article class="rp-ship ${holo ? '' : 'foot'} ${help ? 'fire' : ''}">${holo ? `<div class="rp-vis">${holo}</div>` : ''}<div>
               <div class="rp-sh"><b>${esc(r.ship)}</b><span class="lb-chip blue">${g.members.length} à bord</span></div>
               <div class="rp-crew">${crew}</div></div></article>`;
         }).join('');
