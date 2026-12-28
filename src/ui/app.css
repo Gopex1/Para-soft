@@ -1080,3 +1080,43 @@ select.input option { background: #0a0b0d; }
 .ov-corpo-scale { display: grid; gap: 6px; font-size: 12px; color: var(--color-text-secondary); max-width: 340px; }
 .ov-corpo-scale[hidden] { display: none; }
 .ov-corpo-scale input { width: 100%; accent-color: var(--color-primary); }
+
+/* ---------- Licence RSI : avant de commencer, mon statut, cartes de statut ---------- */
+.notice-gate { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; padding: 24px; background: rgba(5, 6, 7, .96); overflow: auto; }
+.notice-box { width: min(920px, 100%); padding: 30px 34px; background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-card); display: grid; gap: 16px; }
+.notice-box h1 { margin: 0; font-size: 28px; }
+.notice-lead { margin: 0; color: var(--color-text-secondary); font-size: 14px; }
+.notice-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.notice-grid section { padding: 14px 16px; background: var(--color-surface-elevated); border-radius: var(--radius-card); }
+.notice-grid h2 { margin: 0 0 6px; font-size: 15px; font-family: var(--font-heading); }
+.notice-grid section.ok h2 { color: var(--color-good); }
+.notice-grid section.warn h2 { color: var(--color-warn); }
+.notice-grid p { margin: 0; font-size: 13.5px; line-height: 1.55; color: #D5D7DA; }
+.notice-small { margin: 0; font-size: 13px; line-height: 1.55; color: var(--color-text-secondary); }
+.notice-small strong { color: var(--color-text-primary); }
+.notice-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px; padding-top: 14px; border-top: 1px solid var(--color-border-subtle); }
+.notice-check { display: flex; align-items: center; gap: 10px; font-size: 14px; cursor: pointer; }
+.notice-check input { width: 18px; height: 18px; accent-color: var(--color-primary); }
+.notice-btns { display: flex; gap: 10px; }
+@media (max-width: 760px) { .notice-grid { grid-template-columns: minmax(0, 1fr); } }
+.about-contacts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 0 0 14px; }
+.about-contacts > div { padding: 12px 14px; background: var(--color-surface-elevated); border-radius: var(--radius-card); display: grid; gap: 4px; justify-items: start; }
+.about-contacts small { color: var(--color-text-muted); font-size: 11.5px; letter-spacing: .06em; text-transform: uppercase; }
+
+.my-status { display: grid; gap: 12px; margin-bottom: 16px; }
+.ms-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 10px; }
+.ms-head .panel-title { margin: 0; }
+.ms-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; }
+.ms-grid button { min-height: 44px; border-radius: var(--radius-small); border: 1px solid var(--color-border); background: var(--color-surface-elevated); color: var(--color-text-primary); font: 500 14px var(--font-body); cursor: pointer; }
+.ms-grid button:hover { border-color: var(--color-text-muted); }
+.ms-grid button.is-on { border-color: var(--color-primary); background: rgba(229, 9, 20, .18); }
+.ms-ship { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px; }
+.ms-ship .field-label { margin: 0; }
+.my-status > .hint { margin: 0; }
+@media (max-width: 900px) { .ms-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } .ms-ship { grid-template-columns: minmax(0, 1fr); } }
+.lb-chip.orange { color: #F5A524; background: rgba(245, 165, 36, .14); }
+.lb-chip.grey { color: #C9CED6; background: rgba(255, 255, 255, .08); }
+.ms-card { align-items: center; }
+.ms-card .lb-vis { min-height: 112px; }
+.ms-card .lb-sub span { color: var(--color-text-muted); }
+.ms-card .lb-name small { color: var(--color-text-muted); font-weight: 400; }

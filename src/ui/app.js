@@ -91,9 +91,9 @@
         renderTelemetrySettings();
         $$('[data-role="live-toggle"]').forEach((i) => { i.checked = !!state.settings?.shareLive; });
         $$('[data-role="auto-update-toggle"]').forEach((i) => { i.checked = state.settings?.autoUpdate !== false; });
-        $$('[data-role="raid-stats-toggle"]').forEach((i) => { i.checked = state.settings?.shareRaidStats === true; i.disabled = state.settings?.shareRaidStats == null; });
         renderAlertsPage();
-        $$('[data-role="balance-toggle"]').forEach((i) => { i.checked = !!state.settings?.shareBalance; i.disabled = !state.settings?.shareLive; });
+        renderMyStatus();
+        renderNotice();
         renderTelemetry(lastTel);
         $('[data-role="app-version"]').textContent = state.appVersion;
         $('[data-role="data-line"]').textContent = `Signatures : données du jeu ${state.data.version || '?'} (Star Citizen Wiki), ${state.data.count} minerais${state.data.updatedAt ? `, mises à jour le ${state.data.updatedAt}` : ', copie intégrée au programme'}.`;
@@ -361,7 +361,7 @@
         $('[data-role="tel-pass"]').placeholder = t.passManual ? '•••••••• (saisie enregistrée)' : 'Trouvée automatiquement dans le profil du jeu';
         $('[data-role="tel-pass-clear"]').hidden = !t.passManual;
         $('[data-role="tel-pass"]').disabled = !t.enabled;
-        if (t.raidShare && t.raids?.length) lines.push(`Position partagée avec : ${t.raids.join(', ')}.`);
+        if (t.raidShare && t.raids?.length) lines.push(`Statut partagé avec : ${t.raids.join(', ')}.`);
         else if (t.raidShare) lines.push('Aucun raid en cours où vous êtes inscrit : rien n’est partagé.');
         $('[data-role="tel-state"]').textContent = lines.join(' ');
         const manual = $('[data-role="tel-manual"]');
@@ -767,6 +767,10 @@
         'clear-diagnostic': () => send('clearDiagnostic'),
         'refresh-data': () => send('refreshData'),
         'open-site': () => send('openUrl', { url: 'https://parallax-solutions.org/espace/minage.html' }),
+        'open-support': () => send('openUrl', { url: 'https://discord.com/channels/1462053147622117575/1550193720572383262' }),
+        'open-privacy': () => send('openUrl', { url: 'mailto:confidentialite@parallax-solutions.org' }),
+        'show-notice': () => { noticeManual = true; renderNotice(); },
+        'notice-accept': () => { noticeManual = false; $('[data-role="data-notice"]').hidden = true; send('acceptDataNotice'); },
         'check-update': () => send('checkUpdate'),
         'read-refinery': () => send('readRefinery'),
         'target-results': () => send('targetResults'),
@@ -786,8 +790,7 @@
         'tel-enable': () => send('setTelemetry', { key: 'enabled', on: true }),
         'tel-copy': () => send('copyTelemetryLine'),
         'place-cards': () => send('placeCards'),
-        'corpo-pick': () => { const p = $('[data-role="corpo-picker"]'); p.hidden = !p.hidden; renderCorpoPicker(); },
-        'corpo-reset': () => { state.settings.corpoCards = CORPO_DEFAULT; send('setCorpoCards', { cards: state.settings.corpoCards }); renderCorpoPicker(); renderCorpo(); },
+        'ms-send': () => sendMyStatus(),
         'place-save': () => send('placeCardsDone', { save: true }),
         'place-cancel': () => send('placeCardsDone', { save: false }),
         'place-reset': () => send('resetCardPositions'),
@@ -954,7 +957,7 @@
     let corpoFilter = 'jeu';
     // Affichage « Réduit » : une vignette par joueur (pseudo, vaisseau ou à pied, zone, bonhomme, points de vie)
     let corpoView = 'normal';
-    try { const v = localStorage.getItem('parallax-corpo-view'); corpoView = ['compact', 'raid'].includes(v) ? v : 'normal'; } catch { /* stockage indisponible */ }
+    try { const v = localStorage.getItem('parallax-corpo-view'); corpoView = v === 'compact' ? 'compact' : 'normal'; } catch { /* stockage indisponible */ }
     const fresh = (r, now) => now - new Date(r.updated_at).getTime() < 120000;
     /* ---------------- blessures : bonhomme vu de face (sa droite à gauche de l'image) ---------------- */
     const INJ_ZONES = [['head', 'Tête'], ['torso', 'Torse'], ['rightArm', 'Bras droit'], ['leftArm', 'Bras gauche'], ['rightLeg', 'Jambe droite'], ['leftLeg', 'Jambe gauche']];
@@ -1030,119 +1033,38 @@
 
     function corpoStatus(r, now) {
         if (!r.online || !fresh(r, now)) return ['Hors ligne', 'off2'];
-        if (r.in_game) return ['En jeu', 'on2'];
-        if (r.menu) return ['Menus', 'menu2'];
-        return ['En ligne', 'menu2'];
+        return ['En ligne', 'on2'];
     }
     const ago = (iso, now) => {
         const m = Math.round((now - new Date(iso).getTime()) / 60000);
         return m < 1 ? 'à l’instant' : m < 60 ? `il y a ${m} min` : m < 1440 ? `il y a ${Math.round(m / 60)} h` : `il y a ${Math.round(m / 1440)} j`;
     };
-    // Infos affichées sous chaque membre dans Corpo en direct (choisies par chacun ; n'ont aucun effet sur l'overlay en jeu)
-    const CORPO_DEFAULT = ['hydrogene', 'carb_q', 'leurres', 'brouilleurs', 'solde', 'medpens', 'medgun'];
-    // Infos propres à Corpo en direct (lues dans le journal du jeu, pas dans la télémétrie)
-    const CORPO_EXTRA = [
-        { id: 'medpens', cat: 'perso', section: 'Soins', label: 'Medpens', icon: 'heart', color: 'g' },
-        { id: 'medgun', cat: 'perso', section: 'Soins', label: 'Medgun', icon: 'heart', color: 'g' }
-    ];
-    const CQT = { arret: 'Moteur coupé', pret: 'Prêt', chargement: 'Alignement', saut: 'En saut', refroidissement: 'Refroid.' };
-    function renderCorpo() {
-        if (!corpo) return;
-        const lead = $('[data-role="corpo-lead"]');
-        if (lead) lead.textContent = corpo.live
-            ? 'Les membres qui ont Parallax Signature lancé et qui partagent leur état. En direct : chaque changement arrive tout de suite.'
-            : 'Les membres qui ont Parallax Signature lancé et qui partagent leur état. Mis à jour toutes les 15 secondes (relais en direct injoignable).';
-        $('[data-role="corpo-live"]')?.toggleAttribute('hidden', !corpo.live);
-        const now = Date.now();
-        const rows = (corpo.rows || []).map((r) => ({ ...r, st: corpoStatus(r, now) }));
-        const playing = rows.filter((r) => r.st[0] === 'En jeu');
-        $('[data-role="cf-jeu"]').textContent = playing.length;
-        $('[data-role="cf-tous"]').textContent = rows.length;
-        const badge = $('[data-role="corpo-badge"]');
-        badge.hidden = !playing.length;
-        badge.textContent = playing.length;
-        $$('[data-cf]').forEach((b) => b.classList.toggle('on', b.dataset.cf === corpoFilter));
-        const order = { 'En jeu': 0, Menus: 1, 'En ligne': 2, 'Hors ligne': 3 };
-        const list = (corpoFilter === 'jeu' ? playing : rows).sort((a, b) => order[a.st[0]] - order[b.st[0]] || (a.profiles?.pseudo || '').localeCompare(b.profiles?.pseudo || '', 'fr'));
-        const compact = corpoView !== 'normal';
-        $$('[data-cv]').forEach((b) => b.classList.toggle('on', b.dataset.cv === corpoView));
-        $('[data-role="corpo-list"]').classList.toggle('compact', corpoView === 'compact');
-        $('[data-role="corpo-list"]').classList.toggle('raid', corpoView === 'raid');
-        // Choix des infos : seulement pour le tableau de bord
-        $('[data-role="corpo-pick-btn"]').hidden = corpoView !== 'normal';
-        if (corpoView !== 'normal') $('[data-role="corpo-picker"]').hidden = true;
-        $('[data-role="corpo-list"]').classList.toggle('board', corpoView === 'normal' || corpoView === 'compact');
-        $('[data-role="corpo-list"]').classList.toggle('compact', false);
-        if (corpoView === 'normal') {
-            // Tableau de bord : membres en jeu (cartes détaillées), puis les autres en liste simple si « Tous »
-            const others = corpoFilter === 'tous' ? list.filter((r) => r.st[0] !== 'En jeu') : [];
-            $('[data-role="corpo-list"]').innerHTML = window.ParallaxHud.board(rows, corpo.mine, corpo.me, state?.settings?.corpoCards || CORPO_DEFAULT)
-                + (others.length ? `<section class="lb-group lb-off"><h3>Hors jeu <span>${others.length}</span></h3><div class="lb-offlist">${others.map((r) => compactMate(r, now)).join('')}</div></section>` : '');
-            return;
-        }
-        if (corpoView === 'raid') { $('[data-role="corpo-list"]').innerHTML = list.length ? list.map((r) => raidFrame(r)).join('') : `<p class="hint">${corpoFilter === 'jeu' ? 'Personne n’est en jeu en ce moment.' : 'Aucun membre ne partage son état pour l’instant.'}</p>`; return; }
-        if (corpoView === 'compact') {
-            // Réduit : même tableau de bord, en cartes plus petites
-            const others = corpoFilter === 'tous' ? list.filter((r) => r.st[0] !== 'En jeu') : [];
-            $('[data-role="corpo-list"]').innerHTML = window.ParallaxHud.board(rows, corpo.mine, corpo.me, [], true)
-                + (others.length ? `<section class="lb-group lb-off"><h3>Hors jeu <span>${others.length}</span></h3><div class="lb-offlist">${others.map((r) => compactMate(r, now)).join('')}</div></section>` : '');
-            return;
-        }
-        if (compact) { $('[data-role="corpo-list"]').innerHTML = list.length ? list.map((r) => compactMate(r, now)).join('') : `<p class="hint">${corpoFilter === 'jeu' ? 'Personne n’est en jeu en ce moment.' : 'Aucun membre ne partage son état pour l’instant.'}</p>`; return; }
-        $('[data-role="corpo-list"]').innerHTML = list.length ? list.map((r) => {
-            const name = r.profiles?.pseudo || 'Membre';
-            const av = r.profiles?.avatar_url ? `<img class="av" src="${esc(r.profiles.avatar_url)}" alt="">` : `<span class="av">${esc(name[0] || '?')}</span>`;
-            const live = r.st[0] === 'En jeu';
-            const line1 = !live ? (r.st[0] === 'Hors ligne' ? `Vu ${ago(r.updated_at, now)}` : r.st[0] === 'Menus' ? 'Dans les menus du jeu' : r.telemetry ? 'Programme lancé' : 'Programme lancé, télémétrie désactivée')
-                : r.ship ? `${r.ship}${r.qt_state === 'saut' && r.qt_destination ? ` · En saut → ${r.qt_destination}` : ''}` : ({ 1: 'À pied', 2: 'En EVA', 3: 'Assis' }[r.locomotion] || 'En jeu');
-            const line2 = live ? [r.location, r.system].filter(Boolean).filter((x, i, a) => a.indexOf(x) === i).join(', ') : '';
-            const chosen = state?.settings?.corpoCards || CORPO_DEFAULT;
-            const picked = live && r.cards ? chosen.filter((id) => id !== 'blessures').map((id) => r.cards[id] && { id, label: r.cards[id].l, icon: r.cards[id].i, color: r.cards[id].c, text: r.cards[id].t, ratio: r.cards[id].r }).filter(Boolean) : null;
-            const g = (id, label, icon, color, v, text) => v == null ? '' : cardHtml({ id, label, icon, color: v < 0.25 ? 'r' : v < 0.5 ? 'o' : color, text: text ?? `${Math.round(v * 100)} %`, ratio: v }, 'mini');
-            const cards = !live ? '' : picked ? picked.map((c) => cardHtml(c, 'mini')).join('') : r.ship
-                ? g('h', 'Santé', 'heart', 'g', r.health, r.health != null ? `${Math.round(r.health * 100)}` : null)
-                  + g('c', 'Coque', 'hull', 'g', r.hull) + (r.qt_state ? cardHtml({ id: 'q', label: 'Saut Q.', icon: 'qt', color: r.qt_state === 'pret' ? 'g' : r.qt_state === 'saut' ? 'b' : 'o', text: CQT[r.qt_state] || r.qt_state, ratio: r.qt_state === 'pret' || r.qt_state === 'saut' ? 1 : 0.5 }, 'mini') : g('s', 'Boucliers', 'shield', 'b', r.shield))
-                : g('h', 'Santé', 'heart', 'g', r.health, r.health != null ? `${Math.round(r.health * 100)}` : null)
-                  + g('f', 'Faim', 'food', 'o', r.hunger, r.hunger != null ? `${Math.round(r.hunger * 100)}` : null)
-                  + g('t', 'Soif', 'drop', 'b', r.thirst, r.thirst != null ? `${Math.round(r.thirst * 100)}` : null);
-            // Cadre selon la santé : orange sous 50 %, orange foncé sous 20 %, rouge si mort
-            const hp = live ? r.health : null;
-            const dead = hp != null && hp <= 0.001;
-            const hpCls = hp == null ? '' : dead ? 'hp-dead' : hp < 0.2 ? 'hp-crit' : hp < 0.5 ? 'hp-low' : '';
-            const pill = dead ? '<span class="st2 dead2">Mort</span>' : `<span class="st2 ${r.st[1]}">${r.st[0]}</span>`;
-            const GRADES = { membre: 'Membre', officier: 'Officier', direction: 'Direction' };
-            const bz = live && r.cards?.blessures ? (r.cards.blessures.z || {}) : null;
-            const fig = bz ? `<div class="fig">${injuryFig(bz)}<small>Blessures</small><div class="inj">${injuryList(bz)}</div></div>` : '';
-            return `<article class="mate ${r.st[0] === 'Hors ligne' ? 'off' : ''} ${hpCls} ${fig ? 'has-fig' : ''}"><div class="info">
-                <div class="mh">${av}<div><strong>${esc(name)}</strong><small>${esc(GRADES[r.profiles?.grade] || r.profiles?.grade || '')}</small></div>${pill}</div>
-                <div class="loc">${esc(line1)}${line2 ? `<br><span>${esc(line2)}</span>` : ''}</div>
-                ${cards ? `<div class="mrow">${cards}</div>` : ''}
-            </div>${fig}</article>`;
-        }).join('') : `<p class="hint">${corpoFilter === 'jeu' ? 'Personne n’est en jeu en ce moment.' : 'Aucun membre ne partage son état pour l’instant.'}</p>`;
+    // Statuts choisis à la main (licence RSI : aucune donnée de télémétrie n'est partagée)
+    const MS_FR = { pret: ['Prêt', 'green'], en_route: ['En route', 'blue'], sur_place: ['Sur place', 'green'], aide: ['Besoin d’aide', 'orange'], blesse: ['Blessé', 'red'], pause: ['Pause', 'grey'] };
+    const MS_ORDER = ['aide', 'blesse', 'en_route', 'sur_place', 'pret', 'pause'];
+    const HUD_HOLO = '#5CC8FF';
+    function footFig(w) {
+        return `<svg viewBox="0 0 100 200" class="hd-holo-svg" style="width:${w}px" aria-hidden="true"><path d="M50 6 C59 6 63 13 63 21 C63 30 57 36 50 36 C43 36 37 30 37 21 C37 13 41 6 50 6 Z M36 42 L64 42 C70 44 72 50 71 58 L68 98 L32 98 L29 58 C28 50 30 44 36 42 Z M72 46 C78 48 81 54 82 62 L86 100 C86 104 80 105 79 101 L72 64 Z M28 46 C22 48 19 54 18 62 L14 100 C14 104 20 105 21 101 L28 64 Z M52 102 L67 102 L66 150 L63 190 C63 194 55 194 55 190 L53 150 Z M48 102 L33 102 L34 150 L37 190 C37 194 45 194 45 190 L47 150 Z" fill="${HUD_HOLO}" fill-opacity=".14" stroke="${HUD_HOLO}" stroke-width="1.4"/></svg>`;
     }
-    // Mode Raid : pseudo en gras, vie en fond, badge de la blessure la plus grave, mini-bonhomme
-    const TIER_COL = { 1: '#FF3B42', 2: '#FF8A1F', 3: '#FFC86B' };
-    function miniBody(z) {
-        const c = (k) => (!z ? 'rgba(255,255,255,.1)' : z[k] ? TIER_COL[z[k]] : 'rgba(255,255,255,.3)');
-        return `<svg class="rd-body" viewBox="0 0 14 22" aria-hidden="true"><circle cx="7" cy="3" r="2.6" fill="${c('head')}"/><rect x="4.2" y="6.4" width="5.6" height="7.2" rx="1.2" fill="${c('torso')}"/><rect x="1.2" y="6.6" width="2.3" height="6.6" rx="1.1" fill="${c('rightArm')}"/><rect x="10.5" y="6.6" width="2.3" height="6.6" rx="1.1" fill="${c('leftArm')}"/><rect x="4.3" y="14.3" width="2.4" height="7.2" rx="1.1" fill="${c('rightLeg')}"/><rect x="7.3" y="14.3" width="2.4" height="7.2" rx="1.1" fill="${c('leftLeg')}"/></svg>`;
+    function shipFig(r, w) {
+        const fallback = `<svg viewBox="-6 -6 112 112" class="hd-holo-svg" style="width:${w}px" aria-hidden="true"><path d="M50 4 L56 30 L60 34 L92 52 L92 60 L60 56 L58 74 L70 84 L70 90 L54 88 L50 96 L46 88 L30 90 L30 84 L42 74 L40 56 L8 60 L8 52 L40 34 L44 30 Z" fill="${HUD_HOLO}" fill-opacity=".14" stroke="${HUD_HOLO}" stroke-width="1.6"/></svg>`;
+        if (!r.holo) return fallback;
+        return `<img class="hd-holo-img" src="holo/${esc(r.holo)}_top.webp" alt="" style="width:${w}px" onerror="this.replaceWith(document.createRange().createContextualFragment(this.dataset.f))" data-f="${esc(fallback)}">`;
     }
-    function raidFrame(r) {
+    function statusCard(r, compact, now) {
         const name = r.profiles?.pseudo || 'Membre';
-        const live = r.st[0] === 'En jeu';
-        const hp = live ? r.health : null;
-        const dead = hp != null && hp <= 0.001;
-        const col = hp == null ? '#6b7280' : dead ? '#E50914' : hp < 0.2 ? '#F97316' : hp < 0.5 ? '#F5A524' : '#3DD68C';
-        const z = live && r.cards?.blessures ? (r.cards.blessures.z || {}) : null;
-        const tiers = z ? Object.values(z).filter((t) => TIER_COL[t]) : [];
-        const worst = tiers.length ? Math.min(...tiers) : 0;
-        const cls = !live ? 'off' : dead ? 'dead' : hp < 0.2 ? 'crit' : hp < 0.5 ? 'low' : '';
-        return `<div class="rd ${cls}" title="${esc(name)}${live && r.ship ? ` · ${esc(r.ship)}` : ''}">
-            <i class="rd-fill" style="width:${hp == null || dead ? 0 : Math.max(0, Math.min(100, hp * 100))}%;background:${col}"></i>
-            <b class="rd-name">${esc(name)}</b>
-            ${worst && !dead ? `<span class="rd-tx t${worst}">T${worst}</span>` : ''}
-            <span class="rd-hp">${!live ? (r.st[0] === 'Hors ligne' ? 'hors ligne' : '—') : dead ? 'MORT' : hp == null ? '' : Math.round(hp * 100)}</span>
-            ${miniBody(z)}
-        </div>`;
+        const onFoot = !r.ship || /^(à pied|a pied)$/i.test(r.ship);
+        const [chip, cls] = MS_FR[r.status] || ['Statut non choisi', 'grey'];
+        const alert = r.status === 'aide' || r.status === 'blesse';
+        const me = r.profile_id === corpo?.me;
+        return `<article class="lb-card ms-card ${compact ? 'mini' : ''} ${alert ? 'fire' : ''}">
+            <div class="lb-vis ${onFoot ? 'foot' : 'ship'}">${onFoot ? footFig(compact ? 40 : 58) : shipFig(r, compact ? 70 : 100)}</div>
+            <div class="lb-main">
+                <header><b class="lb-name">${esc(name)}${me ? ' <small>(vous)</small>' : ''}</b><span class="lb-chip ${cls}">${esc(chip)}</span></header>
+                <div class="lb-sub">${r.ship ? `<strong>${esc(r.ship)}</strong>` : '<span>Vaisseau non déclaré</span>'}</div>
+                ${compact ? '' : `<footer>Envoyé ${r.updated_at ? ago(r.updated_at, now) : ''}</footer>`}
+            </div>
+        </article>`;
     }
     // Absence déclarée par le membre sur le site (Mon profil)
     function awayLabel(p) {
@@ -1152,81 +1074,90 @@
         const f = (d) => new Date(d + 'T12:00:00').toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' });
         return p.absent_from <= today ? `Absent jusqu'au ${f(p.absent_to)}` : `Absent du ${f(p.absent_from)} au ${f(p.absent_to)}`;
     }
-    function compactMate(r, now) {
+    function offRow(r, now) {
         const name = r.profiles?.pseudo || 'Membre';
-        const live = r.st[0] === 'En jeu';
-        const away = !live ? awayLabel(r.profiles) : null;
-        const what = away ? away : !live ? (r.st[0] === 'Hors ligne' ? `Vu ${ago(r.updated_at, now)}` : r.st[0] === 'Menus' ? 'Dans les menus' : 'Programme lancé')
-            : r.ship ? r.ship : ({ 1: 'À pied', 2: 'En EVA', 3: 'Assis' }[r.locomotion] || 'En jeu');
-        const where = live ? [r.location, r.system].filter(Boolean).filter((x, i, a) => a.indexOf(x) === i).join(', ') : '';
-        const hp = live ? r.health : null;
-        const dead = hp != null && hp <= 0.001;
-        const hpCls = hp == null ? '' : dead ? 'hp-dead' : hp < 0.2 ? 'hp-crit' : hp < 0.5 ? 'hp-low' : '';
-        const bz = live && r.cards?.blessures ? (r.cards.blessures.z || {}) : null;
-        const fig = live ? `<div class="cm-fig${bz ? '' : ' unk'}" title="${bz ? 'Blessures' : 'Blessures non partagées'}">${injuryFig(bz || {}, 44)}</div>` : '';
-        const hurt = bz ? INJ_ZONES.filter(([k]) => bz[k]).map(([k]) => bz[k]) : [];
-        const worst = hurt.length ? Math.min(...hurt) : 0;
-        const hpCol = hp == null ? '' : dead ? '#E50914' : hp < 0.2 ? '#F97316' : hp < 0.5 ? '#F5A524' : '#4ADE80';
-        const bar = hp == null ? '' : `<div class="cm-hp"><span class="cm-bar"><i style="width:${Math.max(0, Math.min(100, hp * 100))}%;background:${hpCol}"></i></span><b style="color:${hpCol}">${dead ? 'Mort' : `${Math.round(hp * 100)} PV`}</b></div>`;
-        return `<article class="cmate ${r.st[0] === 'Hors ligne' ? 'off' : ''} ${away ? 'away' : ''} ${hpCls}" title="${esc(name)}${away && r.profiles?.absent_note ? ` · ${esc(r.profiles.absent_note)}` : ''}">
-            <strong class="cm-name">${esc(name)}</strong>
-            <span class="cm-what">${esc(what)}</span>
-            ${where ? `<span class="cm-where">${esc(where)}</span>` : ''}
-            ${fig}
-            ${!live ? '' : worst ? `<span class="cm-inj" style="color:${INJ_COL[worst]}">T${worst} · ${hurt.length} zone${hurt.length > 1 ? 's' : ''}</span>` : `<span class="cm-inj ${bz ? 'inj-ok' : 'muted'}">${bz ? 'Aucune blessure' : 'Blessures ?'}</span>`}
-            ${bar}
-        </article>`;
+        const away = awayLabel(r.profiles);
+        return `<div class="lb-offrow ${away ? 'away' : ''}"><span class="lb-offname"><b>${esc(name)}</b></span>
+            <span class="lb-offwhat">${esc(away || `Vu ${ago(r.updated_at, now)}`)}</span><span class="st2 off2">Hors ligne</span></div>`;
+    }
+    function renderCorpo() {
+        if (!corpo) return;
+        const lead = $('[data-role="corpo-lead"]');
+        if (lead) lead.textContent = 'Le statut et le vaisseau que chaque membre envoie lui-même. Votre télémétrie reste sur ce PC.'
+            + (corpo.live ? ' En direct : chaque changement arrive tout de suite.' : ' Relais de la corpo injoignable pour le moment : nouvel essai automatique.');
+        $('[data-role="corpo-live"]')?.toggleAttribute('hidden', !corpo.live);
+        const now = Date.now();
+        const rows = (corpo.rows || []).map((r) => ({ ...r, st: corpoStatus(r, now) }));
+        const online = rows.filter((r) => r.st[0] === 'En ligne');
+        $('[data-role="cf-jeu"]').textContent = online.length;
+        $('[data-role="cf-tous"]').textContent = rows.length;
+        const badge = $('[data-role="corpo-badge"]');
+        badge.hidden = !online.length;
+        badge.textContent = online.length;
+        $$('[data-cf]').forEach((b) => b.classList.toggle('on', b.dataset.cf === corpoFilter));
+        $$('[data-cv]').forEach((b) => b.classList.toggle('on', b.dataset.cv === corpoView));
+        const list = $('[data-role="corpo-list"]');
+        list.classList.add('board');
+        list.classList.remove('compact', 'raid');
+        const compact = corpoView === 'compact';
+        const kpi = (n, label, cls = '') => `<div class="lb-kpi ${cls}"><b>${n}</b><span>${label}</span></div>`;
+        const n = (st) => online.filter((r) => r.status === st).length;
+        const head = `<div class="lb-kpis">${kpi(online.length, 'en ligne')}${kpi(n('pret'), 'prêts')}${kpi(n('en_route'), 'en route')}${kpi(n('sur_place'), 'sur place')}${kpi(n('aide'), 'besoin d’aide', n('aide') ? 'orange' : '')}${kpi(n('blesse'), 'blessés', n('blesse') ? 'red' : '')}${kpi(n('pause'), 'en pause')}</div>`;
+        const groups = [...MS_ORDER, null].map((st) => [st, online.filter((r) => (MS_FR[r.status] ? r.status : null) === st)]).filter(([, l]) => l.length);
+        const body = groups.map(([st, l]) => `<section class="lb-group"><h3>${esc(st ? MS_FR[st][0] : 'Statut non choisi')} <span>${l.length}</span></h3><div class="lb-grid ${compact ? 'mini' : ''}">${l
+            .sort((a, b) => (a.profiles?.pseudo || '').localeCompare(b.profiles?.pseudo || '', 'fr')).map((r) => statusCard(r, compact, now)).join('')}</div></section>`).join('');
+        const others = corpoFilter === 'tous' ? rows.filter((r) => r.st[0] !== 'En ligne').sort((a, b) => (a.profiles?.pseudo || '').localeCompare(b.profiles?.pseudo || '', 'fr')) : [];
+        list.innerHTML = head + (body || '<p class="hint">Personne n’est en ligne en ce moment.</p>')
+            + (others.length ? `<section class="lb-group lb-off"><h3>Hors ligne <span>${others.length}</span></h3><div class="lb-offlist">${others.map((r) => offRow(r, now)).join('')}</div></section>` : '');
     }
     document.addEventListener('click', (e) => {
         const v = e.target.closest('[data-cv]');
         if (v) {
             corpoView = v.dataset.cv;
             try { localStorage.setItem('parallax-corpo-view', corpoView); } catch { /* stockage indisponible */ }
-            if (corpoView === 'compact') $('[data-role="corpo-picker"]').hidden = true;
             renderCorpo();
             return;
         }
         const b = e.target.closest('[data-cf]');
         if (b) { corpoFilter = b.dataset.cf; renderCorpo(); return; }
-        const tab = e.target.closest('[data-cptab]');
-        if (tab) { cpTab = tab.dataset.cptab; renderCorpoPicker(); return; }
-        const card = e.target.closest('[data-role="cp-grid"] .mcard.pick');
-        if (card) {
-            const list = [...(state.settings.corpoCards || CORPO_DEFAULT)];
-            const i = list.indexOf(card.dataset.card);
-            if (i >= 0) list.splice(i, 1);
-            else if (list.length < 12) list.push(card.dataset.card);
-            else { toast('12 cartes au maximum.', 'error'); return; }
-            state.settings.corpoCards = list;
-            send('setCorpoCards', { cards: list });
-            renderCorpoPicker();
-            renderCorpo();
-        }
+        const ms = e.target.closest('[data-ms]');
+        if (ms) { msPick = ms.dataset.ms; renderMyStatus(true); }
     });
 
-    // Choix des cartes affichées pour chaque membre
-    let cpTab = 'perso';
-    function renderCorpoPicker() {
-        const box = $('[data-role="corpo-picker"]');
-        if (box.hidden || !state?.telemetry) return;
-        const t = state.telemetry;
-        const chosen = state.settings.corpoCards || CORPO_DEFAULT;
-        $('[data-role="cp-count"]').textContent = `${chosen.length} / 12`;
-        $('[data-role="cp-tabs"]').innerHTML = (t.categories || []).filter((c) => c.id !== 'corpo').map((c) =>
-            `<button type="button" class="${c.id === cpTab ? 'on' : ''}" data-cptab="${c.id}">${esc(c.label)}</button>`).join('');
-        // Exemple de valeur : la mienne si je suis en jeu
-        const mine = new Map((lastTel?.cards || []).map((c) => [c.id, c]));
-        $('[data-role="cp-grid"]').innerHTML = [...(t.catalog || []), ...CORPO_EXTRA].filter((c) => c.cat === cpTab).map((c) => {
-            const idx = chosen.indexOf(c.id);
-            const v = mine.get(c.id);
-            return cardHtml({ ...c, text: v?.text ?? '—', ratio: v?.ratio ?? null, color: v?.color || c.color }, 'mini', idx >= 0 ? 'sel' : 'off')
-                .replace('<div class="mcard', `<div data-order="${idx >= 0 ? idx + 1 : ''}" class="mcard pick`);
-        }).join('');
+    /* ---------------- avant de commencer (premier lancement) ---------------- */
+    const NOTICE_VERSION = 1;
+    let noticeManual = false;
+    function renderNotice() {
+        const box = $('[data-role="data-notice"]');
+        if (!box) return;
+        const show = noticeManual || (state?.settings && (state.settings.dataNotice || 0) < NOTICE_VERSION);
+        if (show && box.hidden) { const c = $('[data-role="notice-check"]'); c.checked = noticeManual; $('[data-role="notice-accept"]').disabled = !c.checked; }
+        box.hidden = !show;
+    }
+    $('[data-role="notice-check"]')?.addEventListener('change', (e) => { $('[data-role="notice-accept"]').disabled = !e.target.checked; });
+
+    /* ---------------- mon statut (choisi à la main, envoyé à la corpo) ---------------- */
+    let msPick = null;
+    let msShipsKey = '';
+    function renderMyStatus(local = false) {
+        const s = state?.settings || {};
+        if (!local) msPick = s.corpoStatus || null;
+        $$('[data-ms]').forEach((b) => { b.classList.toggle('is-on', b.dataset.ms === msPick); b.setAttribute('aria-pressed', String(b.dataset.ms === msPick)); });
+        const input = $('[data-role="ms-ship"]');
+        if (input && document.activeElement !== input && !local) input.value = s.corpoShip || '';
+        const ships = ['À pied', ...(state?.shipNames || [])];
+        const key = ships.join('|');
+        if (key !== msShipsKey) { msShipsKey = key; $('[data-role="ms-ships"]').innerHTML = ships.map((n) => `<option value="${esc(n)}"></option>`).join(''); }
+        const sent = $('[data-role="ms-sent"]');
+        if (sent) sent.textContent = !s.shareLive ? 'Partage désactivé : rien n’est envoyé.' : s.corpoStatus ? `Envoyé : ${MS_FR[s.corpoStatus]?.[0] || ''}${s.corpoShip ? ` · ${s.corpoShip}` : ''}` : 'Aucun statut envoyé.';
+    }
+    function sendMyStatus() {
+        const ship = ($('[data-role="ms-ship"]').value || '').trim().slice(0, 80);
+        if (!state?.settings?.shareLive) { toast('Activez « Partager mon statut » pour l’envoyer à la corpo.', 'error'); return; }
+        send('setMyStatus', { status: msPick, ship });
     }
     $$('[data-role="live-toggle"]').forEach((i) => i.addEventListener('change', (e) => send('setShareLive', { on: e.target.checked })));
     $$('[data-role="auto-update-toggle"]').forEach((i) => i.addEventListener('change', (e) => send('setAutoUpdate', { on: e.target.checked })));
-    $$('[data-role="raid-stats-toggle"]').forEach((i) => i.addEventListener('change', (e) => send('setRaidStats', { on: e.target.checked })));
-    $$('[data-role="balance-toggle"]').forEach((i) => i.addEventListener('change', (e) => send('setShareBalance', { on: e.target.checked })));
     // Liste de la corpo relue seulement quand la page Corpo est affichée
     setInterval(() => {
         if (curPage === 'corpo' && !document.hidden && state?.auth?.state === 'ok') send('corpoLoad');
@@ -1283,7 +1214,8 @@
     function alertDetail(a) {
         if (a.kind === 'ordre') return [a.title, a.text].filter(Boolean).join(' · ') + (a.raid ? ` (${a.raid})` : '');
         if (a.kind === 'message') return a.text || '';
-        return [a.ship, a.location || a.system].filter(Boolean).join(' · ') || 'lieu inconnu';
+        // Licence RSI : vaisseau déclaré et message seulement (pas de lieu ni d'état tirés de la télémétrie)
+        return [a.ship, a.text].filter(Boolean).join(' · ') || 'vaisseau non déclaré';
     }
     function renderAlertsPage() {
         const d = alertsData || {};
@@ -1392,16 +1324,13 @@
             const fresh = r && r.in_game && Date.now() - new Date(r.updated_at).getTime() < FRESH;
             let key, kind;
             if (!fresh) { key = '~off'; kind = 'off'; }
-            else if (r.ship) { key = `s:${r.ship}|${r.location || ''}`; kind = 'ship'; }
-            else { key = `p:${r.location || ''}`; kind = 'foot'; }
+            else if (r.ship && !/^(à pied|a pied)$/i.test(r.ship)) { key = `s:${r.ship}`; kind = 'ship'; }
+            else { key = 'p:'; kind = 'foot'; }
             if (!groups.has(key)) groups.set(key, { key, kind, lead: r, members: [] });
-            const g = groups.get(key);
-            // Le vaisseau affiché est celui du membre le plus touché (coque la plus basse)
-            if (kind === 'ship' && (r.hull ?? 1) < (g.lead?.hull ?? 1)) g.lead = r;
-            g.members.push({ m, r: fresh ? r : null });
+            groups.get(key).members.push({ m, r: fresh ? r : null });
         }
-        const fireOf = (g) => g.kind === 'ship' && g.members.some((x) => x.r && window.ParallaxHud.underFire(x.r));
-        return [...groups.values()].sort((a, b) => (a.kind === 'off') - (b.kind === 'off') || fireOf(b) - fireOf(a) || a.key.localeCompare(b.key, 'fr'));
+        const helpOf = (g) => g.members.some((x) => x.r && (x.r.status === 'aide' || x.r.status === 'blesse'));
+        return [...groups.values()].sort((a, b) => (a.kind === 'off') - (b.kind === 'off') || helpOf(b) - helpOf(a) || a.key.localeCompare(b.key, 'fr'));
     }
     function trackArrivals(raid) {
         const now = new Set((raid.rows || []).filter((r) => r.in_game && Date.now() - new Date(r.updated_at).getTime() < FRESH).map((r) => r.profile_id));
@@ -1409,8 +1338,8 @@
         const log = (raidLocal[raid.id] ||= []);
         if (prev) {
             for (const m of raid.members || []) {
-                if (now.has(m.id) && !prev.has(m.id)) log.push({ at: new Date().toISOString(), kind: 'arrivee', text: `${m.pseudo} est en jeu`, by: null });
-                if (!now.has(m.id) && prev.has(m.id)) log.push({ at: new Date().toISOString(), kind: 'depart', text: `${m.pseudo} a quitté le jeu`, by: null });
+                if (now.has(m.id) && !prev.has(m.id)) log.push({ at: new Date().toISOString(), kind: 'arrivee', text: `${m.pseudo} est en ligne`, by: null });
+                if (!now.has(m.id) && prev.has(m.id)) log.push({ at: new Date().toISOString(), kind: 'depart', text: `${m.pseudo} n’est plus en ligne`, by: null });
             }
             if (log.length > 40) log.splice(0, log.length - 40);
         }
@@ -1433,32 +1362,29 @@
         const clock = opClock(op);
         const groups = raidGroups(raid);
         const inGame = (raid.members || []).filter((m) => (raid.rows || []).some((r) => r.profile_id === m.id && r.in_game && Date.now() - new Date(r.updated_at).getTime() < FRESH)).length;
-        const rowsLive = (raid.rows || []).filter((r) => r.in_game);
-        const fireN = groups.filter((g) => g.kind === 'ship' && g.members.some((x) => x.r && window.ParallaxHud.underFire(x.r))).length;
-        const dead = rowsLive.filter((r) => r.health != null && r.health <= 0.001).length;
-        const hurt = rowsLive.filter((r) => Object.values(r.cards?.blessures?.z || {}).some((t) => t >= 1 && t <= 3) && !(r.health != null && r.health <= 0.001)).length;
+        const rowsLive = (raid.rows || []).filter((r) => r.in_game && Date.now() - new Date(r.updated_at).getTime() < FRESH);
+        const readyN = rowsLive.filter((r) => r.status === 'pret' || r.status === 'sur_place').length;
+        const helpN = rowsLive.filter((r) => r.status === 'aide').length;
+        const hurt = rowsLive.filter((r) => r.status === 'blesse').length;
         const lastOrder = (alertsData.feed || []).find((a) => a.kind === 'ordre' && (a.raid_id === raid.id || a.raid === raid.title));
         const leader = (raid.members || []).find((m) => m.id === raid.leader_id);
         const sub = [raid.mission_type, raid.star_system, raid.meeting_point ? `Rendez-vous ${raid.meeting_point}` : '', leader ? `chef : ${leader.pseudo}` : ''].filter(Boolean).map(esc).join(' · ');
-        const pct = (v) => (v == null ? '—' : `${Math.round(v * 100)} %`);
-        const hpCol = (v) => (v == null ? '#858A91' : v <= 0.001 ? '#FF3B42' : v < 0.5 ? '#F5A524' : '#3DD68C');
-        const bar = (label, v, col) => `<div class="lb-bar"><span>${label}</span><i><b style="width:${Math.round(Math.max(0, Math.min(1, v ?? 0)) * 100)}%;background:${col}"></b></i><em>${pct(v)}</em></div>`;
+        // Statut choisi à la main par chaque membre (licence RSI : ni coque, ni santé, ni lieu partagés)
+        const ST = { pret: ['Prêt', '#3DD68C'], en_route: ['En route', '#6FB1FF'], sur_place: ['Sur place', '#3DD68C'], aide: ['Besoin d’aide', '#F5A524'], blesse: ['Blessé', '#FF3B42'], pause: ['Pause', '#858A91'] };
         const ships = groups.map((g) => {
             const crew = g.members.map(({ m, r }) => {
-                const hp = r?.health;
-                const label = !r ? 'hors jeu' : hp != null && hp <= 0.001 ? 'MORT' : pct(hp);
-                return `<div class="rp-m"><span class="dot" style="background:${r ? hpCol(hp) : '#555'}"></span><b>${esc(m.pseudo)}${m.id === raid.leader_id ? ' ★' : ''}</b><span class="role">${esc(m.seat || m.role || '')}</span><span class="hp" style="color:${r ? hpCol(hp) : '#858A91'}">${label}</span></div>`;
+                const st = r ? ST[r.status] : null;
+                const label = !r ? 'hors ligne' : st ? st[0] : 'statut non choisi';
+                const col = !r ? '#555' : st ? st[1] : '#858A91';
+                return `<div class="rp-m"><span class="dot" style="background:${col}"></span><b>${esc(m.pseudo)}${m.id === raid.leader_id ? ' ★' : ''}</b><span class="role">${esc(m.seat || m.role || '')}</span><span class="hp" style="color:${r ? col : '#858A91'}">${esc(label)}</span></div>`;
             }).join('');
-            if (g.kind === 'off') return `<article class="rp-ship off"><div><div class="rp-sh"><b>Hors jeu</b><span class="lb-chip">${g.members.length}</span></div><div class="rp-crew">${crew}</div></div></article>`;
+            if (g.kind === 'off') return `<article class="rp-ship off"><div><div class="rp-sh"><b>Hors ligne</b><span class="lb-chip">${g.members.length}</span></div><div class="rp-crew">${crew}</div></div></article>`;
+            const help = g.members.some((x) => x.r && (x.r.status === 'aide' || x.r.status === 'blesse'));
+            if (g.kind === 'foot') return `<article class="rp-ship foot ${help ? 'fire' : ''}"><div><div class="rp-sh"><b>À pied ou vaisseau non déclaré</b><span class="lb-chip green">${g.members.length}</span></div><div class="rp-crew">${crew}</div></div></article>`;
             const r = g.lead;
-            if (g.kind === 'foot') return `<article class="rp-ship foot"><div><div class="rp-sh"><b>À pied</b><span class="lb-chip green">${g.members.length}</span></div><div class="rp-loc">${esc([r.location, r.system].filter(Boolean).join(' · '))}</div><div class="rp-crew">${crew}</div></div></article>`;
-            const v = window.ParallaxHud.shipVis(r);
-            const chip = v.fire ? '<span class="lb-chip red blink">Sous le feu</span>' : r.qt_state === 'saut' ? '<span class="lb-chip blue">En saut</span>' : '<span class="lb-chip blue">En vol</span>';
-            const loc = r.qt_state === 'saut' && r.qt_destination ? `→ ${r.qt_destination}` : [r.location, r.system].filter(Boolean).join(' · ');
-            return `<article class="rp-ship ${v.fire ? 'fire' : ''}"><div class="rp-vis">${v.svg}</div><div>
-              <div class="rp-sh"><b>${esc(r.ship)}</b>${chip}</div><div class="rp-loc">${esc(loc)}</div>
-              ${v.fire ? `<div class="rp-fire">TIRS : ${esc(v.where.toUpperCase())}</div>` : ''}
-              ${bar('Coque', r.hull, hpCol(r.hull))}${bar('Boucliers', r.shield, '#328BFF')}
+            const holo = r.holo ? `<img class="hd-holo-img" src="holo/${esc(r.holo)}_top.webp" alt="" style="width:100px" onerror="this.remove()">` : '';
+            return `<article class="rp-ship ${help ? 'fire' : ''}">${holo ? `<div class="rp-vis">${holo}</div>` : ''}<div>
+              <div class="rp-sh"><b>${esc(r.ship)}</b><span class="lb-chip blue">${g.members.length} à bord</span></div>
               <div class="rp-crew">${crew}</div></div></article>`;
         }).join('');
         const log = [...(op?.log || []), ...(raidLocal[raid.id] || [])].sort((a, b) => b.at.localeCompare(a.at)).slice(0, 25);
@@ -1483,7 +1409,7 @@
           <div class="rp-head">
             <div><h1>${esc(raid.title)}</h1><div class="sub">${sub}</div></div>
             <div class="rp-timer ${clock.paused ? 'paused' : ''}" data-role="op-clock"><small>${!op?.started_at ? 'Pas encore lancée' : op.ended_at ? 'Opération terminée' : clock.paused ? 'Chrono en pause' : `En cours · ${esc(op.phase || '')}`}</small>${clock.text}</div>
-            <div class="rp-kpis"><div class="rp-k"><b>${inGame}/${(raid.members || []).length}</b><span>en jeu</span></div><div class="rp-k ${fireN ? 'r' : ''}"><b>${fireN}</b><span>sous le feu</span></div><div class="rp-k ${hurt ? 'o' : ''}"><b>${hurt}</b><span>blessés</span></div><div class="rp-k ${dead ? 'd' : ''}"><b>${dead}</b><span>morts</span></div></div>
+            <div class="rp-kpis"><div class="rp-k"><b>${inGame}/${(raid.members || []).length}</b><span>en ligne</span></div><div class="rp-k"><b>${readyN}</b><span>prêts</span></div><div class="rp-k ${helpN ? 'o' : ''}"><b>${helpN}</b><span>besoin d’aide</span></div><div class="rp-k ${hurt ? 'r' : ''}"><b>${hurt}</b><span>blessés</span></div></div>
           </div>
           ${lastOrder ? `<div class="rp-order"><i>⚑</i><b>${esc(lastOrder.title || 'Ordre')}${lastOrder.text ? ' — ' + esc(lastOrder.text) : ''}</b><span>ordre de ${esc(lastOrder.pseudo)} · ${alertAgo(lastOrder.at)}</span></div>` : ''}
           <div class="rp-body"><div><div class="rp-ships">${ships}</div>${lead}${callBlock}</div>

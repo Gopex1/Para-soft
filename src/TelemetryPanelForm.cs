@@ -20,6 +20,8 @@ public sealed record CorpoMate(string Id, string Name, string What, string Where
     public string? Holo { get; init; }          // hologramme du vaisseau (fichiers du jeu), ou null
     public float? Hull { get; init; }
     public float? Shield { get; init; }
+    /// <summary>Statut choisi à la main par le membre (pret, en_route, sur_place, aide, blesse, pause), ou null.</summary>
+    public string? Status { get; init; }
 }
 
 /// <summary>Images des hologrammes de vaisseaux pour les cartes en jeu : préparées en arrière-plan, puis gardées à la bonne taille.</summary>
@@ -402,7 +404,7 @@ public sealed class TelemetryPanelForm : Form
         foreach (var (id, r) in _rects) sb.Append('¦').Append(id).Append(r);
         foreach (var m in CorpoMates)
         {
-            sb.Append('¦').Append(m.Id).Append(m.Name).Append(m.What).Append(m.Where).Append(m.Health).Append(m.State).Append(m.Hull).Append(m.Shield).Append(m.Holo);
+            sb.Append('¦').Append(m.Id).Append(m.Name).Append(m.What).Append(m.Where).Append(m.Health).Append(m.State).Append(m.Hull).Append(m.Shield).Append(m.Holo).Append(m.Status);
             if (m.Zones != null) foreach (var (z, t) in m.Zones) sb.Append(z).Append(t);
         }
         return sb.ToString();
@@ -903,11 +905,10 @@ public sealed class TelemetryPanelForm : Form
         using var valFont = new Font("Segoe UI Semibold", 6.4f * s, FontStyle.Bold);
         var nowrap = new StringFormat { Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap };
         var right = new StringFormat(nowrap) { Alignment = StringAlignment.Far };
-        var hp = m.Health;
-        var dead = hp is float v0 && v0 <= 0.001f;
-        // Fond sombre, bord bleu discret ; orange sous 50 % de vie, rouge sous 20 %
-        var crit = hp is float hc && hc < 0.2f;
-        var hurt = hp is float hh && hh < 0.5f;
+        // Licence RSI : rien de la télémétrie des autres joueurs, seulement le statut qu'ils ont choisi
+        // Fond sombre, bord bleu discret ; orange « besoin d'aide », rouge « blessé »
+        var crit = m.Status == "blesse";
+        var hurt = m.Status == "aide";
         var tint = crit ? Color.FromArgb(200, 40, 8, 10) : Color.FromArgb(190, 10, 13, 18);
         var edge = crit ? Color.FromArgb(180, 255, 59, 66) : hurt ? Color.FromArgb(150, 255, 138, 31) : Color.FromArgb(50, 92, 200, 255);
         using (var path = Rounded(t, (int)(8 * s)))
@@ -919,16 +920,16 @@ public sealed class TelemetryPanelForm : Form
         var x = t.X + pad; var w = t.Width - 2 * pad;
         var y = t.Y + 5 * s;
         // Badge d'état
-        var (label, bc) = m.State switch
+        var (label, bc) = m.Status switch
         {
-            'f' => ("Sous le feu", Color.FromArgb(255, 106, 111)),
-            'q' => ("En saut", HoloBlue),
-            'v' => ("En vol", Color.FromArgb(95, 211, 138)),
-            's' => ("Assis", Color.FromArgb(195, 200, 207)),
-            'e' => ("EVA", Color.FromArgb(195, 200, 207)),
-            _ => ("À pied", Color.FromArgb(195, 200, 207))
+            "pret" => ("Prêt", Color.FromArgb(95, 211, 138)),
+            "en_route" => ("En route", HoloBlue),
+            "sur_place" => ("Sur place", Color.FromArgb(95, 211, 138)),
+            "aide" => ("Besoin d’aide", Color.FromArgb(255, 165, 60)),
+            "blesse" => ("Blessé", Color.FromArgb(255, 106, 111)),
+            "pause" => ("Pause", Color.FromArgb(195, 200, 207)),
+            _ => ("En ligne", Color.FromArgb(195, 200, 207))
         };
-        if (dead) (label, bc) = ("Mort", Color.FromArgb(255, 106, 111));
         var bw = g.MeasureString(label, badgeFont).Width + 4 * s;
         var badge = new RectangleF(t.Right - pad - bw, y + 2 * s, bw, 10 * s);
         using (var bp = Rounded(Rectangle.Round(badge), (int)(5 * s)))
@@ -939,10 +940,7 @@ public sealed class TelemetryPanelForm : Form
         g.DrawString(m.What, smallFont, muted, new RectangleF(x, y, w, 11 * s), nowrap); y += 10.5f * s;
         if (!string.IsNullOrEmpty(m.Where)) g.DrawString(m.Where, tinyFont, dim, new RectangleF(x, y, w, 10 * s), nowrap);
         y += 11 * s;
-        // Barres en bas : coque et boucliers en vaisseau, puis vie
-        var rows = m.InShip ? 3 : 1;
-        var rowH = 9.5f * s;
-        var barsTop = t.Bottom - 5 * s - rows * rowH;
+        var barsTop = t.Bottom - 5 * s;
         var vis = new RectangleF(t.X + 3 * s, y, t.Width - 6 * s, Math.Max(4, barsTop - y - 2 * s));
         // Lueur bleue derrière l'hologramme
         using (var glowPath = new System.Drawing.Drawing2D.GraphicsPath())
@@ -953,12 +951,6 @@ public sealed class TelemetryPanelForm : Form
         }
         if (m.InShip)
         {
-            if (m.State == 'f')
-                using (var ring = new Pen(Color.FromArgb(170, 255, 59, 66), 1f * s) { DashStyle = System.Drawing.Drawing2D.DashStyle.Dash })
-                {
-                    var d = Math.Min(vis.Width * .78f, vis.Height * 1.05f);
-                    g.DrawEllipse(ring, vis.X + (vis.Width - d) / 2, vis.Y + (vis.Height - d) / 2, d, d);
-                }
             var img = m.Holo != null && HoloStore.Ready ? MateHolos.Get(m.Holo, Math.Max(16, (int)vis.Width)) : null;
             if (img != null)
             {
@@ -972,37 +964,7 @@ public sealed class TelemetryPanelForm : Form
         {
             var bodyBox = new RectangleF(vis.X, vis.Y + 1 * s, vis.Width, vis.Height - 2 * s);
             DrawHoloBody(g, bodyBox, m.Zones, s);
-            // Blessures listées à droite du bonhomme
-            if (m.Zones is { Count: > 0 })
-            {
-                var ly = vis.Bottom - m.Zones.Count * 8.5f * s;
-                foreach (var (zone, tier) in m.Zones.OrderBy(z => z.Value))
-                {
-                    var zname = zone switch { "head" => "Tête", "torso" => "Torse", "leftArm" => "Bras g.", "rightArm" => "Bras d.", "leftLeg" => "Jambe g.", "rightLeg" => "Jambe d.", _ => zone };
-                    using var tb2 = new SolidBrush(TierColor.TryGetValue(tier, out var tc2) ? tc2 : Color.White);
-                    var txt = $"T{tier} {zname}";
-                    g.DrawString(txt, tinyFont, tb2, new RectangleF(t.X, ly, t.Right - pad - t.X, 9 * s), right);
-                    ly += 8.5f * s;
-                }
-            }
         }
-        void Bar(string name, float? v, Color c, string text, float yy)
-        {
-            g.DrawString(name, barFont, dim, new RectangleF(x, yy - 1 * s, 34 * s, rowH), nowrap);
-            var bx = x + 34 * s; var bwid = Math.Max(4 * s, w - 34 * s - 32 * s);
-            using (var track = new SolidBrush(Color.FromArgb(29, 34, 41))) g.FillRectangle(track, bx, yy + 2.5f * s, bwid, 3 * s);
-            if (v is float vv && vv > 0.005f) using (var fill = new SolidBrush(c)) g.FillRectangle(fill, bx, yy + 2.5f * s, bwid * Math.Clamp(vv, 0, 1), 3 * s);
-            using var vb = new SolidBrush(Color.FromArgb(232, 234, 237));
-            g.DrawString(text, valFont, vb, new RectangleF(x, yy - 1 * s, w, rowH), right);
-        }
-        static string P(float? v) => v is float f ? $"{Math.Round(f * 100)} %" : "—";
-        var by = barsTop;
-        if (m.InShip)
-        {
-            Bar("Coque", m.Hull, HpColor(m.Hull), P(m.Hull), by); by += rowH;
-            Bar("Boucl.", m.Shield, HoloBlue, P(m.Shield), by); by += rowH;
-        }
-        Bar("Vie", hp, HpColor(hp), hp is float hv2 ? (dead ? "Mort" : $"{Math.Round(hv2 * 100)} PV") : "—", by);
     }
 
     /* ---------------------------------------------- mode Raid */
@@ -1097,6 +1059,11 @@ public sealed class TelemetryPanelForm : Form
     }
 
     /// <summary>Un cadre : pseudo en gras, vie en fond, badge de la blessure la plus grave, mini-bonhomme des zones touchées.</summary>
+    private static string StatusLabel(string? st) => st switch
+    {
+        "pret" => "Prêt", "en_route" => "En route", "sur_place" => "Sur place", "aide" => "Aide", "blesse" => "Blessé", "pause" => "Pause", _ => ""
+    };
+
     private void DrawFrame(Graphics g, Rectangle f, CorpoMate m, bool blink)
     {
         var s = _scale;
@@ -1114,7 +1081,7 @@ public sealed class TelemetryPanelForm : Form
             using var line = new SolidBrush(col);
             g.FillRectangle(line, f.X + 1, f.Bottom - (int)(3 * s) - 1, Math.Max(0, w - 2), (int)(3 * s));
         }
-        var edge = dead ? Color.FromArgb(229, 9, 20) : hp is float he && he < 0.2f ? Color.FromArgb(249, 115, 22) : hp is float hl && hl < 0.5f ? Color.FromArgb(200, 245, 165, 36) : Color.FromArgb(60, 255, 255, 255);
+        var edge = dead || m.Status == "blesse" ? Color.FromArgb(229, 9, 20) : m.Status == "aide" ? Color.FromArgb(249, 115, 22) : hp is float he && he < 0.2f ? Color.FromArgb(249, 115, 22) : hp is float hl && hl < 0.5f ? Color.FromArgb(200, 245, 165, 36) : Color.FromArgb(60, 255, 255, 255);
         using (var pen = new Pen(edge, hp is float hc && hc < 0.2f && !dead ? 2f : 1f))
         using (var path = Rounded(f, (int)(4 * s)))
             g.DrawPath(pen, path);
@@ -1128,7 +1095,8 @@ public sealed class TelemetryPanelForm : Form
         x -= (int)(5 * s);
         using var smallBold = new Font("Segoe UI", 7.5f * s, FontStyle.Bold);
         var right = new StringFormat { Alignment = StringAlignment.Far, LineAlignment = StringAlignment.Center, FormatFlags = StringFormatFlags.NoWrap };
-        var hpText = dead ? "MORT" : hp is float hv2 ? $"{Math.Round(hv2 * 100)}" : "";
+        // Statut choisi par le membre (licence RSI : pas de points de vie partagés)
+        var hpText = dead ? "MORT" : hp is float hv2 ? $"{Math.Round(hv2 * 100)}" : StatusLabel(m.Status);
         var hpW = (int)Math.Ceiling(g.MeasureString(hpText.Length > 0 ? hpText : "0", smallBold).Width);
         using (var hb = new SolidBrush(dead ? Color.FromArgb(255, 90, 95) : Color.FromArgb(215, 255, 255, 255)))
             g.DrawString(hpText, smallBold, hb, new RectangleF(x - hpW, f.Y, hpW, f.Height), right);

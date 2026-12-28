@@ -102,6 +102,11 @@ public sealed class Settings
     public bool TelemetryPanel { get; set; }
     public bool RaidShare { get; set; }
     public bool ShareLive { get; set; } = true;
+    // Corpo en direct : statut et vaisseau choisis à la main par le joueur (licence RSI : rien n'est tiré de la télémétrie)
+    public string? CorpoStatus { get; set; }
+    public string? CorpoShip { get; set; }
+    /// <summary>Version de l'écran « Avant de commencer » acceptée par le joueur (0 = jamais vue).</summary>
+    public int DataNotice { get; set; }
     // Installer seul les nouvelles versions (jamais pendant que le jeu est ouvert)
     public bool AutoUpdate { get; set; } = true;
     /// <summary>Le membre accepte de montrer son solde aUEC à la corpo (désactivé par défaut).</summary>

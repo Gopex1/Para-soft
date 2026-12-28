@@ -416,7 +416,7 @@
                 <div>
                     <p class="eyebrow">Corpo en direct</p>
                     <h1>Alertes</h1>
-                    <p class="lead">Un appel envoyé à tous les membres en jeu, avec ton vaisseau, ton lieu et ton état. Il s’affiche par-dessus le jeu, en haut à droite, sans bloquer les clics.</p>
+                    <p class="lead">Un appel envoyé à tous les membres en jeu, avec le vaisseau et le statut que tu as déclarés (page Corpo en direct). Ta télémétrie reste sur ton PC. Il s’affiche par-dessus le jeu, en haut à droite, sans bloquer les clics.</p>
                 </div>
             </header>
             <p class="al-warn" data-role="al-offline" hidden>Relais de la corpo injoignable : les alertes ne peuvent pas être envoyées ni reçues pour le moment.</p>
@@ -481,36 +481,47 @@
         <section class="page" data-page="corpo">
             <header class="page-head tel-head">
                 <div>
-                    <p class="eyebrow">Télémétrie partagée</p>
+                    <p class="eyebrow">Statuts de la corpo</p>
                     <h1>Corpo en direct <span class="side-live corpo-live-pill" data-role="corpo-live" hidden>EN DIRECT</span></h1>
-                    <p class="lead" data-role="corpo-lead">Les membres qui ont Parallax Signature lancé et qui partagent leur état.</p>
+                    <p class="lead" data-role="corpo-lead">Le statut et le vaisseau que chaque membre envoie lui-même. Votre télémétrie reste sur ce PC.</p>
                 </div>
-                <div class="corpo-shares"><label class="share-toggle corpo-share"><span><strong>Partager mon état</strong><small>vie, vaisseau, lieu</small></span><input type="checkbox" class="switch" data-role="live-toggle"></label>
-                <label class="share-toggle corpo-share"><span><strong>Montrer mon solde</strong><small>portefeuille aUEC</small></span><input type="checkbox" class="switch" data-role="balance-toggle"></label></div>
+                <div class="corpo-shares"><label class="share-toggle corpo-share"><span><strong>Partager mon statut</strong><small>statut et vaisseau choisis</small></span><input type="checkbox" class="switch" data-role="live-toggle"></label></div>
             </header>
+            <article class="panel my-status" data-role="my-status">
+                <div class="ms-head">
+                    <h2 class="panel-title">Mon statut</h2>
+                    <span class="hint" data-role="ms-sent"></span>
+                </div>
+                <div class="ms-grid" data-role="ms-status" role="group" aria-label="Mon statut">
+                    <button type="button" data-ms="pret">Prêt</button>
+                    <button type="button" data-ms="en_route">En route</button>
+                    <button type="button" data-ms="sur_place">Sur place</button>
+                    <button type="button" data-ms="aide">Besoin d’aide</button>
+                    <button type="button" data-ms="blesse">Blessé</button>
+                    <button type="button" data-ms="pause">Pause</button>
+                </div>
+                <div class="ms-ship">
+                    <label class="field-label" for="ms-ship">Mon vaisseau</label>
+                    <input class="input" id="ms-ship" data-role="ms-ship" list="ms-ships" maxlength="80" placeholder="Choisissez ou tapez : Cutlass Black, À pied…" autocomplete="off">
+                    <datalist id="ms-ships" data-role="ms-ships"></datalist>
+                    <button class="btn btn-primary" type="button" data-action="ms-send">Envoyer à la corpo</button>
+                </div>
+                <p class="hint">Rien n’est lu dans la télémétrie pour remplir ce statut : c’est vous qui le choisissez. Il reste visible tant que le programme est lancé, et pendant les raids où vous êtes inscrit.</p>
+            </article>
             <div class="tel-bar">
                 <div class="tabs" data-role="corpo-filter">
-                    <button type="button" data-cf="jeu" class="on">En jeu <i data-role="cf-jeu">0</i></button>
+                    <button type="button" data-cf="jeu" class="on">En ligne <i data-role="cf-jeu">0</i></button>
                     <button type="button" data-cf="tous">Tous <i data-role="cf-tous">0</i></button>
                 </div>
                 <div class="tel-bar-r">
                     <div class="tabs" data-role="corpo-view" aria-label="Affichage">
                         <button type="button" data-cv="normal" class="on">Normal</button>
                         <button type="button" data-cv="compact">Réduit</button>
-                        <button type="button" data-cv="raid">Raid</button>
                     </div>
-                    <button class="btn btn-ghost btn-small" type="button" data-action="corpo-pick" data-role="corpo-pick-btn">Infos affichées</button>
                 </div>
             </div>
-            <article class="panel corpo-picker" data-role="corpo-picker" hidden>
-                <h2 class="panel-title">Cartes affichées pour chaque membre <span class="tag" data-role="cp-count"></span></h2>
-                <p class="hint">Cliquez pour ajouter ou retirer une carte (12 au maximum). Elles s’affichent dans l’ordre choisi. Une carte n’apparaît que si le membre a cette donnée en ce moment (par exemple la coque seulement dans un vaisseau). Ce choix ne concerne que votre affichage.</p>
-                <div class="tabs" data-role="cp-tabs"></div>
-                <div class="mgrid" data-role="cp-grid"></div>
-                <div class="row-actions"><button class="btn btn-primary btn-small" type="button" data-action="corpo-pick">Terminé</button><button class="link-btn" type="button" data-action="corpo-reset">Revenir aux cartes par défaut</button></div>
-            </article>
             <div class="mates" data-role="corpo-list"></div>
-            <p class="hint source">La vie, le vaisseau et le lieu viennent de la télémétrie officielle du jeu : un membre sans télémétrie activée apparaît « En ligne » sans détails. Visible seulement par les membres de la corpo.</p>
+            <p class="hint source">Licence développeur de RSI : la télémétrie du jeu (coque, santé, lieu…) ne quitte jamais le PC de chaque joueur. Seuls les statuts envoyés à la main sont partagés, et seulement avec les membres de la corpo.</p>
         </section>
 
         <!-- ---------- HUD en jeu ---------- -->
@@ -656,31 +667,17 @@
                     </label>
                     <label class="switch-row">
                         <span>
-                            <strong>Partager mon état avec la corpo (Corpo en direct)</strong>
-                            <small>Tant que le programme est lancé : en ligne ou non, et avec la télémétrie, vie, vaisseau, lieu et saut quantique. Visible par les membres, dans le programme et sur le site.</small>
+                            <strong>Partager mon statut avec la corpo (Corpo en direct)</strong>
+                            <small>Tant que le programme est lancé : en ligne ou non, plus le statut et le vaisseau que vous choisissez vous-même (page Corpo en direct). Aucune donnée de la télémétrie du jeu n’est envoyée : elle reste sur ce PC.</small>
                         </span>
                         <input type="checkbox" class="switch" data-role="live-toggle">
                     </label>
                     <label class="switch-row">
                         <span>
-                            <strong>Montrer mon solde aUEC à la corpo</strong>
-                            <small>Désactivé par défaut. Si vous l’activez, la carte « Solde » de votre portefeuille devient visible par les membres dans Corpo en direct (programme et site). Le solde n’est jamais gardé : il disparaît dès que vous désactivez ce réglage ou quittez le programme.</small>
-                        </span>
-                        <input type="checkbox" class="switch" data-role="balance-toggle">
-                    </label>
-                    <label class="switch-row">
-                        <span>
-                            <strong>Partager ma position pendant les raids</strong>
-                            <small>Seulement pendant un raid où vous êtes inscrit (de 30 min avant le départ à 1 h après la fin prévue) : vaisseau, lieu et saut quantique, visibles par l’équipage sur le site. Jamais en dehors. Rien n’est gardé plus de 6 h.</small>
+                            <strong>Partager mon statut pendant les raids</strong>
+                            <small>Seulement pendant un raid où vous êtes inscrit (de 30 min avant le départ à 1 h après la fin prévue) : votre statut et votre vaisseau déclaré, visibles par l’équipage. Rien n’est gardé plus de 6 h.</small>
                         </span>
                         <input type="checkbox" class="switch" data-tel="raidShare">
-                    </label>
-                    <label class="switch-row">
-                        <span>
-                            <strong>Afficher mes statistiques dans les bilans de raid</strong>
-                            <small>Désactivé par défaut. Pendant une opération lancée sur un raid où vous êtes inscrit, le programme compte vos éliminations, morts et vaisseaux perdus dans le journal du jeu, et le bilan affiche aussi votre coque au plus bas et vos SOS. Désactivé, vos chiffres disparaissent aussi des bilans déjà faits. Réglage commun avec la page « Mon profil » du site.</small>
-                        </span>
-                        <input type="checkbox" class="switch" data-role="raid-stats-toggle">
                     </label>
                     <div class="tel-pass">
                         <p class="field-label">Phrase de passe de la télémétrie</p>
@@ -924,16 +921,22 @@
                 <img src="logo.png" alt="" class="about-logo">
                 <div>
                     <h2 class="panel-title">Parallax Signature <span class="muted" data-role="app-version"></span></h2>
-                    <p>Outil de fan <strong>non officiel</strong>, sans lien avec Cloud Imperium Games ni Roberts Space Industries.</p>
+                    <p>Outil de fan <strong>gratuit et non officiel</strong>. Ce projet est indépendant : il n’est ni soutenu, ni approuvé, ni assisté par Cloud Imperium Games ou Roberts Space Industries.</p>
                     <ul class="facts">
-                        <li>Il regarde uniquement la petite zone de l’écran que vous avez ciblée, et seulement quand vous appuyez sur la touche.</li>
-                        <li>L’image est lue en mémoire puis effacée : aucune capture n’est enregistrée (sauf mode diagnostic).</li>
-                        <li>Il ne lit ni la mémoire du jeu, ni le réseau, et n’envoie aucune touche au jeu.</li>
-                        <li>Seules les signatures des minerais sont téléchargées depuis le site Parallax Solutions.</li>
+                        <li>Il lit la petite zone de l’écran que vous avez ciblée, seulement quand vous appuyez sur la touche. L’image est effacée aussitôt (sauf mode diagnostic).</li>
+                        <li>Il affiche la télémétrie officielle que le jeu sert sur votre PC. Elle n’est jamais envoyée, ni à la corpo, ni au site.</li>
+                        <li>Il ne lit ni la mémoire du jeu ni son réseau, et n’envoie aucune touche au jeu.</li>
+                        <li>Il envoie seulement : votre pseudo Discord pour la connexion, ce que vous envoyez vous-même à la corpo (statut, vaisseau choisi, SOS, réponses aux ordres) et les données du site que vous saisissez.</li>
+                        <li>Il télécharge les signatures des minerais et ses mises à jour depuis le site Parallax Solutions.</li>
                     </ul>
+                    <div class="about-contacts">
+                        <div><small>Support</small><button class="link-btn" type="button" data-action="open-support">Salon #support du Discord Parallax</button></div>
+                        <div><small>Confidentialité et effacement des données</small><button class="link-btn" type="button" data-action="open-privacy">confidentialite@parallax-solutions.org</button></div>
+                    </div>
                     <p class="muted">Star Citizen®, Squadron 42®, Roberts Space Industries® et Cloud Imperium® sont des marques déposées de Cloud Imperium Rights LLC. Tous les contenus du jeu sont la propriété de Cloud Imperium Rights LLC et Cloud Imperium Rights Ltd.</p>
                     <p class="muted" data-role="data-line"></p>
                     <div class="row-actions">
+                        <button class="btn btn-ghost btn-small" type="button" data-action="show-notice">Revoir « Avant de commencer »</button>
                         <button class="btn btn-ghost btn-small" type="button" data-action="refresh-data">Mettre à jour les signatures</button>
                         <button class="btn btn-ghost btn-small" type="button" data-action="open-site">Ouvrir le site</button>
                         <button class="link-btn" type="button" data-action="desktop-shortcut">Créer un raccourci sur le bureau</button>
@@ -1049,6 +1052,30 @@
         <div class="gate-foot">
             <button class="link-btn" type="button" data-action="logout" data-role="gate-logout" hidden>Se déconnecter</button>
             <button class="link-btn" type="button" data-action="quit">Quitter le programme</button>
+        </div>
+    </div>
+</div>
+
+<!-- Avant de commencer : ce que fait l'outil et ses données (licence développeur RSI, section 4) -->
+<div class="notice-gate" data-role="data-notice" hidden>
+    <div class="notice-box" role="dialog" aria-modal="true" aria-labelledby="notice-title">
+        <p class="eyebrow">Parallax Signature</p>
+        <h1 id="notice-title">Avant de commencer</h1>
+        <p class="notice-lead">Outil de fan gratuit et non officiel, indépendant de Cloud Imperium Games et de Roberts Space Industries, qui ne le soutiennent ni ne l’approuvent.</p>
+        <div class="notice-grid">
+            <section><h2>Ce qu’il fait</h2><p>Lit les signatures de minage quand vous appuyez sur votre touche, affiche la télémétrie officielle du jeu sur votre écran, vous alerte (casque, oxygène) et vous relie à la corpo : raids, Petites Sorties, statuts et SOS.</p></section>
+            <section><h2>Ses limites</h2><p>Il n’agit jamais à votre place dans le jeu et n’envoie aucune touche. La lecture à l’écran peut se tromper. Sans télémétrie activée, les cartes du vaisseau restent vides.</p></section>
+            <section class="ok"><h2>Ce qui reste sur votre PC</h2><p>Toute la télémétrie du jeu (vaisseau, combinaison, santé), l’image de la zone lue à l’écran (effacée tout de suite) et vos réglages.</p></section>
+            <section class="warn"><h2>Ce qui est envoyé, et pourquoi</h2><p>Votre pseudo Discord pour vous connecter. Ce que vous envoyez vous-même à la corpo : statut, vaisseau choisi, SOS, réponses aux ordres. Les Petites Sorties et le reste de ce que vous saisissez sur le site.</p></section>
+        </div>
+        <p class="notice-small"><strong>Conservation :</strong> les statuts et SOS sont oubliés à la fin de l’opération. Ce que vous saisissez sur le site y reste jusqu’à sa suppression. Vous pouvez demander l’effacement de vos données à tout moment.</p>
+        <p class="notice-small"><strong>Contacts :</strong> support : <button class="link-btn" type="button" data-action="open-support">salon #support du Discord Parallax</button> · confidentialité : <button class="link-btn" type="button" data-action="open-privacy">confidentialite@parallax-solutions.org</button></p>
+        <div class="notice-foot">
+            <label class="notice-check"><input type="checkbox" data-role="notice-check"> J’ai lu et je comprends comment l’outil utilise mes données</label>
+            <div class="notice-btns">
+                <button class="btn btn-ghost" type="button" data-action="quit">Quitter</button>
+                <button class="btn btn-primary" type="button" data-action="notice-accept" data-role="notice-accept" disabled>Continuer</button>
+            </div>
         </div>
     </div>
 </div>

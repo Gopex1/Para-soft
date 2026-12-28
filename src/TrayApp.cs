@@ -162,7 +162,7 @@ public sealed class TrayApp : ApplicationContext
         RegisterHotkeys();
 
         _log.RefineryCompleted += (msg, count, station, at) => _ = OnRefineryCompletedAsync(msg, station);
-        _log.Stat += (day, metric, value) => { _stats.Add(day, metric, value); OnRaidStat(metric, value); };
+        _log.Stat += (day, metric, value) => { _stats.Add(day, metric, value); };
         _log.HandleFound += handle =>
         {
             if (_settings.Handle == handle) return;
@@ -396,9 +396,9 @@ public sealed class TrayApp : ApplicationContext
                 shareStats = _settings.ShareStats,
                 shareLive = _settings.ShareLive,
                 autoUpdate = _settings.AutoUpdate,
-                shareRaidStats = _shareRaidStats,
-                shareBalance = _settings.ShareBalance,
-                corpoCards = _settings.CorpoCards ?? new List<string> { "hydrogene", "carb_q", "leurres", "brouilleurs", "solde", "medpens", "medgun" },
+                corpoStatus = _settings.CorpoStatus,
+                corpoShip = _settings.CorpoShip,
+                dataNotice = _settings.DataNotice,
                 handle = _settings.Handle
             },
             systems = Systems().ToList(),
@@ -408,6 +408,7 @@ public sealed class TrayApp : ApplicationContext
             refineMethods = RockValuer.Methods.Select(m => new { name = m.Name, yieldPct = m.Yield }).ToArray(),
             zones = _settings.Zones.OrderByDescending(z => z.LastUsed).Select(z => z.Ship == "" ? "Vaisseau non identifié" : z.Ship).ToArray(),
             currentShip = CurrentShip(),
+            shipNames = HoloStore.Models?.ShipNames.Take(400).ToArray() ?? Array.Empty<string>(),
             telemetry = TelemetryState(),
             injuries = InjuryView(),
             ocr = Reader.Available,
@@ -444,13 +445,26 @@ public sealed class TrayApp : ApplicationContext
             case "readRefinery":
                 _ = ReadRefineryScreenAsync(3);
                 break;
-            case "setCorpoCards":
-                if (m.TryGetProperty("cards", out var cc) && cc.ValueKind == JsonValueKind.Array)
+            case "setMyStatus":
                 {
-                    _settings.CorpoCards = cc.EnumerateArray().Select(e => e.GetString() ?? "").Where(id => id.Length is > 0 and < 120).Distinct().Take(12).ToList();
+                    // Statut et vaisseau choisis à la main : seule chose partagée avec la corpo (licence RSI)
+                    var st = m.TryGetProperty("status", out var mst) && mst.ValueKind == JsonValueKind.String ? mst.GetString() : null;
+                    _settings.CorpoStatus = st is "pret" or "en_route" or "sur_place" or "aide" or "blesse" or "pause" ? st : null;
+                    var shipTxt = m.TryGetProperty("ship", out var msh) && msh.ValueKind == JsonValueKind.String ? (msh.GetString() ?? "").Trim() : "";
+                    _settings.CorpoShip = shipTxt.Length is > 0 and <= 80 ? shipTxt : null;
                     _settings.Save();
+                    _relayLast = null;
+                    _ = PresenceTickAsync(true);
+                    _raidLastSent = null;
+                    _ = RaidShareTickAsync(true);
                     PushState();
+                    Toast(_settings.CorpoStatus == null && _settings.CorpoShip == null ? "Statut effacé." : "Statut envoyé à la corpo.", "success");
                 }
+                break;
+            case "acceptDataNotice":
+                _settings.DataNotice = DataNoticeVersion;
+                _settings.Save();
+                PushState();
                 break;
             case "clearInjury":
                 _log.ClearInjuries(m.TryGetProperty("zone", out var cz) && cz.ValueKind == JsonValueKind.String ? cz.GetString() : null);
@@ -461,12 +475,6 @@ public sealed class TrayApp : ApplicationContext
             case "corpoView":
                 _corpoView = m.TryGetProperty("on", out var cvOn) && cvOn.ValueKind == JsonValueKind.True;
                 if (_corpoView) _ = LoadCorpoAsync();
-                break;
-            case "setShareBalance":
-                _settings.ShareBalance = m.TryGetProperty("on", out var sb) && sb.ValueKind == JsonValueKind.True;
-                _settings.Save();
-                if (_settings.ShareLive) _ = PresenceTickAsync(true);
-                PushState();
                 break;
             case "sendAlert":
                 {
@@ -524,11 +532,6 @@ public sealed class TrayApp : ApplicationContext
                 _ = LoadAlertRaidsAsync();
                 PostAlerts();
                 break;
-            case "setRaidStats":
-            {
-                _ = SetRaidStatsAsync(m.TryGetProperty("on", out var rso) && rso.ValueKind == JsonValueKind.True);
-                break;
-            }
             case "setAutoUpdate":
                 _settings.AutoUpdate = m.TryGetProperty("on", out var au) && au.ValueKind == JsonValueKind.True;
                 _settings.Save();
@@ -768,7 +771,7 @@ public sealed class TrayApp : ApplicationContext
                 _ = RefreshDataAsync(true);
                 break;
             case "openUrl":
-                if (m.TryGetProperty("url", out var u) && u.GetString() is { } url && url.StartsWith("https://")) OpenUrl(url);
+                if (m.TryGetProperty("url", out var u) && u.GetString() is { } url && (url.StartsWith("https://") || url == "mailto:confidentialite@parallax-solutions.org")) OpenUrl(url);
                 break;
             case "restartAdmin":
                 if (Elevation.RestartAsAdmin()) Quit();
@@ -1674,72 +1677,15 @@ public sealed class TrayApp : ApplicationContext
     private async Task PresenceTickAsync(bool force)
     {
         if (_presenceBusy || !_settings.ShareLive || !AuthService.SignedIn) return;
-        var f = _settings.TelemetryEnabled ? _telemetry.Latest : null;
-        static float? Ratio(float? c, float? m) => c is float cv && m is float mv && mv > 0 ? cv / mv : null;
-        var inVehicle = f is { HasVehicle: true };
+        // Licence développeur RSI : la télémétrie du jeu ne quitte pas ce PC. Seuls le statut et le vaisseau
+        // que le joueur choisit lui-même (page Corpo en direct) sont envoyés à la corpo.
         var p = new Dictionary<string, object?>
         {
             ["online"] = true,
-            ["telemetry"] = f != null,
-            ["in_game"] = f is { GameState: 3 },
-            ["menu"] = f is { GameState: 1 } || f is { MenuOpen: true },
-            ["ship"] = inVehicle ? (string.IsNullOrWhiteSpace(f!.ShipName) ? f.ShipKey : f.ShipName) : null,
-            ["location"] = f?.Place,
-            ["system"] = f?.StarSystem,
-            ["body"] = f?.Body,
-            ["ship_class"] = inVehicle ? f!.ShipKey : null,
-            ["locomotion"] = f?.Locomotion,
-            ["health"] = Ratio(f?.HealthCur, f?.HealthMax),
-            ["hunger"] = Ratio(f?.HungerCur, f?.HungerMax),
-            ["thirst"] = Ratio(f?.ThirstCur, f?.ThirstMax),
-            ["oxygen"] = Ratio(f?.OxygenCur, f?.OxygenMax),
-            ["hull"] = inVehicle ? f!.Hull : null,
-            ["shield"] = inVehicle ? f!.ShieldLevel : null,
-            ["qt_state"] = inVehicle ? QtLabel(f!.QtState) : null,
-            ["qt_destination"] = inVehicle && f!.QtState == 4 ? f.QtDestination : null,
-            ["equip"] = EquipShare(),
-            ["combat"] = CombatShare(f),
-            // Toutes les cartes de la télémétrie : chacun choisit lesquelles voir. Le solde seulement si le membre l'a accepté.
-            ["share_balance"] = _settings.ShareBalance,
-            ["cards"] = f == null ? null : TelemetryCards.Evaluate(f)
-                .Where(c => c.Value != null && c.Def.Id != "corpo" && (c.Def.Id != "solde" || _settings.ShareBalance))
-                .GroupBy(c => c.Def.Id).Select(g => g.First())
-                .ToDictionary(c => c.Def.Id, c => (object)new Dictionary<string, object?>
-                {
-                    ["l"] = c.Def.Label, ["i"] = c.Def.Icon, ["k"] = c.Def.Cat, ["s"] = c.Def.Section,
-                    ["c"] = c.Value!.Color ?? c.Def.Color, ["t"] = c.Value.Text,
-                    ["r"] = c.Value.Ratio is float r ? Math.Round(r, 2) : null
-                })
+            ["status"] = _settings.CorpoStatus,
+            ["ship"] = _settings.CorpoShip,
+            ["ship_class"] = null
         };
-        // Blessures (lues dans le journal du jeu, indépendamment de la télémétrie)
-        if (_log.Watching)
-        {
-            var cards = p["cards"] as Dictionary<string, object> ?? new Dictionary<string, object>();
-            var (text, color) = InjurySummary();
-            cards["blessures"] = new Dictionary<string, object?>
-            {
-                ["l"] = "Blessures", ["i"] = "heart", ["k"] = "perso", ["s"] = "Santé", ["c"] = color, ["t"] = text, ["r"] = null,
-                ["z"] = _log.Injuries.ToDictionary(kv => kv.Key, kv => kv.Value.Tier)
-            };
-            // Soins portés (journal du jeu) : medpens rangés dans les emplacements de la combinaison, et medgun.
-            // Le jeu ne note pas quand un medpen est utilisé : c'est le nombre rangé lors du dernier équipement.
-            var eq = _log.Equipment;
-            var pens = eq.Count(kv => kv.Key.StartsWith("medPen_attach", StringComparison.OrdinalIgnoreCase)
-                || (kv.Key.StartsWith("oxyPen_attach", StringComparison.OrdinalIgnoreCase) && kv.Value.Contains("healing", StringComparison.OrdinalIgnoreCase)));
-            cards["medpens"] = new Dictionary<string, object?>
-            {
-                ["l"] = "Medpens", ["i"] = "heart", ["k"] = "perso", ["s"] = "Soins", ["c"] = pens == 0 ? "r" : pens < 2 ? "o" : "g",
-                ["t"] = pens.ToString(), ["r"] = Math.Round(Math.Min(1.0, pens / 4.0), 2)
-            };
-            var medgun = eq.Values.Any(v => v.Contains("medgun", StringComparison.OrdinalIgnoreCase) && !v.Contains("vial", StringComparison.OrdinalIgnoreCase));
-            var vial = eq.Values.Any(v => v.Contains("medgun_vial", StringComparison.OrdinalIgnoreCase));
-            cards["medgun"] = new Dictionary<string, object?>
-            {
-                ["l"] = "Medgun", ["i"] = "heart", ["k"] = "perso", ["s"] = "Soins", ["c"] = medgun ? (vial ? "g" : "o") : "w",
-                ["t"] = medgun ? (vial ? "Équipé + fiole" : "Équipé, sans fiole") : "Non", ["r"] = medgun ? 1 : 0
-            };
-            p["cards"] = cards;
-        }
         // Valeurs arrondies : on n'envoie que si quelque chose a vraiment changé
         var key = JsonSerializer.Serialize(p.ToDictionary(kv => kv.Key, kv => kv.Value is float x ? (object)Math.Round(x, 2) : kv.Value));
         var now = DateTime.UtcNow;
@@ -1795,17 +1741,6 @@ public sealed class TrayApp : ApplicationContext
 
     private List<CorpoMate> _corpoMates = new();
     private DateTime _corpoOverlayNext = DateTime.MinValue;
-
-    /// <summary>Membres en jeu pour la carte « Corpo en direct » affichée par-dessus le jeu (sans soi-même).</summary>
-    private async Task LoadCorpoOverlayAsync()
-    {
-        try
-        {
-            using var doc = await SiteApi.GetAsync("member_presence?select=profile_id,online,in_game,updated_at,ship,location,system,locomotion,health,cards,profiles(pseudo)&online=eq.true&in_game=eq.true&limit=100");
-            SetCorpoMates(doc.RootElement);
-        }
-        catch (Exception ex) { Diagnostic.Log("Corpo en direct (affichage en jeu) : " + ex.Message); }
-    }
 
     /* --------------------------------------------- raid en cours : sorties, opération, équipages en direct */
     private List<System.Text.Json.Nodes.JsonObject> _raidInfos = new();
@@ -1932,25 +1867,16 @@ public sealed class TrayApp : ApplicationContext
             var id = S(m, "id") ?? "";
             rows.TryGetValue(id, out var r);
             var fresh = r != null && T(S(r, "updated_at")) is { } at && DateTime.UtcNow - at < TimeSpan.FromMinutes(2) && r["in_game"]?.GetValue<bool>() == true;
-            string key, title, status; char tone; float? hull = null, shield = null;
-            if (!fresh) { key = "~off"; title = "Hors jeu"; status = ""; tone = 'm'; }
-            else if (S(r, "ship") is { } ship)
-            {
-                key = "s:" + ship + "|" + S(r, "location");
-                title = ship;
-                var hits = r!["combat"]?["hits"] as System.Text.Json.Nodes.JsonArray;
-                var fire = hits?.OfType<System.Text.Json.Nodes.JsonObject>().Any(h => D(h, "t") is { } ht && DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - ht < 12000) == true;
-                status = fire ? "sous le feu" : S(r, "qt_state") == "saut" ? "en saut" : "en vol";
-                tone = fire ? 'r' : S(r, "qt_state") == "saut" ? 'b' : 'g';
-                hull = (float?)D(r, "hull"); shield = (float?)D(r, "shield");
-            }
-            else { key = "p:" + S(r, "location"); title = "À pied · " + (S(r, "location") ?? "?"); status = ""; tone = 'g'; }
-            if (!groups.TryGetValue(key, out var g)) g = (title, status, tone, hull, shield, new List<CorpoMate>());
-            if (tone == 'r') g = (g.Title, status, tone, hull ?? g.Hull, shield ?? g.Shield, g.M);
-            Dictionary<string, int>? zones = null;
-            if (r?["cards"]?["blessures"]?["z"] is System.Text.Json.Nodes.JsonObject z)
-                zones = z.Where(kv => kv.Value is System.Text.Json.Nodes.JsonValue).ToDictionary(kv => kv.Key, kv => (int)(D(z, kv.Key) ?? 0));
-            g.M.Add(new CorpoMate(id, S(m, "pseudo") ?? "Membre", "", "", fresh ? (float?)D(r, "health") : null, zones));
+            // Licence RSI : équipages groupés par vaisseau déclaré, avec le statut choisi par chacun (aucune télémétrie partagée)
+            string key, title, status; char tone;
+            var st = fresh ? S(r, "status") : null;
+            if (!fresh) { key = "~off"; title = "Hors ligne"; status = ""; tone = 'm'; }
+            else if (S(r, "ship") is { Length: > 0 } ship && !ship.Equals("À pied", StringComparison.OrdinalIgnoreCase)) { key = "s:" + ship; title = ship; status = ""; tone = 'g'; }
+            else { key = "p:"; title = "À pied ou non déclaré"; status = ""; tone = 'g'; }
+            if (!groups.TryGetValue(key, out var g)) g = (title, status, tone, null, null, new List<CorpoMate>());
+            if (st is "aide" or "blesse") g = (g.Title, st == "blesse" ? "blessé à bord" : "besoin d’aide", 'r', null, null, g.M);
+            var stLabel = st switch { "pret" => "Prêt", "en_route" => "En route", "sur_place" => "Sur place", "aide" => "Besoin d’aide", "blesse" => "Blessé", "pause" => "Pause", _ => "" };
+            g.M.Add(new CorpoMate(id, S(m, "pseudo") ?? "Membre", stLabel, "", null, null) { Status = st });
             groups[key] = g;
         }
         var order = groups.OrderBy(kv => kv.Key == "~off" ? 2 : kv.Value.Tone == 'r' ? 0 : 1).ThenBy(kv => kv.Value.Title)
@@ -2084,7 +2010,7 @@ public sealed class TrayApp : ApplicationContext
         // Ordres et messages : officiers et plus, ou chef de sortie vers sa sortie (vérifié par le relais)
         if (kind is "ordre" or "message" && !IsOfficer() && !alert.ContainsKey("raid_id")) { Toast("Les ordres et messages sont réservés aux officiers.", "error"); return; }
         if (!_relay.Connected) { AlertRefusedToast("relais_injoignable"); return; }
-        // État tout frais pour le relais (vaisseau, lieu, coque) juste avant l'alerte
+        // Statut et vaisseau déclarés à jour sur le relais juste avant l'alerte
         _relayLast = null;
         await PresenceTickAsync(true);
         var err = await _relay.SendAlertAsync(alert);
@@ -2128,16 +2054,14 @@ public sealed class TrayApp : ApplicationContext
         var kind = S("kind") ?? "message";
         if (kind == "sos") PlaySosMorse();
         var pseudo = S("pseudo") ?? "Un membre";
-        var place = string.Join(" · ", new[] { S("ship"), S("location"), S("system") }.Where(x => !string.IsNullOrWhiteSpace(x)).Distinct());
-        string Pct(double? v) => v == null ? "—" : $"{Math.Round(v.Value * 100)} %";
-        var fire = a["fire"]?.GetValue<bool>() == true;
+        // Licence RSI : seulement ce que le membre a déclaré (vaisseau, statut) et son message, jamais sa télémétrie
+        var place = S("ship") ?? "Vaisseau non déclaré";
+        var said = S("status") switch { "pret" => "Prêt", "en_route" => "En route", "sur_place" => "Sur place", "aide" => "Besoin d’aide", "blesse" => "Blessé", "pause" => "En pause", _ => null };
         AlertView view = kind switch
         {
-            "sos" => new(S("id")!, kind, $"SOS — {pseudo} a besoin d’aide", place.Length > 0 ? place : "Lieu inconnu",
-                S("ship") != null ? $"Coque {Pct(D("hull"))} · Boucliers {Pct(D("shield"))}{(fire ? " · Sous le feu" : "")}" : $"Santé {Pct(D("health"))}{(fire ? " · Sous le feu" : "")}",
-                fire || (D("hull") ?? 1) < 0.5 || (D("health") ?? 1) < 0.5, at, ttl),
+            "sos" => new(S("id")!, kind, $"SOS — {pseudo} a besoin d’aide", place, S("text") ?? said, true, at, ttl),
             "cible" => new(S("id")!, kind, $"Cible repérée — {pseudo}", place, S("text"), false, at, ttl),
-            "soins" => new(S("id")!, kind, $"Besoin de soins — {pseudo}", place, $"Santé {Pct(D("health"))}", (D("health") ?? 1) < 0.5, at, ttl),
+            "soins" => new(S("id")!, kind, $"Besoin de soins — {pseudo}", place, S("text") ?? said, true, at, ttl),
             "transport" => new(S("id")!, kind, $"Besoin de transport — {pseudo}", place, S("text"), false, at, ttl),
             "ordre" => new(S("id")!, kind, $"{S("title") ?? "Ordre"}{(string.IsNullOrWhiteSpace(S("text")) ? "" : " — " + S("text"))}",
                 $"Ordre de {pseudo}{(S("raid") is { } r ? " · " + r : "")}", null, false, at, ttl),
@@ -2225,40 +2149,19 @@ public sealed class TrayApp : ApplicationContext
                 if (!DateTimeOffset.TryParse(Str(r, "updated_at"), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var at)
                     || DateTimeOffset.UtcNow - at > TimeSpan.FromMinutes(2)) continue;
                 var name = r.TryGetProperty("profiles", out var pr) && pr.ValueKind == JsonValueKind.Object ? Str(pr, "pseudo") : null;
+                // Seulement le statut et le vaisseau déclarés par le membre (licence RSI : pas de télémétrie partagée)
                 var ship = Str(r, "ship");
-                var loco = r.TryGetProperty("locomotion", out var lo) && lo.ValueKind == JsonValueKind.Number ? lo.GetInt32() : 0;
-                var what = !string.IsNullOrWhiteSpace(ship) ? ship! : loco switch { 1 => "À pied", 2 => "En EVA", 3 => "Assis", _ => "En jeu" };
-                var where = string.Join(", ", new[] { Str(r, "location"), Str(r, "system") }.Where(x => !string.IsNullOrWhiteSpace(x)).Distinct());
-                float? hp = r.TryGetProperty("health", out var h) && h.ValueKind == JsonValueKind.Number ? (float)h.GetDouble() : null;
-                Dictionary<string, int>? zones = null;
-                if (r.TryGetProperty("cards", out var cards) && cards.ValueKind == JsonValueKind.Object
-                    && cards.TryGetProperty("blessures", out var bl) && bl.ValueKind == JsonValueKind.Object)
+                var onFoot = string.IsNullOrWhiteSpace(ship) || ship!.Equals("À pied", StringComparison.OrdinalIgnoreCase) || ship.Equals("A pied", StringComparison.OrdinalIgnoreCase);
+                var status = Str(r, "status");
+                list.Add(new CorpoMate(Str(r, "profile_id") ?? Guid.NewGuid().ToString("N"), name ?? "Membre", onFoot ? (ship ?? "Vaisseau non déclaré") : ship!, "", null, null)
                 {
-                    zones = new Dictionary<string, int>();
-                    if (bl.TryGetProperty("z", out var z) && z.ValueKind == JsonValueKind.Object)
-                        foreach (var zz in z.EnumerateObject()) if (zz.Value.ValueKind == JsonValueKind.Number) zones[zz.Name] = zz.Value.GetInt32();
-                }
-                double? Num(string k) => r.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetDouble() : null;
-                var inShip = !string.IsNullOrWhiteSpace(ship);
-                // Sous le feu : touché dans les 12 dernières secondes (même règle que la page Raid)
-                var fire = false;
-                if (r.TryGetProperty("combat", out var cb) && cb.ValueKind == JsonValueKind.Object && cb.TryGetProperty("hits", out var hitsEl) && hitsEl.ValueKind == JsonValueKind.Array)
-                {
-                    var nowMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-                    foreach (var hit in hitsEl.EnumerateArray())
-                        if (hit.ValueKind == JsonValueKind.Object && hit.TryGetProperty("t", out var ht) && ht.ValueKind == JsonValueKind.Number && nowMs - ht.GetDouble() < 12000) { fire = true; break; }
-                }
-                var state = fire ? 'f' : inShip ? (Str(r, "qt_state") == "saut" ? 'q' : 'v') : loco switch { 2 => 'e', 3 => 's', _ => 'p' };
-                list.Add(new CorpoMate(Str(r, "profile_id") ?? Guid.NewGuid().ToString("N"), name ?? "Membre", what, where, hp, zones)
-                {
-                    State = state, InShip = inShip,
-                    Holo = inShip && HoloStore.Ready ? HoloStore.IdFor(Str(r, "ship_class"), ship) : null,
-                    Hull = inShip ? (float?)Num("hull") : null, Shield = inShip ? (float?)Num("shield") : null
+                    Status = status, InShip = !onFoot, State = onFoot ? 'p' : 'v',
+                    Holo = !onFoot && HoloStore.Ready ? HoloStore.IdFor(Str(r, "ship_class"), ship) : null
                 });
             }
             list.Sort((a, b) => string.Compare(a.Name, b.Name, StringComparison.CurrentCultureIgnoreCase));
             _corpoMates = list;
-            TelemetryCards.CorpoValue = new CardValue(list.Count == 0 ? "Personne en jeu" : $"{list.Count} en jeu", list.Count > 0 ? 1 : 0, list.Count > 0 ? null : "w");
+            TelemetryCards.CorpoValue = new CardValue(list.Count == 0 ? "Personne en ligne" : $"{list.Count} en ligne", list.Count > 0 ? 1 : 0, list.Count > 0 ? null : "w");
         }
         catch (Exception ex) { Diagnostic.Log("Corpo en direct (affichage en jeu) : " + ex.Message); }
     }
@@ -2294,21 +2197,8 @@ public sealed class TrayApp : ApplicationContext
             {
                 var id = HoloStore.IdFor(r["ship_class"]?.GetValue<string?>(), r["ship"]?.GetValue<string?>());
                 if (id != null && HoloStore.Ready) r["holo"] = id;
-                // Personnage avec l'équipement partagé par le membre, redessiné à partir des fichiers du jeu de ce PC
-                if (r["equip"] is System.Text.Json.Nodes.JsonArray eq && HoloStore.Ready)
-                {
-                    var kit = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-                    foreach (var e in eq.OfType<System.Text.Json.Nodes.JsonObject>())
-                        if (e["s"]?.GetValue<string>() is { Length: > 0 and < 60 } s && e["c"]?.GetValue<string>() is { Length: > 0 and < 120 } c)
-                            kit[s] = c;
-                    var gm = HoloStore.Models;
-                    r["equipNames"] = new System.Text.Json.Nodes.JsonArray(kit.Select(kv => (System.Text.Json.Nodes.JsonNode)new System.Text.Json.Nodes.JsonObject
-                        { ["slot"] = kv.Key, ["name"] = gm?.ItemName(kv.Value) ?? kv.Value }).ToArray());
-                }
             }
-            var t = _telemetry.Latest;
-            var mine = t is { GameState: 3 } ? new { location = t.Place, body = t.Body, system = t.StarSystem } : null;
-            _window.Post("corpo", new { rows, mine, me = AuthService.Profile?.Id, share = _settings.ShareLive, live = _relay.Connected, now = DateTime.UtcNow.ToString("o") });
+            _window.Post("corpo", new { rows, me = AuthService.Profile?.Id, share = _settings.ShareLive, live = _relay.Connected, now = DateTime.UtcNow.ToString("o") });
         }
         catch (Exception ex) { Diagnostic.Log("Corpo en direct (affichage) : " + ex.Message); }
     }
@@ -2489,7 +2379,6 @@ public sealed class TrayApp : ApplicationContext
     private async Task RefreshDataAsync(bool verbose)
     {
         var ok = await SignatureData.RefreshAsync();
-        await LoadShareRaidStatsAsync();
         PushState();
         if (verbose)
             Toast(ok ? $"Signatures à jour : données du jeu {SignatureData.GameVersion ?? ""}, {SignatureData.Current.Count} minerais."
@@ -2633,7 +2522,9 @@ public sealed class TrayApp : ApplicationContext
     private TelemetryFrame? TelemetryShip() =>
         _settings.TelemetryEnabled && _settings.TelemetryAutoZone && _telemetry.Latest is { GameState: 3, HasVehicle: true } f && f.ShipKey != null ? f : null;
 
-    private const int OperatorModeMining = 7;   // ACTOR_OPERATOR_MODE_MINING
+    private const int OperatorModeMining = 7;
+    /// <summary>Version de l'écran « Avant de commencer » (à augmenter si l'usage des données change).</summary>
+    private const int DataNoticeVersion = 1;   // ACTOR_OPERATOR_MODE_MINING
 
     /// <summary>Faux seulement si la télémétrie dit que le joueur est assis à un poste qui n'est pas le minage.</summary>
     private bool MiningPanelPossible() =>
@@ -2808,7 +2699,6 @@ public sealed class TrayApp : ApplicationContext
     private readonly List<(int Face, long At)> _hits = new();
     private long _hullAt;
     private float _hullLoss;
-    private DateTime _fireSentAt;
     private const long FireWindowMs = 12000;
 
     private static long NowMs => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
@@ -2854,30 +2744,7 @@ public sealed class TrayApp : ApplicationContext
         }
         _prevFaces = faces.ToArray();
         _prevHull = f.Hull;
-        // Sous le feu : la corpo est prévenue toutes les 2 secondes au lieu de 10
-        if (UnderFire && _settings.ShareLive && DateTime.UtcNow - _fireSentAt > TimeSpan.FromSeconds(2))
-        {
-            _fireSentAt = DateTime.UtcNow;
-            _ = PresenceTickAsync(true);
-        }
     }
-
-    private object? CombatShare(TelemetryFrame? f)
-    {
-        if (f is not { HasVehicle: true }) return null;
-        return new Dictionary<string, object?>
-        {
-            ["faces"] = f.ShieldFaces.Take(8).Select(v => Math.Round(v, 2)).ToArray(),
-            ["hits"] = _hits.Select(h => new { f = h.Face, t = h.At }).ToArray(),
-            ["hullAt"] = _hullAt > 0 ? _hullAt : null,
-            ["hullLoss"] = _hullLoss > 0 ? Math.Round(_hullLoss, 3) : null,
-        };
-    }
-
-    /// <summary>Équipement partagé avec la corpo : seulement les noms d'objets du jeu (pas de modèles), pour que chacun le redessine chez lui.</summary>
-    private object[]? EquipShare() => _log.Watching
-        ? _log.Equipment.Take(24).Select(kv => (object)new { s = kv.Key, c = kv.Value }).ToArray()
-        : null;
 
     private void TelemetryTick()
     {
@@ -3068,25 +2935,17 @@ public sealed class TrayApp : ApplicationContext
     }
 
     /* --------------------------------------------- raids : équipage en direct */
-    /// <summary>Envoie au site le vaisseau, le lieu et l'état du saut quantique, seulement pendant un raid où le membre est inscrit.</summary>
+    /// <summary>Envoie à l'équipage le statut et le vaisseau choisis à la main, seulement pendant un raid où le membre est inscrit.
+    /// Licence développeur RSI : rien n'est tiré de la télémétrie du jeu.</summary>
     private async Task RaidShareTickAsync(bool force)
     {
-        if (_raidBusy || !_settings.RaidShare || !_settings.TelemetryEnabled || !AuthService.SignedIn) return;
+        if (_raidBusy || !_settings.RaidShare || !AuthService.SignedIn) return;
         if (!force && DateTime.UtcNow < _raidPauseUntil) return;
-        var f = _telemetry.Latest;
-        var inGame = f is { GameState: 3 };
         var payload = new Dictionary<string, object?>
         {
-            ["in_game"] = inGame,
-            ["ship"] = inGame && f!.HasVehicle ? (string.IsNullOrWhiteSpace(f.ShipName) ? f.ShipKey : f.ShipName) : null,
-            ["location"] = inGame ? f!.Place : null,
-            ["system"] = inGame ? f!.StarSystem : null,
-            ["qt_state"] = inGame && f!.HasVehicle ? QtLabel(f.QtState) : null,
-            ["qt_destination"] = inGame && f!.QtState == 4 ? f.QtDestination : null,
-            ["hull"] = inGame && f!.HasVehicle ? f.Hull : null
+            ["status"] = _settings.CorpoStatus,
+            ["ship"] = _settings.CorpoShip
         };
-        _ = LoadShareRaidStatsAsync();
-        try { if (RaidStatsPayload() is { } rs) payload["stats"] = rs; } catch { /* relais pas prêt */ }
         var key = JsonSerializer.Serialize(payload);
         // Sans raid en cours, on ne revérifie qu'une fois par minute ; sinon envoi si changement, et au moins toutes les 45 s
         var idle = _raidActive.Count == 0 ? 60 : 45;
@@ -3133,79 +2992,6 @@ public sealed class TrayApp : ApplicationContext
 
     private List<(string Id, string Title)> _raidIds = new();
 
-    /* ---------- Bilan de raid : compteurs du journal du jeu pendant l'opération en cours (si le membre partage ses statistiques) ---------- */
-    private bool? _shareRaidStats;                       // lu sur le profil du site (null = pas encore lu)
-    private DateTime _shareRaidReadAt = DateTime.MinValue;
-    private readonly object _raidStatGate = new();
-    private string? _raidStatKey;                         // opération comptée : raid + heure de lancement
-    private int _raidKills, _raidDeaths, _raidLost;
-
-    /// <summary>Opération lancée et pas terminée, sur une sortie où le membre est inscrit.</summary>
-    private (string Raid, string Key)? RunningOp()
-    {
-        var ops = _relay.Ops();
-        foreach (var (id, _) in _raidIds)
-            if (ops.TryGetValue(id, out var op) && op["started_at"] is System.Text.Json.Nodes.JsonNode st && op["ended_at"] == null)
-                return (id, id + "|" + st.ToString());
-        return null;
-    }
-    private void OnRaidStat(string metric, double value)
-    {
-        if (_shareRaidStats != true) return;
-        var kind = metric switch
-        {
-            "ship_kills_npc" or "ship_kills_player" or "fps_kills_npc" or "fps_kills_player" => 'k',
-            "deaths" => 'd', "ships_lost" => 'l', _ => ' '
-        };
-        if (kind == ' ') return;
-        (string Raid, string Key)? op;
-        try { op = RunningOp(); } catch { return; }
-        if (op == null) return;
-        lock (_raidStatGate)
-        {
-            if (_raidStatKey != op.Value.Key) { _raidStatKey = op.Value.Key; _raidKills = _raidDeaths = _raidLost = 0; }
-            var n = (int)Math.Max(0, Math.Round(value));
-            if (kind == 'k') _raidKills += n; else if (kind == 'd') _raidDeaths += n; else _raidLost += n;
-        }
-    }
-    /// <summary>Compteurs envoyés au relais avec l'état du raid (seulement si le membre partage ses statistiques).</summary>
-    private Dictionary<string, object?>? RaidStatsPayload()
-    {
-        if (_shareRaidStats != true) return null;
-        var op = RunningOp();
-        if (op == null) return null;
-        lock (_raidStatGate)
-        {
-            if (_raidStatKey != op.Value.Key) { _raidStatKey = op.Value.Key; _raidKills = _raidDeaths = _raidLost = 0; }
-            return new() { ["raid"] = op.Value.Raid, ["kills"] = _raidKills, ["deaths"] = _raidDeaths, ["ships_lost"] = _raidLost };
-        }
-    }
-    private async Task SetRaidStatsAsync(bool on)
-    {
-        try
-        {
-            using var _ = await SiteApi.RpcAsync("set_raid_stats_sharing", new { p_on = on });
-            _shareRaidStats = on;
-            _shareRaidReadAt = DateTime.UtcNow;
-            Toast(on ? "Vos statistiques apparaîtront dans les bilans de raid." : "Vos statistiques ne sont plus affichées dans les bilans de raid.", "success");
-        }
-        catch (Exception ex) { Toast("Réglage non enregistré : " + ex.Message, "error"); }
-        PushState();
-    }
-    private async Task LoadShareRaidStatsAsync(bool force = false)
-    {
-        if (!AuthService.SignedIn || AuthService.Profile == null) return;
-        if (!force && DateTime.UtcNow - _shareRaidReadAt < TimeSpan.FromMinutes(10)) return;
-        _shareRaidReadAt = DateTime.UtcNow;
-        try
-        {
-            using var doc = await SiteApi.GetAsync($"profiles?select=share_raid_stats&id=eq.{AuthService.Profile.Id}");
-            var row = doc.RootElement.EnumerateArray().FirstOrDefault();
-            var v = row.ValueKind == JsonValueKind.Object && row.TryGetProperty("share_raid_stats", out var x) && x.ValueKind == JsonValueKind.True;
-            if (_shareRaidStats != v) { _shareRaidStats = v; PushState(); }
-        }
-        catch { /* site injoignable : on réessaiera */ }
-    }
     private DateTime _raidListAt;
 
     /// <summary>Sorties prévues où le membre est inscrit (présent ou peut-être), de 30 min avant à 1 h après la fin.</summary>

@@ -58,6 +58,9 @@ public sealed class GameModels : IDisposable
     /* ------------------------------------------------------------------ noms du jeu */
     private readonly Dictionary<string, string> _names = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, string> _shipByName = new(StringComparer.OrdinalIgnoreCase);
+    private readonly SortedSet<string> _shipNames = new(StringComparer.CurrentCultureIgnoreCase);
+    /// <summary>Noms affichés des vaisseaux du jeu (liste proposée pour déclarer son vaisseau à la main).</summary>
+    public IReadOnlyCollection<string> ShipNames => _shipNames;
 
     /// <summary>Noms affichés par le jeu (français si le jeu l'a, sinon anglais).</summary>
     private void LoadNames()
@@ -77,7 +80,11 @@ public sealed class GameModels : IDisposable
                 var val = raw[(i + 1)..].Trim();
                 if (val.Length == 0 || val.StartsWith('!')) continue;      // « traduction introuvable » : on garde l'anglais
                 _names[key] = val;
-                if (key.StartsWith("vehicle_Name", StringComparison.OrdinalIgnoreCase) && val.Length > 0) _shipByName[Norm(val)] = key["vehicle_Name".Length..].TrimStart('_');
+                if (key.StartsWith("vehicle_Name", StringComparison.OrdinalIgnoreCase) && val.Length > 0)
+                {
+                    _shipByName[Norm(val)] = key["vehicle_Name".Length..].TrimStart('_');
+                    if (val.Length < 60 && !val.Contains('@') && !val.Contains("PLACEHOLDER", StringComparison.OrdinalIgnoreCase)) _shipNames.Add(val.Trim());
+                }
             }
         }
     }
