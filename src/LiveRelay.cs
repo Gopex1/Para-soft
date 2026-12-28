@@ -61,6 +61,9 @@ public sealed class LiveRelay : IDisposable
     }
 
     /// <summary>Partage « raid seulement » d'une sortie (participants qui ne partagent pas leur état à toute la corpo).</summary>
+    /// <summary>Mon temps de raid par sortie, tel que le relais le compte.</summary>
+    public readonly Dictionary<string, JsonObject> MyRaidTime = new();
+
     public async Task<List<JsonObject>> GetRaidCrewAsync(string raidId)
     {
         try
@@ -69,7 +72,10 @@ public sealed class LiveRelay : IDisposable
             req.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", await AuthService.EnsureTokenAsync());
             using var res = await Http.SendAsync(req, _cts.Token);
             if (!res.IsSuccessStatusCode) return new();
-            return (JsonNode.Parse(await res.Content.ReadAsStringAsync())?["rows"] as JsonArray ?? new()).OfType<JsonObject>().Select(x => (JsonObject)x.DeepClone()).ToList();
+            var doc = JsonNode.Parse(await res.Content.ReadAsStringAsync());
+            // Mon temps de raid (jeu lancé ou non pendant l'opération), compté par le relais
+            if (doc?["me"] is JsonObject me) MyRaidTime[raidId] = (JsonObject)me.DeepClone(); else MyRaidTime.Remove(raidId);
+            return (doc?["rows"] as JsonArray ?? new()).OfType<JsonObject>().Select(x => (JsonObject)x.DeepClone()).ToList();
         }
         catch { return new(); }
     }

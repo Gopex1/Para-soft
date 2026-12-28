@@ -675,7 +675,7 @@
                     <label class="switch-row">
                         <span>
                             <strong>Partager mon statut pendant les raids</strong>
-                            <small>Seulement pendant un raid où vous êtes inscrit (de 30 min avant le départ à 1 h après la fin prévue) : votre statut et votre vaisseau déclaré, visibles par l’équipage. Rien n’est gardé plus de 6 h.</small>
+                            <small>Seulement pendant un raid où vous êtes inscrit (de 30 min avant le départ à 1 h après la fin prévue) : votre statut et votre vaisseau déclaré, visibles par l’équipage, et si Star Citizen est lancé, pour compter votre temps de raid (points du coffre). Jamais la télémétrie. Seule la durée validée par le chef est gardée.</small>
                         </span>
                         <input type="checkbox" class="switch" data-tel="raidShare">
                     </label>
@@ -926,7 +926,7 @@
                         <li>Il lit la petite zone de l’écran que vous avez ciblée, seulement quand vous appuyez sur la touche. L’image est effacée aussitôt (sauf mode diagnostic).</li>
                         <li>Il affiche la télémétrie officielle que le jeu sert sur votre PC. Elle n’est jamais envoyée, ni à la corpo, ni au site.</li>
                         <li>Il ne lit ni la mémoire du jeu ni son réseau, et n’envoie aucune touche au jeu.</li>
-                        <li>Il envoie seulement : votre pseudo Discord pour la connexion, ce que vous envoyez vous-même à la corpo (statut, vaisseau choisi, SOS, réponses aux ordres) et les données du site que vous saisissez.</li>
+                        <li>Il envoie seulement : votre pseudo Discord pour la connexion, ce que vous envoyez vous-même à la corpo (statut, vaisseau choisi, SOS, réponses aux ordres), les données du site que vous saisissez et, si vous l’avez accepté, pendant les raids où vous êtes inscrit, si Star Citizen est lancé (pour votre temps de raid).</li>
                         <li>Il télécharge les signatures des minerais et ses mises à jour depuis le site Parallax Solutions.</li>
                     </ul>
                     <div class="about-contacts">
@@ -1066,9 +1066,10 @@
             <section><h2>Ce qu’il fait</h2><p>Lit les signatures de minage quand vous appuyez sur votre touche, affiche la télémétrie officielle du jeu sur votre écran, vous alerte (casque, oxygène) et vous relie à la corpo : raids, Petites Sorties, statuts et SOS.</p></section>
             <section><h2>Ses limites</h2><p>Il n’agit jamais à votre place dans le jeu et n’envoie aucune touche. La lecture à l’écran peut se tromper. Sans télémétrie activée, les cartes du vaisseau restent vides.</p></section>
             <section class="ok"><h2>Ce qui reste sur votre PC</h2><p>Toute la télémétrie du jeu (vaisseau, combinaison, santé), l’image de la zone lue à l’écran (effacée tout de suite) et vos réglages.</p></section>
-            <section class="warn"><h2>Ce qui est envoyé, et pourquoi</h2><p>Votre pseudo Discord pour vous connecter. Ce que vous envoyez vous-même à la corpo : statut, vaisseau choisi, SOS, réponses aux ordres. Les Petites Sorties et le reste de ce que vous saisissez sur le site.</p></section>
+            <section class="warn"><h2>Ce qui est envoyé, et pourquoi</h2><p>Votre pseudo Discord pour vous connecter. Ce que vous envoyez vous-même à la corpo : statut, vaisseau choisi, SOS, réponses aux ordres. Les Petites Sorties et le reste de ce que vous saisissez sur le site. Si vous l’acceptez ci-dessous : pendant une opération de raid où vous êtes inscrit, si Star Citizen est lancé ou non sur votre PC, pour compter votre temps de raid (points du coffre).</p></section>
         </div>
-        <p class="notice-small"><strong>Conservation :</strong> les statuts et SOS sont oubliés à la fin de l’opération. Ce que vous saisissez sur le site y reste jusqu’à sa suppression. Vous pouvez demander l’effacement de vos données à tout moment.</p>
+        <p class="notice-small"><strong>Conservation :</strong> les statuts et SOS sont oubliés à la fin de l’opération. Seule la durée de raid validée par le chef est gardée, pour les points du coffre (90 jours). Ce que vous saisissez sur le site y reste jusqu’à sa suppression. Vous pouvez demander l’effacement de vos données à tout moment.</p>
+        <label class="notice-opt"><input type="checkbox" data-role="notice-raid"> <span><strong>Partager mon statut et compter mon temps pendant les raids</strong><small>Seulement pendant les raids où je suis inscrit : mon statut, mon vaisseau déclaré, et si Star Citizen est lancé (jamais la télémétrie). Modifiable à tout moment dans Réglages. Sans ce partage, le chef saisit lui-même votre durée.</small></span></label>
         <p class="notice-small"><strong>Contacts :</strong> support : <button class="link-btn" type="button" data-action="open-support">salon #support du Discord Parallax</button> · confidentialité : <button class="link-btn" type="button" data-action="open-privacy">confidentialite@parallax-solutions.org</button></p>
         <div class="notice-foot">
             <label class="notice-check"><input type="checkbox" data-role="notice-check"> J’ai lu et je comprends comment l’outil utilise mes données</label>

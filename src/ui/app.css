@@ -1120,3 +1120,12 @@ select.input option { background: #0a0b0d; }
 .ms-card .lb-vis { min-height: 112px; }
 .ms-card .lb-sub span { color: var(--color-text-muted); }
 .ms-card .lb-name small { color: var(--color-text-muted); font-weight: 400; }
+.rp-mytime { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 14px; margin: 0 0 14px; padding: 12px 16px; border-radius: var(--radius-card); background: var(--color-surface); border: 1px solid var(--color-border-subtle); }
+.rp-mytime b { font-family: var(--font-heading); font-size: 15px; }
+.rp-mytime span { color: var(--color-text-secondary); font-size: 13px; }
+.rp-mytime.warn { border-color: rgba(245, 165, 36, .55); }
+.rp-mytime.off b { color: var(--color-text-secondary); }
+.notice-opt { display: flex; align-items: flex-start; gap: 12px; padding: 12px 14px; border-radius: var(--radius-card); background: var(--color-surface-elevated); cursor: pointer; }
+.notice-opt input { width: 18px; height: 18px; margin-top: 2px; accent-color: var(--color-primary); flex-shrink: 0; }
+.notice-opt span { display: grid; gap: 4px; font-size: 14px; }
+.notice-opt small { color: var(--color-text-secondary); font-size: 12.5px; line-height: 1.5; }

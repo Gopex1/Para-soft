@@ -463,6 +463,11 @@ public sealed class TrayApp : ApplicationContext
                 break;
             case "acceptDataNotice":
                 _settings.DataNotice = DataNoticeVersion;
+                if (m.TryGetProperty("raidShare", out var nrs) && nrs.ValueKind is JsonValueKind.True or JsonValueKind.False)
+                {
+                    _settings.RaidShare = nrs.ValueKind == JsonValueKind.True;
+                    if (_settings.RaidShare) _ = RaidShareTickAsync(true); else _ = RaidShareStopAsync();
+                }
                 _settings.Save();
                 PushState();
                 break;
@@ -1843,6 +1848,7 @@ public sealed class TrayApp : ApplicationContext
             var o = (System.Text.Json.Nodes.JsonObject)r.DeepClone();
             o["rows"] = new System.Text.Json.Nodes.JsonArray(RaidRows(r, live).Select(x => (System.Text.Json.Nodes.JsonNode)x).ToArray());
             o["op"] = ops.TryGetValue(r["id"]?.GetValue<string>() ?? "", out var op) ? op : null;
+            o["mytime"] = _relay.MyRaidTime.TryGetValue(r["id"]?.GetValue<string>() ?? "", out var mt) ? mt.DeepClone() : null;
             return o;
         }).ToList();
         _window.Post("raid", new { raids, me = AuthService.Profile?.Id, live = _relay.Connected, now = DateTime.UtcNow.ToString("o"), officer = IsOfficer() });
@@ -2524,7 +2530,7 @@ public sealed class TrayApp : ApplicationContext
 
     private const int OperatorModeMining = 7;
     /// <summary>Version de l'écran « Avant de commencer » (à augmenter si l'usage des données change).</summary>
-    private const int DataNoticeVersion = 1;   // ACTOR_OPERATOR_MODE_MINING
+    private const int DataNoticeVersion = 2;   // ACTOR_OPERATOR_MODE_MINING
 
     /// <summary>Faux seulement si la télémétrie dit que le joueur est assis à un poste qui n'est pas le minage.</summary>
     private bool MiningPanelPossible() =>
@@ -2944,7 +2950,9 @@ public sealed class TrayApp : ApplicationContext
         var payload = new Dictionary<string, object?>
         {
             ["status"] = _settings.CorpoStatus,
-            ["ship"] = _settings.CorpoShip
+            ["ship"] = _settings.CorpoShip,
+            // Star Citizen lancé ou non sur ce PC (liste des programmes de Windows, pas la télémétrie) : temps de raid
+            ["game"] = Binds.GameRunning()
         };
         var key = JsonSerializer.Serialize(payload);
         // Sans raid en cours, on ne revérifie qu'une fois par minute ; sinon envoi si changement, et au moins toutes les 45 s

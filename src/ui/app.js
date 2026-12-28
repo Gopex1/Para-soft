@@ -770,7 +770,7 @@
         'open-support': () => send('openUrl', { url: 'https://discord.com/channels/1462053147622117575/1550193720572383262' }),
         'open-privacy': () => send('openUrl', { url: 'mailto:confidentialite@parallax-solutions.org' }),
         'show-notice': () => { noticeManual = true; renderNotice(); },
-        'notice-accept': () => { noticeManual = false; $('[data-role="data-notice"]').hidden = true; send('acceptDataNotice'); },
+        'notice-accept': () => { noticeManual = false; $('[data-role="data-notice"]').hidden = true; send('acceptDataNotice', { raidShare: $('[data-role="notice-raid"]').checked }); },
         'check-update': () => send('checkUpdate'),
         'read-refinery': () => send('readRefinery'),
         'target-results': () => send('targetResults'),
@@ -1125,13 +1125,16 @@
     });
 
     /* ---------------- avant de commencer (premier lancement) ---------------- */
-    const NOTICE_VERSION = 1;
+    const NOTICE_VERSION = 2;
     let noticeManual = false;
     function renderNotice() {
         const box = $('[data-role="data-notice"]');
         if (!box) return;
         const show = noticeManual || (state?.settings && (state.settings.dataNotice || 0) < NOTICE_VERSION);
-        if (show && box.hidden) { const c = $('[data-role="notice-check"]'); c.checked = noticeManual; $('[data-role="notice-accept"]').disabled = !c.checked; }
+        if (show && box.hidden) {
+            const c = $('[data-role="notice-check"]'); c.checked = noticeManual; $('[data-role="notice-accept"]').disabled = !c.checked;
+            $('[data-role="notice-raid"]').checked = !!state?.telemetry?.raidShare;
+        }
         box.hidden = !show;
     }
     $('[data-role="notice-check"]')?.addEventListener('change', (e) => { $('[data-role="notice-accept"]').disabled = !e.target.checked; });
@@ -1345,6 +1348,17 @@
         }
         raidPrev[raid.id] = now;
     }
+    // Mon temps de raid : compté par le relais selon que Star Citizen est lancé ou non (pas de télémétrie)
+    function myTimeBlock(raid) {
+        const t = raid.mytime;
+        const running = raid.op?.started_at && !raid.op.ended_at;
+        if (!running && !t) return '';
+        if (!state?.settings || !t) return running ? `<div class="rp-mytime off"><b>Mon temps de raid : non compté</b><span>Activez « Partager mon statut pendant les raids » (Réglages) pour que votre temps de jeu soit proposé au chef. Sinon, il le saisit lui-même.</span></div>` : '';
+        const s = t.seconds || 0;
+        const hm = s >= 3600 ? `${Math.floor(s / 3600)} h ${String(Math.floor(s / 60) % 60).padStart(2, '0')}` : `${Math.floor(s / 60)} min`;
+        const since = t.closed_since ? new Date(t.closed_since).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) : null;
+        return `<div class="rp-mytime ${t.game === false ? 'warn' : ''}"><b>Mon temps de raid : ${hm}</b><span>${t.game === false && since ? `Jeu fermé depuis ${since} : le compteur s’arrête après 5 minutes.` : 'Compté tant que Star Citizen est lancé. Le chef valide la durée à la fin du raid.'}</span></div>`;
+    }
     function renderRaid() {
         const root = $('[data-role="raid-root"]');
         if (document.activeElement?.matches?.('[data-role="op-phase"]')) return;   // liste de phases ouverte : on ne la referme pas
@@ -1411,6 +1425,7 @@
             <div class="rp-timer ${clock.paused ? 'paused' : ''}" data-role="op-clock"><small>${!op?.started_at ? 'Pas encore lancée' : op.ended_at ? 'Opération terminée' : clock.paused ? 'Chrono en pause' : `En cours · ${esc(op.phase || '')}`}</small>${clock.text}</div>
             <div class="rp-kpis"><div class="rp-k"><b>${inGame}/${(raid.members || []).length}</b><span>en ligne</span></div><div class="rp-k"><b>${readyN}</b><span>prêts</span></div><div class="rp-k ${helpN ? 'o' : ''}"><b>${helpN}</b><span>besoin d’aide</span></div><div class="rp-k ${hurt ? 'r' : ''}"><b>${hurt}</b><span>blessés</span></div></div>
           </div>
+          ${myTimeBlock(raid)}
           ${lastOrder ? `<div class="rp-order"><i>⚑</i><b>${esc(lastOrder.title || 'Ordre')}${lastOrder.text ? ' — ' + esc(lastOrder.text) : ''}</b><span>ordre de ${esc(lastOrder.pseudo)} · ${alertAgo(lastOrder.at)}</span></div>` : ''}
           <div class="rp-body"><div><div class="rp-ships">${ships}</div>${lead}${callBlock}</div>
             <div class="rp-feed"><h3>Journal de l’opération</h3>${log.length ? log.map((e) => `<div class="rp-fi"><span class="al-tag ${esc(e.kind)}">${esc(LOG_LABEL[e.kind] || e.kind)}</span><span class="t">${e.by ? `<b>${esc(e.by)}</b> · ` : ''}${esc(e.text || '')}</span><span class="w">${alertAgo(e.at)}</span></div>`).join('') : '<p class="hint">Rien pour l’instant.</p>'}</div>
