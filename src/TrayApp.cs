@@ -50,6 +50,8 @@ public sealed class TrayApp : ApplicationContext
     private readonly System.Windows.Forms.Timer _valueTimer = new() { Interval = 1500 };
     private PriceBook? _prices;
     private readonly System.Windows.Forms.Timer _elevationTimer = new() { Interval = 10000 };
+    private readonly System.Windows.Forms.Timer _memoryTimer = new() { Interval = 30000 };
+    private readonly MemoryWatch _memory = new();
     private bool? _gameAdmin;
     private bool _elevationWarned;
     private ResultView? _lastShown;
@@ -162,7 +164,7 @@ public sealed class TrayApp : ApplicationContext
         RegisterHotkeys();
 
         _log.RefineryCompleted += (msg, count, station, at) => _ = OnRefineryCompletedAsync(msg, station);
-        _log.Stat += (day, metric, value) => { _stats.Add(day, metric, value); };
+        _log.Stat += (day, metric, value) => { _stats.Add(day, metric, value); NoteMemoryEvent(metric); };
         _log.HandleFound += handle =>
         {
             if (_settings.Handle == handle) return;
@@ -248,6 +250,10 @@ public sealed class TrayApp : ApplicationContext
 
         _elevationTimer.Tick += (_, _) => { CheckElevation(); FlushBinds(); };
         _elevationTimer.Start();
+        // Joueurs qui avaient déjà accepté « Avant de commencer » : on le note aussi hors de settings.json
+        if (_settings.DataNotice > Consent.AcceptedVersion()) Consent.Accept(_settings.DataNotice);
+        _memoryTimer.Tick += (_, _) => { if (_settings.MemoryWatch && _memory.Tick()) PushMemory(); };
+        if (_settings.MemoryWatch) { _memory.Tick(); _memoryTimer.Start(); }
         Diagnostic.Log($"Droits : programme {(Elevation.SelfIsAdmin ? "administrateur" : "normal")}");
 
         _ = InitAuthAsync();
@@ -344,6 +350,30 @@ public sealed class TrayApp : ApplicationContext
     }
 
     /* ============================================================ interface */
+    private int MemoryThreshold => _settings.MemoryThreshold > 0 ? _settings.MemoryThreshold : MemoryWatch.DefaultThreshold();
+
+    private void PushMemory() => _window.Post("memory", _memory.View(_settings.MemoryWatch, MemoryThreshold));
+
+    /// <summary>Ce qui vient de se passer en jeu (journal), pour expliquer une forte hausse de mémoire.</summary>
+    private void NoteMemoryEvent(string metric)
+    {
+        if (!_memory.Running) return;
+        var what = metric switch
+        {
+            "quantum_jumps" => "fin d'un saut quantique",
+            "jurisdictions" => "changement de juridiction",
+            "missions_accepted" => "mission acceptée",
+            "missions_completed" => "mission terminée",
+            "deaths" => "mort du personnage",
+            "ships_lost" => "vaisseau détruit",
+            "refinery_orders" => "commande de raffinerie",
+            _ when metric.StartsWith("system:") => "arrivée dans " + metric[7..],
+            _ when metric.StartsWith("ship:") => "monté dans " + metric[5..],
+            _ => null
+        };
+        if (what != null) _memory.Note(what);
+    }
+
     private void PushState()
     {
         var logPath = LogWatcher.FindGameLog(_settings.GameLogPath);
@@ -463,6 +493,7 @@ public sealed class TrayApp : ApplicationContext
                 break;
             case "acceptDataNotice":
                 _settings.DataNotice = DataNoticeVersion;
+                Consent.Accept(DataNoticeVersion);
                 if (m.TryGetProperty("raidShare", out var nrs) && nrs.ValueKind is JsonValueKind.True or JsonValueKind.False)
                 {
                     _settings.RaidShare = nrs.ValueKind == JsonValueKind.True;
@@ -470,6 +501,21 @@ public sealed class TrayApp : ApplicationContext
                 }
                 _settings.Save();
                 PushState();
+                break;
+            case "memoryGet":
+                PushMemory();
+                break;
+            case "setMemory":
+                if (m.TryGetProperty("enabled", out var me) && me.ValueKind is JsonValueKind.True or JsonValueKind.False)
+                {
+                    _settings.MemoryWatch = me.ValueKind == JsonValueKind.True;
+                    if (_settings.MemoryWatch) { _memory.Tick(); _memoryTimer.Start(); }
+                    else { _memoryTimer.Stop(); _memory.Reset(); }
+                }
+                if (m.TryGetProperty("threshold", out var mt) && mt.ValueKind == JsonValueKind.Number && mt.TryGetInt32(out var tv))
+                    _settings.MemoryThreshold = Math.Clamp(tv, 0, 512);
+                _settings.Save();
+                PushMemory();
                 break;
             case "clearInjury":
                 _log.ClearInjuries(m.TryGetProperty("zone", out var cz) && cz.ValueKind == JsonValueKind.String ? cz.GetString() : null);
