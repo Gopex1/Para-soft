@@ -1129,3 +1129,27 @@ select.input option { background: #0a0b0d; }
 .notice-opt input { width: 18px; height: 18px; margin-top: 2px; accent-color: var(--color-primary); flex-shrink: 0; }
 .notice-opt span { display: grid; gap: 4px; font-size: 14px; }
 .notice-opt small { color: var(--color-text-secondary); font-size: 12.5px; line-height: 1.5; }
+
+/* ---------- Mémoire du jeu ---------- */
+.page[data-page="memoire"] > * + * { margin-top: 16px; }
+.mem-kpis .kpi small { color: var(--color-text-muted); font-size: 12px; }
+.mem-kpis .kpi.is-warn { border-color: rgba(255, 120, 90, .55); background: rgba(255, 107, 90, .07); }
+.mem-kpis .kpi.is-warn strong { color: #ff9a80; }
+.mem-alert { display: grid; grid-template-columns: 44px 1fr; gap: 16px; align-items: center; border-color: rgba(255, 120, 90, .5) !important; background: rgba(255, 107, 90, .06) !important; }
+.mem-alert[hidden] { display: none; }
+.mem-alert-ico { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; background: #e50914; color: #fff; font: 600 20px var(--font-heading); }
+.mem-alert .hint { margin: 4px 0 0; }
+.mem-head { display: flex; justify-content: space-between; gap: 16px; align-items: baseline; flex-wrap: wrap; }
+.mem-chart { display: block; width: 100%; height: 250px; margin-top: 12px; }
+.mem-chart .mg { stroke: rgba(255, 255, 255, .07); }
+.mem-chart .mt { fill: #8a8f99; font-size: 11px; }
+.mem-chart .mth { stroke: #ff6b5a; stroke-dasharray: 6 5; }
+.mem-chart .mtl { fill: #ff9a80; font-size: 11px; }
+.mem-chart .ma { fill: rgba(50, 139, 255, .12); }
+.mem-chart .ml { fill: none; stroke: #328bff; stroke-width: 2; vector-effect: non-scaling-stroke; }
+.mem-chart .mk { fill: #ff6b5a; stroke: #0b0d10; stroke-width: 2; }
+.mem-empty { padding: 40px 0; text-align: center; color: var(--color-text-muted); }
+.mem-events { display: flex; flex-wrap: wrap; gap: 8px 18px; margin: 10px 0 0; padding: 0; list-style: none; font-size: 13px; color: var(--color-text-secondary); }
+.mem-events b { color: #ff9a80; }
+.mem-th { display: flex; align-items: center; gap: 8px; }
+.mem-th .input { width: 84px; }

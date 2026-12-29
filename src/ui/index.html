@@ -64,6 +64,11 @@
                 Télémétrie
                 <span class="side-live" data-role="tel-badge" hidden>EN DIRECT</span>
             </button>
+            <button class="side-link" type="button" data-page="memoire">
+                <svg viewBox="0 0 24 24"><path d="M4 7h16v10H4zM8 7V4M12 7V4M16 7V4M8 20v-3M12 20v-3M16 20v-3"/></svg>
+                Mémoire du jeu
+                <span class="side-badge" data-role="mem-badge" hidden>!</span>
+            </button>
         </nav>
 
         <div data-role="site-nav-wrap"></div>
@@ -386,6 +391,31 @@
                 <article class="panel"><h2 class="panel-title">Vaisseaux pilotés</h2><ul class="bars" data-role="stat-ships"></ul></article>
             </div>
             <p class="hint source" data-role="stats-note"></p>
+        </section>
+
+        <!-- ---------- Mémoire du jeu ---------- -->
+        <section class="page" data-page="memoire">
+            <header class="page-head">
+                <p class="eyebrow">Performances</p>
+                <h1>Mémoire du jeu</h1>
+                <p class="lead">Star Citizen garde de plus en plus de mémoire au fil de la session (fuite connue du jeu), ce qui finit par le faire saccader. Le programme suit seulement la quantité de mémoire utilisée par le jeu, comme le Gestionnaire des tâches de Windows : jamais son contenu. Seule une relance du jeu libère cette mémoire.</p>
+            </header>
+            <div class="kpis mem-kpis" data-role="mem-kpis"></div>
+            <article class="panel mem-alert" data-role="mem-alert" hidden>
+                <div class="mem-alert-ico">!</div>
+                <div><h2 class="panel-title">Pensez à relancer Star Citizen</h2>
+                <p class="hint" data-role="mem-alert-text"></p></div>
+            </article>
+            <article class="panel">
+                <div class="panel-head mem-head"><h2 class="panel-title" data-role="mem-chart-title">Session en cours</h2><span class="hint">Les points rouges marquent les fortes hausses, avec ce qui venait de se passer en jeu (lu dans le journal du jeu).</span></div>
+                <div data-role="mem-chart"></div>
+                <ul class="mem-events" data-role="mem-events"></ul>
+            </article>
+            <article class="panel">
+                <h2 class="panel-title">Réglages</h2>
+                <label class="switch-row"><span><strong>Surveiller la mémoire du jeu</strong><small>Une lecture toutes les 30 secondes, sans effet sur les performances.</small></span><input type="checkbox" class="switch" data-role="mem-enabled"></label>
+                <div class="switch-row mem-row"><span><strong>Seuil d’alerte</strong><small data-role="mem-th-hint"></small></span><span class="mem-th"><input class="input" type="number" min="4" max="512" step="1" data-role="mem-threshold"> Go <button class="link-btn" type="button" data-role="mem-th-auto">Automatique</button></span></div>
+            </article>
         </section>
 
         <!-- ---------- Réglages ---------- -->
@@ -1087,5 +1117,6 @@
 <script src="hud.js"></script>
 <script src="app.js"></script>
 <script src="cassable.js"></script>
+<script src="memory.js"></script>
 </body>
 </html>

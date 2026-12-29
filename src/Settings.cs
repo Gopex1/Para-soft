@@ -109,6 +109,10 @@ public sealed class Settings
     public int DataNotice { get; set; }
     // Installer seul les nouvelles versions (jamais pendant que le jeu est ouvert)
     public bool AutoUpdate { get; set; } = true;
+    /// <summary>Page « Mémoire du jeu » : suivre la quantité de mémoire prise par Star Citizen.</summary>
+    public bool MemoryWatch { get; set; } = true;
+    /// <summary>Seuil d'alerte en Go (0 = automatique : RAM du PC + 25 %).</summary>
+    public int MemoryThreshold { get; set; }
     /// <summary>Le membre accepte de montrer son solde aUEC à la corpo (désactivé par défaut).</summary>
     public bool ShareBalance { get; set; }
     public List<string>? CorpoCards { get; set; }   // cartes affichées pour chaque membre dans Corpo en direct (null = par défaut)        // Corpo en direct : partager son état (vie, vaisseau, lieu)
@@ -131,34 +135,63 @@ public sealed class Settings
     private static string FilePath => Path.Combine(Folder, "settings.json");
     private static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
 
+    private static string BackupPath => Path.Combine(Folder, "settings.bak.json");
+    private static readonly object SaveLock = new();
+
     public static Settings Load()
     {
-        try
+        // 1) le fichier normal ; 2) sinon la copie de secours (fichier abîmé, ou coupé pendant une mise à jour)
+        var s = TryRead(FilePath) ?? TryRead(BackupPath);
+        if (s == null && File.Exists(FilePath))
         {
-            if (File.Exists(FilePath))
-            {
-                var s = JsonSerializer.Deserialize<Settings>(File.ReadAllText(FilePath)) ?? new Settings();
-                s.Zones ??= new();
-                s.ResultZones ??= new();
-                s.Joy ??= new();
-                s.RefineMethod ??= "Dinyx Solventation";
-                if (s.Zone != null && s.Zones.Count == 0) s.Zones.Add(new ShipZone { Zone = s.Zone });
-                s.Zone = null;
-                return s;
-            }
+            // Illisible : on le garde de côté au lieu de l'écraser avec les réglages par défaut
+            try { File.Copy(FilePath, Path.Combine(Folder, $"settings.abime-{DateTime.Now:yyyyMMdd-HHmmss}.json"), true); } catch { }
         }
-        catch { /* fichier abîmé : réglages par défaut */ }
-        return new Settings();
+        s ??= new Settings();
+        s.Zones ??= new();
+        s.ResultZones ??= new();
+        s.Joy ??= new();
+        s.RefineMethod ??= "Dinyx Solventation";
+        if (s.Zone != null && s.Zones.Count == 0) s.Zones.Add(new ShipZone { Zone = s.Zone });
+        s.Zone = null;
+        // L'écran « Avant de commencer » déjà accepté reste accepté, même si les réglages ont été perdus
+        s.DataNotice = Math.Max(s.DataNotice, Consent.AcceptedVersion());
+        return s;
+    }
+
+    private static Settings? TryRead(string path)
+    {
+        for (var attempt = 0; attempt < 5; attempt++)
+        {
+            try
+            {
+                if (!File.Exists(path)) return null;
+                var text = File.ReadAllText(path);
+                if (string.IsNullOrWhiteSpace(text)) return null;
+                return JsonSerializer.Deserialize<Settings>(text);
+            }
+            catch (IOException) { Thread.Sleep(200); }   // encore ouvert par l'ancienne version qui se ferme
+            catch { return null; }                       // contenu abîmé
+        }
+        return null;
     }
 
     public void Save()
     {
-        try
+        lock (SaveLock)
         {
-            Directory.CreateDirectory(Folder);
-            File.WriteAllText(FilePath, JsonSerializer.Serialize(this, Json));
+            try
+            {
+                Directory.CreateDirectory(Folder);
+                // On écrit d'abord un fichier à côté, puis on le met à la place d'un seul coup :
+                // un arrêt brutal (mise à jour, PC éteint) ne laisse jamais un fichier à moitié écrit.
+                var tmp = FilePath + ".tmp";
+                File.WriteAllText(tmp, JsonSerializer.Serialize(this, Json));
+                if (File.Exists(FilePath)) File.Replace(tmp, FilePath, BackupPath, true);
+                else File.Move(tmp, FilePath);
+            }
+            catch { /* dossier inaccessible : on continue sans enregistrer */ }
         }
-        catch { /* dossier inaccessible : on continue sans enregistrer */ }
     }
 
     public static string KeyLabel(int key, int modifiers)
