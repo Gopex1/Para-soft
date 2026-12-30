@@ -252,7 +252,7 @@ public sealed class TrayApp : ApplicationContext
         _elevationTimer.Start();
         // Joueurs qui avaient déjà accepté « Avant de commencer » : on le note aussi hors de settings.json
         if (_settings.DataNotice > Consent.AcceptedVersion()) Consent.Accept(_settings.DataNotice);
-        _memoryTimer.Tick += (_, _) => { if (_settings.MemoryWatch && _memory.Tick()) PushMemory(); };
+        _memoryTimer.Tick += (_, _) => { if (_settings.MemoryWatch && _memory.Tick()) { PushMemory(); CheckMemoryAlert(); } };
         if (_settings.MemoryWatch) { _memory.Tick(); _memoryTimer.Start(); }
         Diagnostic.Log($"Droits : programme {(Elevation.SelfIsAdmin ? "administrateur" : "normal")}");
 
@@ -352,7 +352,30 @@ public sealed class TrayApp : ApplicationContext
     /* ============================================================ interface */
     private int MemoryThreshold => _settings.MemoryThreshold > 0 ? _settings.MemoryThreshold : MemoryWatch.DefaultThreshold();
 
-    private void PushMemory() => _window.Post("memory", _memory.View(_settings.MemoryWatch, MemoryThreshold));
+    private void PushMemory() => _window.Post("memory", _memory.View(_settings.MemoryWatch, MemoryThreshold, _settings.MemoryOverlay));
+
+    private DateTime? _memoryAlertAt;
+    private int? _memoryAlertPid;
+    private const int MemoryRemindMinutes = 30;
+
+    /// <summary>Alerte en haut à droite quand le jeu dépasse le seuil, puis rappel toutes les 30 min s'il reste au-dessus.</summary>
+    private void CheckMemoryAlert()
+    {
+        var gb = _memory.NowGb;
+        if (!_settings.MemoryOverlay || !_memory.Running || gb == null) return;
+        if (_memoryAlertPid != _memory.Pid) { _memoryAlertPid = _memory.Pid; _memoryAlertAt = null; }
+        if (gb < MemoryThreshold) { _memoryAlertAt = null; return; }   // repassé sous le seuil : la prochaine hausse réalertera
+        if (_memoryAlertAt != null && (DateTime.UtcNow - _memoryAlertAt.Value).TotalMinutes < MemoryRemindMinutes) return;
+        _memoryAlertAt = DateTime.UtcNow;
+        ShowMemoryAlert(gb.Value);
+    }
+
+    private void ShowMemoryAlert(double gb, bool test = false)
+    {
+        _alertOverlay.Add(new AlertView("memoire", "memoire", test ? "Essai — Mémoire du jeu" : "Mémoire du jeu : pensez à relancer",
+            $"Le jeu utilise {gb.ToString("0.0", System.Globalization.CultureInfo.GetCultureInfo("fr-FR"))} Go (seuil {MemoryThreshold} Go).",
+            "Une fois en sécurité, quittez et relancez le jeu.", false, DateTime.UtcNow, test ? 8 : 20));
+    }
 
     /// <summary>Ce qui vient de se passer en jeu (journal), pour expliquer une forte hausse de mémoire.</summary>
     private void NoteMemoryEvent(string metric)
@@ -512,6 +535,14 @@ public sealed class TrayApp : ApplicationContext
                     if (_settings.MemoryWatch) { _memory.Tick(); _memoryTimer.Start(); }
                     else { _memoryTimer.Stop(); _memory.Reset(); }
                 }
+                if (m.TryGetProperty("overlay", out var mo) && mo.ValueKind is JsonValueKind.True or JsonValueKind.False)
+                {
+                    _settings.MemoryOverlay = mo.ValueKind == JsonValueKind.True;
+                    _memoryAlertAt = null;
+                    if (!_settings.MemoryOverlay) _alertOverlay.Remove("memoire");
+                }
+                if (m.TryGetProperty("overlayTest", out var mtest) && mtest.ValueKind == JsonValueKind.True)
+                    ShowMemoryAlert(_memory.NowGb ?? MemoryThreshold + 1.2, test: true);
                 if (m.TryGetProperty("threshold", out var mt) && mt.ValueKind == JsonValueKind.Number && mt.TryGetInt32(out var tv))
                     _settings.MemoryThreshold = Math.Clamp(tv, 0, 512);
                 _settings.Save();

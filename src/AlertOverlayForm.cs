@@ -109,6 +109,7 @@ public sealed class AlertOverlayForm : Form
         "message" => (Color.FromArgb(50, 139, 255), "✉", false),
         "cible" => (Color.FromArgb(245, 165, 36), "◎", false),
         "soins" => (Color.FromArgb(74, 222, 128), "✚", false),
+        "memoire" => (Color.FromArgb(255, 107, 90), "!", true),
         _ => (Color.FromArgb(111, 177, 255), "➜", false)
     };
 

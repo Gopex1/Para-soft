@@ -113,6 +113,8 @@ public sealed class Settings
     public bool MemoryWatch { get; set; } = true;
     /// <summary>Seuil d'alerte en Go (0 = automatique : RAM du PC + 25 %).</summary>
     public int MemoryThreshold { get; set; }
+    /// <summary>Alerte « relancez le jeu » en haut à droite de l'écran (désactivée par défaut).</summary>
+    public bool MemoryOverlay { get; set; }
     /// <summary>Le membre accepte de montrer son solde aUEC à la corpo (désactivé par défaut).</summary>
     public bool ShareBalance { get; set; }
     public List<string>? CorpoCards { get; set; }   // cartes affichées pour chaque membre dans Corpo en direct (null = par défaut)        // Corpo en direct : partager son état (vie, vaisseau, lieu)

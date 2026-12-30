@@ -25,6 +25,8 @@ internal sealed class MemoryWatch
     public IReadOnlyList<Sample> Samples => _samples;
     public IReadOnlyList<Jump> Jumps => _jumps;
     public bool Running => _pid != null && _closedAt == null;
+    public double? NowGb => _samples.Count > 0 ? _samples[^1].Gb : null;
+    public int? Pid => _pid;
     public DateTime? ClosedAt => _closedAt;
 
     /// <summary>Ce qui vient de se passer en jeu (lu dans Game.log), pour expliquer une forte hausse.</summary>
@@ -122,7 +124,7 @@ internal sealed class MemoryWatch
     }
 
     /// <summary>Ce qu'on affiche dans la page « Mémoire du jeu ».</summary>
-    public object View(bool enabled, int threshold)
+    public object View(bool enabled, int threshold, bool overlay)
     {
         var (total, free) = PcMemory();
         var first = _samples.Count > 0 ? _samples[0] : null;
@@ -139,6 +141,7 @@ internal sealed class MemoryWatch
         {
             enabled,
             threshold,
+            overlay,
             defaultThreshold = DefaultThreshold(),
             running = Running,
             closedAt = _closedAt,

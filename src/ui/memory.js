@@ -80,6 +80,8 @@
 
         const en = $('[data-role="mem-enabled"]');
         if (document.activeElement !== en) en.checked = !!d.enabled;
+        const ov = $('[data-role="mem-overlay"]');
+        if (document.activeElement !== ov) ov.checked = !!d.overlay;
         const th = $('[data-role="mem-threshold"]');
         if (document.activeElement !== th) th.value = d.threshold;
         $('[data-role="mem-th-hint"]').textContent = `Conseillé : la RAM de votre PC (${Math.round(d.pcTotal || 0)} Go) + 25 %, soit ${d.defaultThreshold} Go.`;
@@ -93,9 +95,11 @@
     document.addEventListener('click', (e) => {
         if (e.target.closest('.side-link[data-page="memoire"]')) send('memoryGet');
         if (e.target.closest('[data-role="mem-th-auto"]')) send('setMemory', { threshold: 0 });
+        if (e.target.closest('[data-role="mem-overlay-test"]')) send('setMemory', { overlayTest: true });
     });
     document.addEventListener('change', (e) => {
         if (e.target.matches('[data-role="mem-enabled"]')) send('setMemory', { enabled: e.target.checked });
+        if (e.target.matches('[data-role="mem-overlay"]')) send('setMemory', { overlay: e.target.checked });
         if (e.target.matches('[data-role="mem-threshold"]')) {
             const v = parseInt(e.target.value, 10);
             if (v >= 4) send('setMemory', { threshold: v });
